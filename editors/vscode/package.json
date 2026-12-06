@@ -17,6 +17,10 @@
         "id": "blast",
         "aliases": ["BLAST", "blast"],
         "extensions": [".blast"],
+        "icon": {
+          "light": "./icons/blast-light.svg",
+          "dark": "./icons/blast-dark.svg"
+        },
         "configuration": "./language-configuration.json"
       }
     ],
