@@ -1,0 +1,19 @@
+// The messages of one channel
+answer load "/api/channels/{channel}/messages"
+input: Id channel
+uses: ChannelGuard guard, MessageStore messages
+returns: MessagePage
+can fail
+    in guard mustExist with channel
+    List of Message found = in messages inChannel with channel
+    return new MessagePage with messages found
+
+// Write a message in a channel
+answer post "/api/channels/{channel}/messages"
+input: Id channel, NewMessage sent
+uses: ChannelGuard guard, MessageRules rules, MessageStore messages
+returns: Message
+can fail
+    in guard mustExist with channel
+    in rules approve with sent
+    return in messages save with channel, sent

@@ -1,0 +1,7 @@
+// The channels that are there when the server starts
+function startChannels
+returns: List of Channel
+    List of Channel channels = empty list
+    add new Channel with id 1, name "general", topic "Everything" to channels
+    add new Channel with id 2, name "random", topic "The rest" to channels
+    return channels

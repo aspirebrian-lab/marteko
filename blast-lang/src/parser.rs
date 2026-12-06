@@ -132,7 +132,59 @@ pub struct Function {
     pub returns: Option<TypeExpr>,
     /// Marked `can fail`: callers must handle a failure.
     pub can_fail: bool,
+    /// `uses: MessageStore store`: the services of an answer.
+    pub uses: Vec<Field>,
+    /// Empty in a contract.
     pub body: Vec<Stmt>,
+}
+
+/// `contract Name`, and the first lines of its functions: what a class must be
+/// able to do.
+#[derive(Clone, Debug)]
+pub struct ContractDef {
+    pub name: String,
+    pub tok: Token,
+    pub functions: Vec<Function>,
+}
+
+/// How long a service lives.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Life {
+    Everyone,
+    Request,
+    EveryTime,
+}
+
+impl Life {
+    const ALL: [Life; 3] = [Life::Everyone, Life::Request, Life::EveryTime];
+
+    /// How it is written in the server file.
+    pub fn words(self) -> &'static str {
+        match self {
+            Life::Everyone => "one for everyone",
+            Life::Request => "one per request",
+            Life::EveryTime => "new every time",
+        }
+    }
+}
+
+/// `one for everyone: MemoryStore as MessageStore with messages empty list`
+#[derive(Clone, Debug)]
+pub struct ServiceDef {
+    pub life: Life,
+    pub class: String,
+    /// The class.
+    pub tok: Token,
+    pub contract: Option<(String, Token)>,
+    /// `new MemoryStore with messages empty list`
+    pub make: Expr,
+}
+
+impl ServiceDef {
+    /// What `uses:` calls it: its contract, or else its class.
+    pub fn key(&self) -> &str {
+        self.contract.as_ref().map_or(&self.class, |(name, _)| name)
+    }
 }
 
 /// One name after `keep:`.
@@ -143,12 +195,16 @@ pub struct Keep {
     pub readonly: bool,
 }
 
-/// `class Name` with `input:`, `keep:` and its functions.
+/// `class Name` with `acts as:`, `uses:`, `input:`, `keep:` and its functions.
 #[derive(Clone, Debug)]
 pub struct ClassDef {
     pub name: String,
     pub tok: Token,
     pub type_params: TypeParams,
+    /// `acts as: MessageStore`
+    pub acts_as: Vec<(String, Token)>,
+    /// `uses: MessageStore store`
+    pub uses: Vec<Field>,
     pub inputs: Vec<Field>,
     pub keep: Vec<Keep>,
     pub methods: Vec<Function>,
@@ -172,6 +228,9 @@ pub struct Program {
     pub server: Option<(String, Token)>,
     pub server_comment: String,
     pub answers: Vec<Answer>,
+    /// Who gives which service, and how long it lives.
+    pub services: Vec<ServiceDef>,
+    pub contracts: Vec<ContractDef>,
 }
 
 /// The value of `with name value` on an element.
@@ -515,6 +574,7 @@ pub const STATEMENT_WORDS: &[&str] = &[
     "listen to",
     "repeat",
     "answer",
+    "contract",
 ];
 
 /// What a line in a query block can start with.
@@ -576,8 +636,12 @@ pub fn parse(lines: &[Line]) -> Result<Program, Error> {
             program.server_comment.clone_from(&line.comment);
             i += 1;
         } else if first.is("answer") {
-            let number = program.answers.len();
-            program.answers.push(parse_answer(lines, &mut i, number)?);
+            program.answers.push(parse_answer(lines, &mut i)?);
+        } else if first.is("contract") {
+            program.contracts.push(parse_contract(lines, &mut i)?);
+        } else if let Some(life) = life_of(line) {
+            program.services.push(parse_service(line, life)?);
+            i += 1;
         } else if first.is("show") {
             let mut c = Cursor::new(&line.tokens, line.number);
             c.next();
@@ -866,17 +930,104 @@ fn parse_check(
 
 fn parse_function(lines: &[Line], i: &mut usize) -> Result<Function, Error> {
     let header = &lines[*i];
+    let mut f = parse_header(lines, i)?;
+    f.body = parse_block(lines, i, header, true)?;
+    Ok(f)
+}
+
+/// A function without its block.
+fn parse_header(lines: &[Line], i: &mut usize) -> Result<Function, Error> {
+    let header = &lines[*i];
     let mut c = Cursor::new(&header.tokens, header.number);
     c.expect_word("function")?;
-    let (name, tok) = c.name("a function name")?;
+    let name = c.name("a function name")?;
     let type_params = c.type_params()?;
     c.end()?;
     *i += 1;
-    parse_rest(lines, i, header, (name, tok), type_params)
+    let f = parse_labels(lines, i, header, name, type_params)?;
+    if let Some(used) = f.uses.first() {
+        return Err(
+            tok_error(&used.tok, "a function has no services of its own").help(
+                "`uses:` belongs to an `answer` or a `class`; give this function what it needs with `input:`",
+            ),
+        );
+    }
+    Ok(f)
+}
+
+/// `contract MessageStore`, and the first lines of its functions.
+fn parse_contract(lines: &[Line], i: &mut usize) -> Result<ContractDef, Error> {
+    let header = &lines[*i];
+    let mut c = Cursor::new(&header.tokens, header.number);
+    c.next();
+    let (name, tok) = c.type_name()?;
+    c.end()?;
+    *i += 1;
+    let mut functions = Vec::new();
+    while *i < lines.len() && lines[*i].indent == 0 && lines[*i].tokens[0].is("function") {
+        functions.push(parse_header(lines, i)?);
+        if let Some(line) = lines.get(*i).filter(|l| l.indent > 0) {
+            return Err(tok_error(
+                &line.tokens[0],
+                format!("contract {name} only says what its functions look like"),
+            )
+            .help("put this block in a class that `acts as:` the contract; a function that is not part of it goes in another file"));
+        }
+    }
+    if functions.is_empty() {
+        return Err(tok_error(&tok, format!("contract {name} has no functions"))
+            .help("write the first lines of its functions below it: `function save`, `input: Message message`"));
+    }
+    Ok(ContractDef {
+        name,
+        tok,
+        functions,
+    })
+}
+
+/// Does this line say who gives a service? `one for everyone: ...`
+fn life_of(line: &Line) -> Option<Life> {
+    let starts = |words: &str| {
+        let mut words = words.split(' ').zip(&line.tokens);
+        words.all(|(word, tok)| tok.is(word))
+    };
+    // Two words are enough, so a mistake in the third one is explained.
+    Life::ALL.into_iter().find(|life| {
+        let (two, _) = life.words().rsplit_once(' ').expect("three words");
+        line.tokens.len() > 2 && starts(two)
+    })
+}
+
+fn parse_service(line: &Line, life: Life) -> Result<ServiceDef, Error> {
+    let example = format!("write `{}: MemoryStore as MessageStore`", life.words());
+    let mut c = Cursor::new(&line.tokens, line.number);
+    for word in life.words().split(' ') {
+        c.expect_word(word).map_err(|e| e.help(example.clone()))?;
+    }
+    c.expect(&Tok::Colon, "`:` after the label")
+        .map_err(|e| e.help(example.clone()))?;
+    let (class, tok) = c.type_name()?;
+    let contract = if c.eat_word("as") {
+        Some(c.type_name()?)
+    } else {
+        None
+    };
+    let given = c.given_fields()?;
+    c.end()?;
+    Ok(ServiceDef {
+        life,
+        make: Expr {
+            kind: ExprKind::New(class.clone(), given),
+            tok: tok.clone(),
+        },
+        class,
+        tok,
+        contract,
+    })
 }
 
 /// `answer load "/api/channels/{channel}"`, and the rest like a function.
-fn parse_answer(lines: &[Line], i: &mut usize, number: usize) -> Result<Answer, Error> {
+fn parse_answer(lines: &[Line], i: &mut usize) -> Result<Answer, Error> {
     let header = &lines[*i];
     let mut c = Cursor::new(&header.tokens, header.number);
     c.next();
@@ -908,19 +1059,22 @@ fn parse_answer(lines: &[Line], i: &mut usize, number: usize) -> Result<Answer, 
         });
     }
     *i += 1;
-    let name = (format!("__answer{number}"), tok.clone());
+    // `analysis::read` gives it a number that no other file uses.
+    let name = ("__answer".to_string(), tok.clone());
+    let mut function = parse_labels(lines, i, header, name, Vec::new())?;
+    function.body = parse_block(lines, i, header, true)?;
     Ok(Answer {
         post,
         path,
         tok,
         comment: header.comment.clone(),
-        function: parse_rest(lines, i, header, name, Vec::new())?,
+        function,
     })
 }
 
-/// What comes below the first line of a function: `input:`, `returns:`,
-/// `can fail` and the block.
-fn parse_rest(
+/// What comes below the first line of a function, before the block: `input:`,
+/// `uses:`, `returns:` and `can fail`.
+fn parse_labels(
     lines: &[Line],
     i: &mut usize,
     header: &Line,
@@ -928,9 +1082,10 @@ fn parse_rest(
     type_params: TypeParams,
 ) -> Result<Function, Error> {
     let mut params = Vec::new();
+    let mut uses = Vec::new();
     let mut returns = None;
     let mut can_fail = false;
-    // `input:`, `returns:` and `can fail` lines directly below, at the same indentation.
+    // These lines are directly below, at the same indentation.
     while *i < lines.len() && lines[*i].indent == header.indent {
         let line = &lines[*i];
         let first = &line.tokens[0];
@@ -943,34 +1098,22 @@ fn parse_rest(
             *i += 1;
             continue;
         }
-        if !(first.is("input") || first.is("returns")) {
+        if !(first.is("input") || first.is("uses") || first.is("returns")) {
             break;
         }
         let mut c = Cursor::new(&line.tokens, line.number);
         let label = c.word_any()?.0;
         c.expect(&Tok::Colon, "`:` after the label")?;
         if label == "input" {
-            loop {
-                let ty = c.type_expr()?;
-                let (pname, ptok) = c.name("a name for this input")?;
-                params.push(Field {
-                    ty,
-                    name: pname,
-                    tok: ptok,
-                    optional: false,
-                    comment: String::new(),
-                });
-                if !c.eat(&Tok::Comma) {
-                    break;
-                }
-            }
+            params.extend(c.typed_names("a name for this input")?);
+        } else if label == "uses" {
+            uses.extend(c.typed_names("a name for this service")?);
         } else {
             returns = Some(c.type_expr()?);
         }
         c.end()?;
         *i += 1;
     }
-    let body = parse_block(lines, i, header, true)?;
     Ok(Function {
         name,
         tok,
@@ -978,11 +1121,12 @@ fn parse_rest(
         params,
         returns,
         can_fail,
-        body,
+        uses,
+        body: Vec::new(),
     })
 }
 
-/// `class Name`, its `input:` and `keep:` lines, and every function below it.
+/// `class Name`, the lines like `input:` and `keep:`, and every function below it.
 /// A class goes on until the end of its file (or the next `class`).
 fn parse_class(lines: &[Line], i: &mut usize, program: &mut Program) -> Result<ClassDef, Error> {
     let header = &lines[*i];
@@ -993,6 +1137,8 @@ fn parse_class(lines: &[Line], i: &mut usize, program: &mut Program) -> Result<C
     c.end()?;
     *i += 1;
 
+    let mut acts_as = Vec::new();
+    let mut uses = Vec::new();
     let mut inputs = Vec::new();
     let mut keep = Vec::new();
     while *i < lines.len() {
@@ -1007,21 +1153,29 @@ fn parse_class(lines: &[Line], i: &mut usize, program: &mut Program) -> Result<C
             )
             .help("remove the spaces at the start of the line"));
         }
-        if first.is("input") || first.is("keep") {
+        if ["input", "keep", "uses", "acts"].iter().any(|w| first.is(w)) {
             let mut c = Cursor::new(&line.tokens, line.number);
             let label = c.word_any()?.0;
+            if label == "acts" {
+                c.expect_word("as")
+                    .map_err(|e| e.help("write `acts as: MessageStore`"))?;
+            }
             c.expect(&Tok::Colon, "`:` after the label")?;
+            if label == "input" {
+                inputs.extend(c.typed_names("a name for this input")?);
+                c.end()?;
+                *i += 1;
+                continue;
+            }
+            if label == "uses" {
+                uses.extend(c.typed_names("a name for this service")?);
+                c.end()?;
+                *i += 1;
+                continue;
+            }
             loop {
-                if label == "input" {
-                    let ty = c.type_expr()?;
-                    let (pname, ptok) = c.name("a name for this input")?;
-                    inputs.push(Field {
-                        ty,
-                        name: pname,
-                        tok: ptok,
-                        optional: false,
-                        comment: String::new(),
-                    });
+                if label == "acts" {
+                    acts_as.push(c.type_name()?);
                 } else {
                     let readonly = c.eat_word("readonly");
                     let (kname, ktok) = c.name("the name of an input to keep")?;
@@ -1061,6 +1215,8 @@ fn parse_class(lines: &[Line], i: &mut usize, program: &mut Program) -> Result<C
         name,
         tok,
         type_params,
+        acts_as,
+        uses,
         inputs,
         keep,
         methods,
@@ -1965,6 +2121,54 @@ impl<'a> Cursor<'a> {
         }
     }
 
+    /// `Id channel, NewMessage sent`, after a label.
+    fn typed_names(&mut self, what: &str) -> Result<Vec<Field>, Error> {
+        let mut fields = Vec::new();
+        loop {
+            let ty = self.type_expr()?;
+            let (name, tok) = self.name(what)?;
+            fields.push(Field {
+                ty,
+                name,
+                tok,
+                optional: false,
+                comment: String::new(),
+            });
+            if !self.eat(&Tok::Comma) {
+                return Ok(fields);
+            }
+        }
+    }
+
+    /// `with id 1, name "general"`, or nothing.
+    fn given_fields(&mut self) -> Result<Vec<(String, Token, Expr)>, Error> {
+        let mut fields = Vec::new();
+        if !self.eat_word("with") {
+            return Ok(fields);
+        }
+        loop {
+            let (name, tok) = self.name("a field name").map_err(|e| {
+                e.help("give each value its field name: `new Channel with id 1, name \"general\"`")
+            })?;
+            if self.peek().is_some_and(|t| t.is("list")) {
+                return Err(self.error("a list inside `new` must be made on its own line first")
+                    .help(format!("write `List of ... {name} = list ...` above this line, then `{name} {name}` here")));
+            }
+            let value = self.value()?;
+            fields.push((name, tok, value));
+            // `list new A with x 1, new A with x 2` or `..., Dot`: the comma
+            // belongs to the list (field names start with a lowercase letter).
+            let next_is_new = self.toks.get(self.pos + 1).is_some_and(|t| {
+                t.is("new")
+                    || t.word()
+                        .is_some_and(|w| w.starts_with(|c: char| c.is_uppercase()))
+            });
+            if next_is_new || !self.eat(&Tok::Comma) {
+                return Ok(fields);
+            }
+        }
+    }
+
     /// `of Item`, or `of Left and Right`, after the name of something new.
     fn type_params(&mut self) -> Result<TypeParams, Error> {
         let mut params = Vec::new();
@@ -2258,31 +2462,7 @@ impl<'a> Cursor<'a> {
                 }
                 "new" => {
                     let (ty, _) = self.type_name()?;
-                    let mut fields = Vec::new();
-                    if self.eat_word("with") {
-                        loop {
-                            let (fname, ftok) = self.name("a field name").map_err(|e| {
-                                e.help("give each value its field name: `new Channel with id 1, name \"general\"`")
-                            })?;
-                            if self.peek().is_some_and(|t| t.is("list")) {
-                                return Err(self.error("a list inside `new` must be made on its own line first")
-                                    .help(format!("write `List of ... {fname} = list ...` above this line, then `{fname} {fname}` here")));
-                            }
-                            let value = self.value()?;
-                            fields.push((fname, ftok, value));
-                            // `list new A with x 1, new A with x 2` or `..., Dot`: the comma
-                            // belongs to the list (field names start with a lowercase letter).
-                            let next_is_new = self.toks.get(self.pos + 1).is_some_and(|t| {
-                                t.is("new")
-                                    || t.word()
-                                        .is_some_and(|w| w.starts_with(|c: char| c.is_uppercase()))
-                            });
-                            if next_is_new || !self.eat(&Tok::Comma) {
-                                break;
-                            }
-                        }
-                    }
-                    expr(ExprKind::New(ty, fields))
+                    expr(ExprKind::New(ty, self.given_fields()?))
                 }
                 "empty" if self.peek().is_some_and(|t| t.is("list")) => {
                     self.next();

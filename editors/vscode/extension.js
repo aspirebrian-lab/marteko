@@ -24,7 +24,8 @@ const WORDS = [
   "is more than", "is less than", "is at least", "is at most", "true", "false",
   "nothing", "optional", "readonly", "type", "choice", "class", "function",
   "input:", "keep:", "returns:", "can fail", "page", "show", "load", "reload",
-  "server", "answer load", "answer post",
+  "server", "answer load", "answer post", "contract", "acts as:", "uses:",
+  "one for everyone:", "one per request:", "new every time:",
   "post", "listen to", "when clicked", "when sent", "when typed", "a to z",
   "z to a", "newest first", "oldest first", "highest first", "lowest first",
 ];

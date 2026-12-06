@@ -77,10 +77,16 @@ pub(crate) type Read = (Vec<Vec<Line>>, Vec<(String, Program)>);
 
 pub(crate) fn read(files: &[(String, String)]) -> Result<Read, Error> {
     let mut all = Vec::new();
+    // Answers have no name; every one in the program gets its own number.
+    let mut answers = 0;
     let mut programs = Vec::new();
     for (name, source) in files {
         let lines = lexer::lex(source).map_err(|e| e.in_file(name))?;
-        let program = parser::parse(&lines).map_err(|e| e.in_file(name))?;
+        let mut program = parser::parse(&lines).map_err(|e| e.in_file(name))?;
+        for a in &mut program.answers {
+            a.function.name = format!("__answer{answers}");
+            answers += 1;
+        }
         all.push(lines);
         programs.push((name.clone(), program));
     }
@@ -102,6 +108,9 @@ fn type_refs<'a>(lines: &'a [Vec<Line>], programs: &'a [(String, Program)]) -> V
         }
         for d in &p.classes {
             learn(&d.name, &d.tok, &d.type_params, String::new());
+        }
+        for d in &p.contracts {
+            learn(&d.name, &d.tok, &[], String::new());
         }
         for d in &p.choices {
             learn(&d.name, &d.tok, &d.type_params, String::new());
@@ -233,15 +242,16 @@ fn describe(source: &str, line: usize) -> (String, String) {
     let below = lines[line..].iter().copied();
     let mut code = vec![header];
     match first_word(header).as_str() {
-        "function" | "class" => {
+        "function" | "class" | "contract" => {
             let label = |l: &&str| {
-                ["input:", "keep:", "returns:", "can"].contains(&first_word(l).as_str())
+                ["input:", "keep:", "returns:", "can", "uses:", "acts"]
+                    .contains(&first_word(l).as_str())
             };
             code.extend(below.clone().take_while(label));
-            if header.starts_with("class") {
+            if !header.starts_with("function") {
                 code.extend(
                     below
-                        .take_while(|l| !l.starts_with("class "))
+                        .take_while(|l| !l.starts_with("class ") && !l.starts_with("contract "))
                         .filter(|l| l.starts_with("function ")),
                 );
             }

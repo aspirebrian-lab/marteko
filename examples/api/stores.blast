@@ -1,0 +1,23 @@
+// A contract says what a class must be able to do, not how. Like an interface
+
+contract ChannelStore
+
+// Every channel there is
+function everything
+returns: List of Channel
+
+function exists
+input: Id channel
+returns: Boolean
+
+contract MessageStore
+
+// The messages of one channel, oldest first
+function inChannel
+input: Id channel
+returns: List of Message
+
+// Keeps a new message, and gives it an id
+function save
+input: Id channel, NewMessage sent
+returns: Message

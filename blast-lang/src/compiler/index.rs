@@ -118,7 +118,17 @@ impl Index {
                         });
                     }
                 }
+                for f in &d.uses {
+                    let key = format!("{}.{}", d.name, f.name);
+                    self.describe(key, &f.tok, show(f), format!("service of {}", d.name));
+                }
                 for f in &d.methods {
+                    let key = format!("{}.{}", d.name, f.name);
+                    self.describe(key, &f.tok, None, format!("function of {}", d.name));
+                }
+            }
+            for d in &p.contracts {
+                for f in &d.functions {
                     let key = format!("{}.{}", d.name, f.name);
                     self.describe(key, &f.tok, None, format!("function of {}", d.name));
                 }

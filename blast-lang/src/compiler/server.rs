@@ -43,17 +43,17 @@ pub(super) fn check_files(programs: &[(String, Program)]) -> Result<bool, Error>
                 .help(format!("run {file} itself; or, if {start_file} is another program, give each its own folder"))
                 .in_file(file));
         }
-        if let Some(a) = p.answers.first() {
-            return Err(tok_err(&a.tok, "`answer` belongs in the server file")
-                .help("move it to the file that starts with `server`")
-                .in_file(file));
-        }
     }
+    let answers = || {
+        programs
+            .iter()
+            .flat_map(|(file, p)| p.answers.iter().map(move |a| (file, a)))
+    };
     let Some((name, tok)) = &start.server else {
-        return match start.answers.first() {
-            Some(a) => Err(tok_err(&a.tok, "`answer` belongs to a server")
-                .help("start this file with `server` and a name, like `server Chat`")
-                .in_file(start_file)),
+        return match answers().next() {
+            Some((file, a)) => Err(tok_err(&a.tok, "`answer` belongs to a server")
+                .help(format!("start {start_file} with `server` and a name, like `server Chat`"))
+                .in_file(file)),
             None => Ok(false),
         };
     };
@@ -62,24 +62,30 @@ pub(super) fn check_files(programs: &[(String, Program)]) -> Result<bool, Error>
             .help("the page runs in the browser and the server does not; give each its own folder")
             .in_file(start_file));
     }
-    if start.answers.is_empty() {
+    if answers().next().is_none() {
         return Err(tok_err(tok, format!("server {name} answers nothing"))
             .help("add an answer, like `answer load \"/api/hello\"` with `returns: Text` below it")
             .in_file(start_file));
     }
-    let mut seen: HashMap<(bool, String), usize> = HashMap::new();
-    for a in &start.answers {
-        check_path(a).map_err(|e| e.in_file(start_file))?;
+    let mut seen: HashMap<(bool, String), (&String, usize)> = HashMap::new();
+    for (file, a) in answers() {
+        check_path(a).map_err(|e| e.in_file(file))?;
         // `/a/{x}` and `/a/{y}` are the same address.
         let shape = a.path.iter().map(|p| match p {
             PathPart::Text(t) => t.as_str(),
             PathPart::Input(..) => "{}",
         });
-        if let Some(line) = seen.insert((a.post, shape.collect()), a.tok.line) {
+        let here = (file, a.tok.line);
+        if let Some((other, line)) = seen.insert((a.post, shape.collect()), here) {
+            let place = if other == file {
+                String::new()
+            } else {
+                format!(" of {other}")
+            };
             return Err(
-                tok_err(&a.tok, format!("line {line} answers this address already"))
+                tok_err(&a.tok, format!("line {line}{place} answers this address already"))
                     .help("every address has one answer; use another address, or put it in one block")
-                    .in_file(start_file),
+                    .in_file(file),
             );
         }
     }
@@ -191,6 +197,8 @@ pub(super) fn class_of(p: &Program) -> Result<ClassDef, Error> {
         name: SERVER.into(),
         tok: tok.clone(),
         type_params: Vec::new(),
+        acts_as: Vec::new(),
+        uses: Vec::new(),
         inputs,
         keep,
         methods: p.functions.iter().cloned().chain(answers).collect(),
@@ -198,68 +206,6 @@ pub(super) fn class_of(p: &Program) -> Result<ClassDef, Error> {
 }
 
 impl Compiler {
-    /// The functions of the server that only read what it keeps: many
-    /// visitors can use those at the same time.
-    pub(super) fn find_readers(&mut self, def: &ClassDef) {
-        let info = &self.classes[SERVER];
-        // Any function of a class may change it.
-        let classes: Vec<&String> = info
-            .fields
-            .iter()
-            .filter(|(_, ty, _)| self.has_class_inside(ty, &mut HashSet::new()))
-            .map(|(n, _, _)| n)
-            .collect();
-        // Per function that only reads: every name it mentions.
-        let mut readers: HashMap<&str, HashSet<String>> = HashMap::new();
-        for f in &def.methods {
-            let changed = usage::changed_names(&f.body);
-            let mut names: HashSet<String> = usage::name_counts(&f.body).into_keys().collect();
-            let reads = !info.fields.iter().any(|(n, _, _)| changed.contains(n))
-                && !classes.iter().any(|n| names.contains(*n));
-            usage::visit_stmts(&f.body, &mut |_| {}, &mut |e| {
-                if let ExprKind::Call(n, _) = &e.kind {
-                    names.insert(n.clone());
-                }
-            });
-            if reads {
-                readers.insert(&f.name, names);
-            }
-        }
-        // A function that uses one that changes something, changes it too.
-        loop {
-            let changer = readers.iter().find(|(_, names)| {
-                def.methods
-                    .iter()
-                    .any(|f| names.contains(&f.name) && !readers.contains_key(f.name.as_str()))
-            });
-            let Some(name) = changer.map(|(n, _)| *n) else {
-                break;
-            };
-            readers.remove(name);
-        }
-        self.readers = readers.into_keys().map(str::to_string).collect();
-    }
-
-    fn has_class_inside(&self, ty: &Type, seen: &mut HashSet<String>) -> bool {
-        match ty {
-            Type::List(t) | Type::Maybe(t) => self.has_class_inside(t, seen),
-            Type::Named(n, _) if self.classes.contains_key(n) => true,
-            Type::Named(n, args) => {
-                if !seen.insert(ty.show()) {
-                    return false;
-                }
-                let cases = self.choices.get(n).cloned().unwrap_or(vec![n.clone()]);
-                args.iter().any(|t| self.has_class_inside(t, seen))
-                    || cases.iter().any(|c| {
-                        self.types
-                            .get(c)
-                            .is_some_and(|f| f.iter().any(|(_, t)| self.has_class_inside(t, seen)))
-                    })
-            }
-            _ => false,
-        }
-    }
-
     /// Can this be sent as JSON? Gives the first part that cannot.
     pub(super) fn not_sendable(&self, ty: &Type, seen: &mut HashSet<String>) -> Option<Type> {
         match ty {
@@ -292,23 +238,34 @@ impl Compiler {
     }
 
     /// `main`: fills what the server keeps, and starts it.
-    pub(super) fn server_main(&mut self, p: &Program, def: &ClassDef) -> Result<String, Error> {
+    pub(super) fn server_main(
+        &mut self,
+        programs: &[(String, Program)],
+        def: &ClassDef,
+    ) -> Result<String, Error> {
+        let p = &programs[0].1;
         // What is kept lives on after the last line, so nothing is moved away.
         self.moves_off += 1;
         let body = self.block(&p.main, 1);
         self.moves_off -= 1;
         let mut out = format!("fn main() {{\n{}", body?);
-        let kept: Vec<String> = def
+        let shared = self.make_shared(&mut out)?;
+        let mut kept: Vec<String> = def
             .inputs
             .iter()
             .filter_map(|f| Some(format!("{}: {}", ident(&f.name), self.lookup(&f.name)?.path)))
             .collect();
+        kept.extend(shared);
 
         let mut routes = String::new();
         let mut used = BTreeSet::new();
-        for answer in &p.answers {
-            let route = self.route(answer, &mut used);
-            routes.push_str(&self.tolerate(route)?);
+        for (i, (file, p)) in programs.iter().enumerate() {
+            self.file.clone_from(file);
+            self.index.file = i;
+            for answer in &p.answers {
+                let route = self.route(answer, &mut used);
+                routes.push_str(&self.tolerate(route).map_err(|e| e.in_file(file))?);
+            }
         }
         let (name, _) = p.server.as_ref().expect("checked in check_files");
         write!(
@@ -408,7 +365,7 @@ impl Compiler {
             }
             None => "None".into(),
         };
-        let lock = if self.readers.contains(&f.name) {
+        let lock = if self.readers.contains(&format!("{SERVER}.{}", f.name)) {
             "read"
         } else {
             "change"

@@ -48,7 +48,7 @@ fn server_rules() {
     );
     assert!(
         error_in(&[("a.blast", &format!("server Shop\n{hello}")), ("b.blast", hello)])
-            .contains("belongs in the server file")
+            .contains("line 2 of a.blast answers this address already")
     );
 }
 
@@ -126,16 +126,13 @@ impl Drop for Running {
 }
 
 impl Running {
-    /// Builds the example and starts it on a free port.
-    fn start() -> Running {
+    /// Builds a server and starts it on a free port. Each test has its own name.
+    fn start(name: &str, files: &[(String, String)]) -> Running {
         let root = concat!(env!("CARGO_MANIFEST_DIR"), "/..").replace('\\', "/");
-        let read = |n: &str| std::fs::read_to_string(format!("{root}/examples/api/{n}")).unwrap();
-        let (api, types) = (read("api.blast"), read("types.blast"));
-        let files = files(&[("api.blast", &api), ("types.blast", &types)]);
-        assert_eq!(analyze(files.clone()).error, None);
-        let rust = blast_lang::compile_files(&files).unwrap_or_else(|e| panic!("{e:?}"));
+        assert_eq!(analyze(files.to_vec()).error, None);
+        let rust = blast_lang::compile_files(files).unwrap_or_else(|e| panic!("{e:?}"));
 
-        let dir = std::env::temp_dir().join("blast-server-test");
+        let dir = std::env::temp_dir().join(format!("blast-server-test-{name}"));
         std::fs::create_dir_all(dir.join("src")).unwrap();
         std::fs::write(dir.join("src/main.rs"), rust).unwrap();
         let manifest = format!(
@@ -185,9 +182,247 @@ impl Running {
     }
 }
 
+/// A server with services, where one part is replaced.
+fn services(server: &str, classes: &str) -> String {
+    error_in(&[
+        ("app.blast", &format!("server Shop\n{server}")),
+        ("store.blast", "contract Store\nfunction size\nreturns: Number\nfunction save\ninput: Text name\n"),
+        ("classes.blast", classes),
+        (
+            "list.blast",
+            "class ListStore\nacts as: Store\ninput: List of Text names\nkeep: names\n\
+             function size\nreturns: Number\n    return count of names\n\
+             function save\ninput: Text name\n    add name to names\n",
+        ),
+    ])
+}
+
+#[test]
+fn service_rules() {
+    let answer = |uses: &str, body: &str| {
+        format!("answer load \"/x\"\nuses: {uses}\nreturns: Number\n    {body}\n")
+    };
+    let store = "one for everyone: ListStore as Store with names empty list\n";
+    let none = "class Other\nfunction one\nreturns: Number\n    return 1\n";
+    let size = answer("Store store", "return in store size");
+
+    // Someone must give it.
+    let e = services(&size, none);
+    assert!(e.contains("does not know who gives a Store"), "{e}");
+    assert!(e.contains("add `one for everyone: ListStore as Store` in app.blast"), "{e}");
+    let e = services(&answer("Other other", "return in other one"), none);
+    assert!(e.contains("`one per request: Other`"), "{e}");
+    let e = services(&format!("{store}{}", answer("ListStore store", "return in store size")), none);
+    assert!(e.contains("write `uses: Store store`"), "{e}");
+    let e = services(&format!("{store}{}", answer("Stor store", "return 1")), none);
+    assert!(e.contains("did you mean `Store`?"), "{e}");
+
+    // The lines in the server file.
+    assert!(services(&format!("{store}{store}{size}"), none).contains("line 2 gives a Store already"));
+    assert!(services(&format!("one for everyone: Other as Store\n{size}"), none).contains("Other does not act as Store"));
+    assert!(services(&format!("one for everyone: Store\n{size}"), none).contains("is a contract"));
+    assert!(services(&format!("one for everyone: Nobody as Store\n{size}"), none).contains("there is no class `Nobody`"));
+    assert!(services(&format!("one for everyone: ListStore as Store\n{size}"), none).contains("needs a value for: names"));
+    assert!(services(&format!("one for all: ListStore\n{size}"), none).contains("expected `everyone`"));
+    assert!(
+        error_in(&[("a.blast", "print 1\none per request: Other"), ("b.blast", none)])
+            .contains("belongs in the server file")
+    );
+
+    // A service is only its functions.
+    let wrong = |body: &str| services(&format!("{store}{}", answer("Store store", body)), none);
+    assert!(wrong("return store").contains("`store` is a service"));
+    assert!(wrong("return in store sise").contains("did you mean `size`?"));
+    assert!(wrong("return in store save with \"a\"").contains("expected a Number"));
+    assert!(wrong("Number store = 1\n    return store").contains("is a service here already"));
+    assert!(wrong("Store other = 1\n    return 1").contains("is a contract"));
+    assert!(wrong("in store save\n    return 1").contains("needs 1 input(s)"));
+    assert!(
+        services(&format!("{store}{size}function f\nuses: Store store\n    return"), none)
+            .contains("a function has no services of its own")
+    );
+}
+
+#[test]
+fn services_that_cannot_be_made() {
+    let answer = "answer load \"/x\"\nreturns: Number\n    return 1\n";
+    let circle = "class A\nuses: B b\nfunction x\n    in b x\nclass B\nuses: A a\nfunction x\n    in a x\n";
+    let e = services(&format!("one for everyone: A\nnew every time: B\n{answer}"), circle);
+    assert!(e.contains("circle: A, which uses B, which uses A"), "{e}");
+
+    // Also when there is something in between.
+    let held = "class A\nuses: B b\nfunction x\n    in b x\nclass B\nuses: C c\nfunction x\n    in c x\nclass C\nfunction x\n    print 1\n";
+    let e = services(
+        &format!("one for everyone: A\nnew every time: B\none per request: C\n{answer}"),
+        held,
+    );
+    assert!(e.contains("A is one for everyone, but holds one per request"), "{e}");
+
+    let e = services(&format!("{answer}function f\n    A a = new A"), "class A\nuses: A a\nfunction x\n    print 1\n");
+    assert!(e.contains("does not know who gives an A"), "{e}");
+    let e = services(
+        &format!("one per request: A\none per request: C\n{answer}function f\n    A a = new A"),
+        "class A\nuses: C c\nfunction x\n    print 1\nclass C\nfunction x\n    print 1\n",
+    );
+    assert!(e.contains("an A uses services, so BLAST makes it for you"), "{e}");
+    assert!(
+        error_in(&[("a.blast", "print 1"), ("b.blast", "class A\nuses: A a\nfunction x\n    print 1\n")])
+            .contains("only a server has services")
+    );
+}
+
+#[test]
+fn contract_rules() {
+    let acts = |functions: &str| {
+        error_in(&[
+            ("a.blast", "print 1"),
+            ("b.blast", "contract Store\nfunction find_it\ninput: Id id\nreturns: Text\n"),
+            ("c.blast", &format!("class Memory\nacts as: Store\n{functions}")),
+        ])
+    };
+    let e = acts("function other\n    print 1\n");
+    assert!(e.contains("Memory has no function `find_it`"), "{e}");
+    assert!(e.contains("`input: Id id` and `returns: Text`"), "{e}");
+    let e = acts("function find_it\ninput: Text id\nreturns: Text\n    return id\n");
+    assert!(e.contains("is not like `find_it` in Store"), "{e}");
+    let e = acts("function find_it\ninput: Id id\nreturns: Text\ncan fail\n    fail \"x\"\n");
+    assert!(e.contains("Store says it never does"), "{e}");
+    assert!(
+        error_in(&[("a.blast", "print 1"), ("c.blast", "class Memory\nacts as: Stor\nfunction x\n    print 1\n")])
+            .contains("there is no contract `Stor`")
+    );
+    assert!(error("contract Store\nprint 1").contains("has no functions"));
+    assert!(
+        error("contract Store\nfunction size\nreturns: Number\n    return 1").contains("only says what its functions look like")
+    );
+}
+
+/// How long each kind of service lives, and services that use each other.
+#[test]
+fn services_live_as_long_as_they_should() {
+    let files = files(&[
+        (
+            "app.blast",
+            r#"server Lives
+Number start = 10
+one for everyone: Counter as Forever with total start
+one per request: Request with total 0
+new every time: Fresh with total 0
+new every time: Reader
+
+answer load "/count"
+uses: Forever forever, Request request, Fresh one, Fresh two, Reader reader
+returns: List of Number
+can fail
+    List of Number seen = empty list
+    // An input can use the same service
+    add in forever more with in forever more with 1 to seen
+    add in request more with 1 to seen
+    add in reader both to seen
+    add in one more with 1 to seen
+    add in two more with 1 to seen
+    return seen
+"#,
+        ),
+        (
+            "classes.blast",
+            r#"contract Forever
+function more
+input: Number by
+returns: Number
+can fail
+function name
+input: Text given
+returns: Text
+
+class Counter
+acts as: Forever
+input: Number total
+keep: total
+// This one never fails, and that is fine
+function more
+input: Number by
+returns: Number
+    set total to total + by
+    return total
+// This one changes its input
+function name
+input: Text given
+returns: Text
+    set given to "{given}!"
+    return given
+
+class Request
+input: Number total
+keep: total
+function more
+input: Number by
+returns: Number
+    set total to total + by
+    return total
+
+class Fresh
+input: Number total
+keep: total
+function more
+input: Number by
+returns: Number
+    set total to total + by
+    return total
+
+class Reader
+uses: Request request, Forever forever
+function both
+returns: Number
+    Text name = in forever name with "x"
+    print name
+    return in request more with 10
+"#,
+        ),
+    ]);
+    let server = Running::start("lives", &files);
+    // 10 + 1 = 11, and 11 + 11 = 22. The reader gets the same Request as the answer.
+    assert_eq!(server.ask("GET", "/count", ""), "200 [22,1,11,1,1]");
+    // 22 + 1 = 23, and 23 + 23 = 46. The others start again.
+    assert_eq!(server.ask("GET", "/count", ""), "200 [46,1,11,1,1]");
+}
+
+#[test]
+fn what_a_service_is() {
+    let seen = analyze(files(&[
+        (
+            "app.blast",
+            "server Shop\none for everyone: Memory as Store\nanswer load \"/x\"\nuses: Store store\nreturns: Number\n    return in store size\n",
+        ),
+        (
+            "b.blast",
+            "contract Store\n// How many there are\nfunction size\nreturns: Number\nclass Memory\nacts as: Store\nfunction size\nreturns: Number\n    return 1\n",
+        ),
+    ]));
+    assert_eq!(seen.error, None);
+    let store = seen.hover(0, 6, 16).unwrap();
+    assert_eq!((store.code.as_str(), store.note.as_str()), ("Store store", "service: one for everyone, given by Memory"));
+    let size = seen.hover(0, 6, 22).unwrap();
+    assert_eq!(size.code, "function size\nreturns: Number");
+    assert_eq!(size.comment, "How many there are");
+    assert_eq!(seen.definition(0, 6, 22).unwrap().line, 3);
+    assert_eq!(seen.hover(0, 4, 8).unwrap().code, "contract Store\nfunction size");
+}
+
 #[test]
 fn the_example_answers() {
-    let server = Running::start();
+    let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../examples/api");
+    let mut files: Vec<(String, String)> = std::fs::read_dir(dir)
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .filter(|p| p.extension().is_some_and(|x| x == "blast"))
+        .map(|p| {
+            let name = p.file_name().unwrap().to_string_lossy().into_owned();
+            (name, std::fs::read_to_string(p).unwrap())
+        })
+        .collect();
+    files.sort_by_key(|(name, _)| name != "api.blast");
+    let server = Running::start("example", &files);
     let messages = "/api/channels/1/messages";
     assert_eq!(
         server.ask("GET", "/api/search?search=gen", ""),

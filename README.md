@@ -16,7 +16,7 @@ practise with.
 | `chat-server/` | A chat backend (JSON API + live events). See `chat-server/API.md` |
 | `chat-shared/` | Rust types for that API, usable from an app |
 | `examples/hello/` | A BLAST program: types, lists, queries, `can fail`, a class |
-| `examples/api/` | A BLAST server: the API of a small chat, with its documentation |
+| `examples/api/` | A BLAST server: the API of a small chat, with services and documentation |
 | `examples/chat/` | A BLAST page app: the chat frontend, against `chat-server` |
 | `editors/vscode/` | The VS Code extension: colours, errors while you type, hover, go to definition, completion. Install with `install.cmd` |
 | `docs/GUIDE.md` | Everything BLAST can do, with examples |
@@ -63,7 +63,7 @@ for each Channel channel in channels
 Phase 1 (done): types, functions, `if`, `for each`, lists, `find` with
 `if nothing`, texts with `{ }`, `print`, query blocks (`from`, `where`,
 `sort by`, `take`, `skip`, `select`, `distinct`), `count of ... where`,
-`any in`, `all in`, `can fail` with `if it fails`, `try` and `fail`, and
+`any in`, `all in`, `next id of` (a new id for a list), `can fail` with `if it fails`, `try` and `fail`, and
 classes with `input:` and `keep:`. A class goes in its own `.blast` file; only
 the start file has loose code.
 
@@ -111,6 +111,33 @@ can fail
 - It listens on this computer only, on port 8080. Set `PORT` and `HOST` to
   change that. There is no HTTPS and no login yet, so do not put it on the
   internet like this.
+
+Services: classes that answers use, made by BLAST (dependency injection).
+
+```
+// shop.blast
+server Shop
+one for everyone: MemoryOrders as OrderStore with orders empty list
+
+// orders.blast
+answer post "/api/orders"
+input: Text order
+uses: OrderStore store
+returns: Number
+    in store save with order
+    return in store size
+```
+
+- `contract OrderStore` is an interface: the first lines of its functions. A
+  class with `acts as: OrderStore` must have them all.
+- `one for everyone:` is a singleton, `one per request:` is scoped, and
+  `new every time:` is transient. A class can have `uses:` too.
+- The compiler refuses a service that nobody gives, services in a circle, and
+  a `one for everyone` that holds a `one per request`.
+- Functions that only read can run at the same time; one that changes the
+  service runs alone. Other visitors can come in between two calls, so put what
+  must happen together in one function of the service.
+- `answer` blocks can be in any file of the folder.
 
 Speed: `repeat`, `Decimal`, `/` and `round of`; the compiler borrows and moves
 instead of copying. On the benchmarks in `benchmarks/`, BLAST is as fast as

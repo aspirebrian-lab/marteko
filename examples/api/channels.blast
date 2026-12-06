@@ -1,0 +1,21 @@
+// ---------- Answers ----------
+// An answer belongs to one address. The comment above it is shown in /docs
+
+// All channels
+answer load "/api/channels"
+uses: ChannelStore channels
+returns: List of Channel
+    return in channels everything
+
+// The channels with this text in their name
+answer load "/api/search"
+// `search` is not in the address, so it comes after the ?: /api/search?search=gen
+input: Text search
+uses: ChannelStore channels
+returns: List of Channel
+    List of Channel all = in channels everything
+    List of Channel found =
+        from all
+        where name contains search
+        sort by name
+    return found

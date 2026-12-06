@@ -79,6 +79,16 @@
     "description": "An API: start it with `blast run`, and open /docs",
     "body": ["server ${1:Shop}", "", "// ${2:Says hello}", "answer load \"/api/${3:hello}\"", "returns: ${4:Text}", "    return ${5:\"Hello\"}", "$0"]
   },
+  "contract": {
+    "prefix": "contract",
+    "description": "What a class must be able to do, like an interface",
+    "body": ["contract ${1:ItemStore}", "", "function ${2:save}", "input: ${3:Item} ${4:item}", "$0"]
+  },
+  "service class": {
+    "prefix": "acts as",
+    "description": "A class that does what a contract says",
+    "body": ["class ${1:MemoryItems}", "acts as: ${2:ItemStore}", "input: List of ${3:Item} ${4:items}", "keep: ${4:items}", "", "$0"]
+  },
   "answer load": {
     "prefix": "answer load",
     "description": "Sends data back",

@@ -12,8 +12,7 @@ use crate::error::{Error, closest};
 use crate::lexer::Token;
 use crate::parser::{
     CheckBranch, ChoiceDef, ClassDef, Cmp, Expr, ExprKind, Field, Function, Handler, MathOp,
-    Program,
-    Rounding, STATEMENT_WORDS, Step, StepKind, Stmt, TextPart, TypeDef, TypeExpr,
+    Program, Rounding, STATEMENT_WORDS, ServiceDef, Step, StepKind, Stmt, TextPart, TypeDef, TypeExpr,
 };
 use generics::{Bindings, Can, rust_args, rust_bounds};
 
@@ -21,6 +20,7 @@ mod generics;
 pub mod index;
 mod page;
 mod server;
+mod services;
 mod usage;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -206,6 +206,8 @@ struct ClassInfo {
     /// The kept inputs: name, type, readonly.
     fields: Vec<(String, Type, bool)>,
     methods: HashMap<String, Signature>,
+    /// The services it uses: name, and contract or class.
+    uses: Vec<(String, String)>,
 }
 
 /// The code of an `if it fails` block that is waiting for a call that can fail.
@@ -277,8 +279,18 @@ struct Compiler {
     index: index::Index,
     /// Compiling a server.
     server_mode: bool,
-    /// The functions of the server that only read what it keeps.
+    /// The functions of a class, contract or server that only read what it
+    /// keeps: `MemoryStore.inChannel`.
     readers: HashSet<String>,
+    contracts: HashMap<String, HashMap<String, Signature>>,
+    /// The services of the server, by the name that `uses:` gives them.
+    services: HashMap<String, ServiceDef>,
+    /// The names that stand for a service in the code being compiled.
+    services_here: HashMap<String, services::ServiceVar>,
+    /// Rust code for the services of the class that `new` makes next.
+    given_services: Option<Vec<(String, String)>>,
+    /// The start file.
+    start: String,
     /// The comments of every type and its fields, for the documentation.
     comments: HashMap<String, (String, Vec<String>)>,
 }
@@ -301,6 +313,8 @@ fn compile_with(c: &mut Compiler, programs: &[(String, Program)]) -> Result<Comp
     let start = &programs[0].0;
     c.page_mode = page::check_files(programs)?;
     c.server_mode = server::check_files(programs)?;
+    services::check_files(programs)?;
+    c.start.clone_from(start);
     c.index.learn(programs, c.page_mode);
 
     // Only the start file may have loose code.
@@ -324,7 +338,8 @@ fn compile_with(c: &mut Compiler, programs: &[(String, Program)]) -> Result<Comp
             .types
             .iter()
             .map(|d| (&d.name, &d.tok))
-            .chain(p.classes.iter().map(|d| (&d.name, &d.tok)));
+            .chain(p.classes.iter().map(|d| (&d.name, &d.tok)))
+            .chain(p.contracts.iter().map(|d| (&d.name, &d.tok)));
         for (name, tok) in names {
             if RUST_TYPE_NAMES.contains(&name.as_str()) {
                 return Err(rust_name_error(name, tok).in_file(file));
@@ -332,6 +347,7 @@ fn compile_with(c: &mut Compiler, programs: &[(String, Program)]) -> Result<Comp
             if BUILT_IN_TYPES.contains(&name.as_str())
                 || c.types.contains_key(name)
                 || c.classes.contains_key(name)
+                || c.contracts.contains_key(name)
             {
                 return Err(Error::new(
                     tok.line,
@@ -348,8 +364,11 @@ fn compile_with(c: &mut Compiler, programs: &[(String, Program)]) -> Result<Comp
                     ClassInfo {
                         fields: Vec::new(),
                         methods: HashMap::new(),
+                        uses: Vec::new(),
                     },
                 );
+            } else if p.contracts.iter().any(|d| &d.name == name) {
+                c.contracts.insert(name.clone(), HashMap::new());
             } else {
                 c.types.insert(name.clone(), Vec::new());
             }
@@ -433,11 +452,34 @@ fn compile_with(c: &mut Compiler, programs: &[(String, Program)]) -> Result<Comp
         }
     }
 
+    for (file, p) in programs {
+        for def in &p.contracts {
+            c.learn_contract(def).map_err(|e| e.in_file(file))?;
+        }
+    }
+    for (file, p) in programs {
+        for def in &p.classes {
+            c.check_acts_as(def).map_err(|e| e.in_file(file))?;
+            c.find_readers(def);
+        }
+    }
+    c.find_contract_readers(programs);
+
     let server = if c.server_mode {
         let def = server::class_of(&programs[0].1).map_err(|e| e.in_file(start))?;
-        let info = c.class_info(&def).map_err(|e| e.in_file(start))?;
+        let mut info = c.class_info(&def).map_err(|e| e.in_file(start))?;
+        // Every file writes its own answers, but they belong together.
+        let mut all = def.clone();
+        for (file, p) in &programs[1..] {
+            for a in &p.answers {
+                let sig = c.signature(&a.function).map_err(|e| e.in_file(file))?;
+                info.methods.insert(a.function.name.clone(), sig);
+                all.methods.push(a.function.clone());
+            }
+        }
         c.classes.insert(def.name.clone(), info);
-        c.find_readers(&def);
+        c.learn_services(programs)?;
+        c.find_readers(&all);
         for d in programs.iter().flat_map(|(_, p)| &p.types) {
             let fields = d.fields.iter().map(|f| f.comment.clone()).collect();
             c.comments.insert(d.name.clone(), (d.comment.clone(), fields));
@@ -495,6 +537,9 @@ fn compile_with(c: &mut Compiler, programs: &[(String, Program)]) -> Result<Comp
         for def in &p.choices {
             out.push_str(&c.choice_def(def));
         }
+        for def in p.contracts.iter().filter(|_| c.server_mode) {
+            out.push_str(&c.contract_def(def));
+        }
     }
     // What a function needs from `Item` depends on the functions it calls, so
     // go over them again until nothing new is needed.
@@ -514,6 +559,13 @@ fn compile_with(c: &mut Compiler, programs: &[(String, Program)]) -> Result<Comp
             }
             if c.page_mode && file == start {
                 continue;
+            }
+            if !p.answers.is_empty() {
+                writeln!(code, "impl {} {{", server::SERVER).unwrap();
+                let answers = p.answers.iter().map(|a| &a.function);
+                let answers = c.class_functions(answers, server::SERVER);
+                code.push_str(&answers.map_err(|e| e.in_file(file))?);
+                code.push_str("}\n\n");
             }
             for f in &p.functions {
                 let function = c.function(f, None);
@@ -546,7 +598,7 @@ fn compile_with(c: &mut Compiler, programs: &[(String, Program)]) -> Result<Comp
     c.params_here.clear();
     c.scopes = vec![HashMap::new()];
     if let Some(def) = &server {
-        let main = c.server_main(&programs[0].1, def);
+        let main = c.server_main(programs, def);
         out.push_str(&main.map_err(|e| e.in_file(start))?);
         return Ok(Compiled {
             rust: out,
@@ -622,6 +674,10 @@ impl Compiler {
                 || self.choices.contains_key(name) =>
             {
                 Type::Named(name.to_string(), Vec::new())
+            }
+            _ if self.contracts.contains_key(name) => {
+                return Err(tok_err(tok, format!("{name} is a contract, and a value cannot be one"))
+                    .help(format!("an answer or a class of a server can use it: `uses: {name} {}`", lower_first(name))));
             }
             _ => {
                 let all: Vec<&str> = BUILT_IN_TYPES
@@ -741,6 +797,14 @@ impl Compiler {
                 );
             }
         }
+        let mut uses: Vec<(String, String)> = Vec::new();
+        for f in &def.uses {
+            if inputs.iter().any(|(n, _)| *n == f.name) || uses.iter().any(|(n, _)| *n == f.name) {
+                return Err(tok_err(&f.tok, format!("`{}` exists already", f.name))
+                    .help("give this service another name"));
+            }
+            uses.push((f.name.clone(), f.ty.show()));
+        }
         let mut methods = HashMap::new();
         for f in &def.methods {
             if methods.contains_key(&f.name) {
@@ -750,7 +814,8 @@ impl Compiler {
                 )
                 .help("pick another name"));
             }
-            if fields.iter().any(|(n, _, _)| *n == f.name) {
+            if fields.iter().any(|(n, _, _)| *n == f.name) || uses.iter().any(|(n, _)| *n == f.name)
+            {
                 return Err(tok_err(
                     &f.tok,
                     format!("{} keeps something called `{}` already", def.name, f.name),
@@ -759,7 +824,11 @@ impl Compiler {
             }
             methods.insert(f.name.clone(), self.signature(f)?);
         }
-        Ok(ClassInfo { fields, methods })
+        Ok(ClassInfo {
+            fields,
+            methods,
+            uses,
+        })
     }
 
     /// Learns a `choice` and its cases. Every case name is used once in the
@@ -883,16 +952,44 @@ impl Compiler {
     fn class_def(&mut self, def: &ClassDef) -> Result<String, Error> {
         let args = rust_args(&self.own_args(&def.name));
         let bounds = rust_bounds(self.params_of(&def.name));
-        let mut out = format!(
-            "#[derive(Clone, Debug, PartialEq)]\nstruct {}{args} {{\n",
-            def.name
-        );
+        let services = if self.server_mode {
+            self.service_fields(&def.name)
+        } else {
+            Vec::new()
+        };
+        let derive = if services.is_empty() {
+            "Clone, Debug, PartialEq"
+        } else {
+            "Clone"
+        };
+        let mut out = format!("#[derive({derive})]\nstruct {}{args} {{\n", def.name);
         for (name, ty, _) in &self.classes[&def.name].fields {
             writeln!(out, "    {}: {},", ident(name), ty.rust()).unwrap();
         }
-        writeln!(out, "}}\n\nimpl{bounds} {}{args} {{", def.name).unwrap();
-        for f in &def.methods {
-            let code = self.function(f, Some(&def.name));
+        for (name, ty) in &services {
+            writeln!(out, "    {name}: {ty},").unwrap();
+        }
+        out.push_str("}\n\n");
+        if !services.is_empty() {
+            out.push_str(&services::plain_impls(&def.name));
+        }
+        if self.server_mode {
+            out.push_str(&self.acts_as_impls(def));
+        }
+        writeln!(out, "impl{bounds} {}{args} {{", def.name).unwrap();
+        out.push_str(&self.class_functions(def.methods.iter(), &def.name)?);
+        out.push_str("}\n\n");
+        Ok(out)
+    }
+
+    fn class_functions<'a>(
+        &mut self,
+        functions: impl Iterator<Item = &'a Function>,
+        class: &str,
+    ) -> Result<String, Error> {
+        let mut out = String::new();
+        for f in functions {
+            let code = self.function(f, Some(class));
             let code = self.tolerate(code)?;
             for line in code.lines() {
                 if line.is_empty() {
@@ -902,7 +999,6 @@ impl Compiler {
                 }
             }
         }
-        out.push_str("}\n\n");
         Ok(out)
     }
 
@@ -926,6 +1022,7 @@ impl Compiler {
         self.can_fail = sig.can_fail;
         self.class = class.map(str::to_string);
         self.scopes = vec![HashMap::new()];
+        self.services_here.clear();
         if let Some(c) = class {
             for (name, ty, readonly) in &self.classes[c].fields {
                 let mut var = Var::new(ty.clone(), format!("self.{}", ident(name)));
@@ -937,8 +1034,16 @@ impl Compiler {
         if self.in_page {
             self.scopes[0] = self.page_scope();
         }
+        if let Some(c) = class {
+            self.enter_class_services(c);
+        }
+        let services = self.enter_answer_services(f)?;
         for (p, (name, ty)) in f.params.iter().zip(&sig.params) {
-            if self.lookup(name).is_some() {
+            if f.uses.iter().any(|u| u.name == *name) {
+                return Err(tok_err(&p.tok, format!("`{name}` is a service here already"))
+                    .help("give this input another name"));
+            }
+            if self.lookup(name).is_some() || self.services_here.contains_key(name) {
                 let owner = class.unwrap_or("the page");
                 return Err(tok_err(
                     &p.tok,
@@ -952,6 +1057,7 @@ impl Compiler {
             self.scopes[0].insert(name.clone(), var);
         }
         let mut body = self.block(&f.body, 1)?;
+        body.insert_str(0, &services);
         if sig.returns != Type::Nothing && !diverges(&f.body) {
             return Err(tok_err(
                 &f.tok,
@@ -979,7 +1085,7 @@ impl Compiler {
             })
             .collect();
         if class.is_some() {
-            let reads = class == Some(server::SERVER) && self.readers.contains(&f.name);
+            let reads = self.readers.contains(&self.current);
             args.insert(0, if reads { "&self" } else { "&mut self" }.into());
         }
         if self.in_page {
@@ -1120,6 +1226,10 @@ impl Compiler {
     }
 
     fn declare(&mut self, name: &str, tok: &Token, var: Var) -> Result<(), Error> {
+        if self.services_here.contains_key(name) {
+            return Err(tok_err(tok, format!("`{name}` is a service here already"))
+                .help("pick another name"));
+        }
         if self.lookup(name).is_some() {
             return Err(
                 tok_err(tok, format!("`{name}` exists already")).help(format!(
@@ -1667,6 +1777,11 @@ impl Compiler {
                         || self.own_method(n).is_some()
                         || (self.in_page && self.page_functions.contains_key(n)))
             }
+            ExprKind::Field(base, _)
+                if matches!(&base.kind, ExprKind::Name(n) if self.services_here.contains_key(n)) =>
+            {
+                true
+            }
             ExprKind::Field(base, f) => {
                 let (_, bty) = self.place_or_value(base)?;
                 matches!(&bty, Type::Named(c, _) if self.classes.get(c).is_some_and(|ci| ci.methods.contains_key(f)))
@@ -2070,6 +2185,10 @@ impl Compiler {
     }
 
     fn unknown_name(&self, expr: &Expr, name: &str) -> Error {
+        if self.services_here.contains_key(name) {
+            return err(expr, format!("`{name}` is a service, so you can only use its functions"))
+                .help(format!("write `in {name} ...` and the name of a function"));
+        }
         let mut known: Vec<&str> = self
             .scopes
             .iter()
@@ -2226,8 +2345,22 @@ impl Compiler {
         sig: &Signature,
         args: &[Expr],
         want: Option<&Type>,
-        mut b: Bindings,
+        b: Bindings,
     ) -> Result<(String, Type), Error> {
+        let (types, codes, returns) = self.argument_list(expr, key, sig, args, want, b)?;
+        Ok((format!("{types}({})", codes.join(", ")), returns))
+    }
+
+    /// The same, with `::<types>` and each input apart.
+    fn argument_list(
+        &mut self,
+        expr: &Expr,
+        key: &str,
+        sig: &Signature,
+        args: &[Expr],
+        want: Option<&Type>,
+        mut b: Bindings,
+    ) -> Result<(String, Vec<String>, Type), Error> {
         let name = key.rsplit('.').next().unwrap_or(key);
         let Signature { params, by_ref, .. } = sig;
         if args.len() != params.len() {
@@ -2280,7 +2413,7 @@ impl Compiler {
         } else {
             format!("::{}", rust_args(&types))
         };
-        Ok((format!("{types}({})", codes.join(", ")), sig.returns.fill(&b)))
+        Ok((types, codes, sig.returns.fill(&b)))
     }
 
     /// A call that may fail: handle it with the `if it fails` block, pass the
@@ -2480,6 +2613,9 @@ impl Compiler {
                 Err(self.unknown_name(expr, n))
             }
             ExprKind::Field(base, field) => {
+                if let Some(call) = self.service_call(expr, base, field, &[], want) {
+                    return call;
+                }
                 let (bcode, bty) = self.place_or_value(base)?;
                 if let Type::Named(c, cargs) = &bty
                     && self.classes.contains_key(c)
@@ -2490,6 +2626,9 @@ impl Compiler {
                 Ok((format!("{path}.clone()"), ty))
             }
             ExprKind::Method(base, name, args) => {
+                if let Some(call) = self.service_call(expr, base, name, args, want) {
+                    return call;
+                }
                 let (bcode, bty) = self.place_or_value(base)?;
                 let Type::Named(c, cargs) = &bty else {
                     return Err(err(base, format!("a {} has no functions", bty.show()))
@@ -2567,6 +2706,12 @@ impl Compiler {
             ExprKind::First(_) | ExprKind::Last(_) | ExprKind::Find(..) => Err(err(expr, "this can find nothing, so it must be stored first")
                 .help("put it on its own line, like `Channel found = find in ...`, with an `if nothing` block below")),
             ExprKind::New(type_name, given) => {
+                let services = self.given_services.take();
+                let uses = self.classes.get(type_name).is_some_and(|c| !c.uses.is_empty());
+                if uses && services.is_none() {
+                    return Err(err(expr, format!("{} uses services, so BLAST makes it for you", a(type_name)))
+                        .help(format!("write `uses: {type_name} {}` in the answer or class that needs it", lower_first(type_name))));
+                }
                 if let Some(cases) = self.choices.get(type_name) {
                     let example = cases.iter().find(|c| self.types.contains_key(*c)).unwrap_or(&cases[0]);
                     let names: Vec<&str> = cases.iter().map(String::as_str).collect();
@@ -2626,6 +2771,9 @@ impl Compiler {
                     if matches!(t, Type::Maybe(_)) && !given.iter().any(|(g, _, _)| g == n) {
                         parts.push(format!("{}: None", ident(n)));
                     }
+                }
+                for (name, code) in services.unwrap_or_default() {
+                    parts.push(format!("{}: {code}", ident(&name)));
                 }
                 let made = made.fill(&b);
                 let Type::Named(_, args) = &made else { unreachable!() };

@@ -14,7 +14,7 @@ mod http;
 mod tests;
 
 use std::collections::HashMap;
-use std::sync::{PoisonError, RwLock, RwLockReadGuard, RwLockWriteGuard};
+use std::sync::{Arc, PoisonError, RwLock, RwLockReadGuard, RwLockWriteGuard};
 
 use blast::json::{Json, JsonValue, parse};
 pub use http::{Request, Response};
@@ -87,6 +87,23 @@ pub struct FieldInfo {
     pub schema: Schema,
 }
 
+/// A class that answers and other classes use, or a contract (`dyn`) it acts as.
+pub type Service<T> = Arc<RwLock<T>>;
+
+pub fn service<T>(value: T) -> Service<T> {
+    Arc::new(RwLock::new(value))
+}
+
+/// To use a function that only reads: others can do that at the same time.
+pub fn read<T: ?Sized>(lock: &RwLock<T>) -> RwLockReadGuard<'_, T> {
+    lock.read().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// To use a function that changes something: alone.
+pub fn change<T: ?Sized>(lock: &RwLock<T>) -> RwLockWriteGuard<'_, T> {
+    lock.write().unwrap_or_else(PoisonError::into_inner)
+}
+
 /// What the server keeps, shared by everyone who asks something.
 pub struct Kept<S>(RwLock<S>);
 
@@ -96,11 +113,11 @@ impl<S> Kept<S> {
     }
 
     pub fn read(&self) -> RwLockReadGuard<'_, S> {
-        self.0.read().unwrap_or_else(PoisonError::into_inner)
+        read(&self.0)
     }
 
     pub fn change(&self) -> RwLockWriteGuard<'_, S> {
-        self.0.write().unwrap_or_else(PoisonError::into_inner)
+        change(&self.0)
     }
 }
 
