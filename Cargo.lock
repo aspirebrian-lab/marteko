@@ -26,6 +26,13 @@ name = "blast-lang"
 version = "0.1.0"
 
 [[package]]
+name = "blast-server"
+version = "0.1.0"
+dependencies = [
+ "blast",
+]
+
+[[package]]
 name = "chat-server"
 version = "0.1.0"
 dependencies = [

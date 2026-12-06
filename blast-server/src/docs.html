@@ -1,0 +1,263 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>API</title>
+<link rel="icon" href="data:,">
+<style>
+  :root {
+    color-scheme: light dark;
+    --paper: light-dark(oklch(0.982 0.008 96), oklch(0.17 0.012 265));
+    --surface: light-dark(oklch(1 0 0), oklch(0.21 0.014 265));
+    --sunken: light-dark(oklch(0.952 0.01 96), oklch(0.145 0.012 265));
+    --ink: light-dark(oklch(0.19 0.022 265), oklch(0.965 0.006 96));
+    --ink-2: light-dark(oklch(0.42 0.02 265), oklch(0.78 0.012 265));
+    --line: color-mix(in oklch, var(--ink) 15%, transparent);
+    --edge: light-dark(oklch(0.19 0.022 265), oklch(0.07 0.01 265));
+    --spark: oklch(0.9 0.19 104);
+    --spark-ink: oklch(0.21 0.04 105);
+    --fire: light-dark(oklch(0.52 0.21 29), oklch(0.74 0.17 29));
+    --good: light-dark(oklch(0.46 0.12 152), oklch(0.78 0.15 152));
+    --volt: light-dark(oklch(0.48 0.2 266), oklch(0.78 0.12 266));
+    --sans: "Geist", ui-sans-serif, system-ui, "Segoe UI", sans-serif;
+    --mono: "Geist Mono", ui-monospace, "Cascadia Code", Menlo, monospace;
+  }
+  * { box-sizing: border-box; }
+  html { scroll-padding-top: 24px; }
+  body { margin: 0; background: var(--paper); color: var(--ink); font: 15px/1.55 var(--sans); }
+  a { color: inherit; }
+  code, pre, textarea, .mono { font-family: var(--mono); font-size: 13px; }
+  :focus-visible { outline: 3px solid var(--volt); outline-offset: 2px; }
+  .layout { display: grid; grid-template-columns: 290px minmax(0, 760px); gap: 56px; max-width: 1180px; margin: 0 auto; padding: 0 24px; }
+  nav { position: sticky; top: 0; align-self: start; max-height: 100vh; overflow: auto; padding: 40px 0; }
+  nav h2 { font-size: 13px; font-weight: 600; color: var(--ink-2); margin: 28px 0 6px; }
+  nav ul { list-style: none; margin: 0; padding: 0; }
+  nav a { display: flex; gap: 10px; align-items: baseline; padding: 5px 8px; margin-left: -8px; border-radius: 6px; text-decoration: none; overflow-wrap: anywhere; }
+  nav a:hover { background: var(--sunken); }
+  nav .verb { flex: none; width: 34px; }
+  main { padding: 40px 0 120px; }
+  h1 { font-size: 34px; line-height: 1.15; letter-spacing: -0.02em; margin: 0; text-wrap: balance; }
+  .lead { margin: 10px 0 0; color: var(--ink-2); max-width: 62ch; white-space: pre-line; }
+  main > h2 { font-size: 22px; letter-spacing: -0.01em; margin: 56px 0 0; }
+  .verb { font: 600 13px var(--mono); }
+  .load { color: var(--volt); }
+  .post { color: var(--good); }
+  section.answer, section.type { border-top: 1px solid var(--line); padding: 26px 0; margin-top: 26px; }
+  h3 { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; font: 600 16px var(--mono); margin: 0; overflow-wrap: anywhere; }
+  h3 .verb { font-size: 16px; }
+  .about { margin: 8px 0 0; max-width: 62ch; white-space: pre-line; }
+  dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 6px 18px; margin: 16px 0 0; }
+  dt { color: var(--ink-2); }
+  dd { margin: 0; }
+  .t { font-family: var(--mono); font-size: 13px; }
+  .t a { text-underline-offset: 3px; text-decoration-color: var(--line); }
+  .t a:hover { text-decoration-color: currentColor; }
+  .fields { width: 100%; border-collapse: collapse; margin-top: 14px; }
+  .fields td { padding: 7px 18px 7px 0; border-top: 1px solid var(--line); vertical-align: top; }
+  .fields tr:first-child td { border-top: 0; }
+  .fields td:last-child { width: 100%; color: var(--ink-2); white-space: pre-line; }
+  details { margin-top: 18px; }
+  summary { cursor: pointer; font-weight: 600; width: max-content; padding: 4px 0; }
+  form { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 18px; margin-top: 8px; display: grid; gap: 14px; justify-items: start; }
+  label { display: grid; gap: 5px; width: 100%; font-weight: 500; }
+  label .t { font-weight: 400; color: var(--ink-2); }
+  input, textarea { width: 100%; padding: 9px 11px; color: inherit; background: var(--paper); border: 1px solid color-mix(in oklch, var(--ink) 45%, transparent); border-radius: 6px; font: 14px var(--mono); }
+  textarea { min-height: 120px; resize: vertical; line-height: 1.5; }
+  button { font: 600 15px var(--sans); color: var(--spark-ink); background: var(--spark); border: 2px solid var(--edge); border-radius: 10px; padding: 7px 18px; box-shadow: 3px 3px 0 var(--edge); cursor: pointer; }
+  button:active { translate: 3px 3px; box-shadow: none; }
+  button:disabled { opacity: .6; cursor: progress; }
+  .reply { width: 100%; }
+  .reply p { margin: 0 0 6px; font-weight: 600; }
+  .ok p { color: var(--good); }
+  .bad p { color: var(--fire); }
+  pre { margin: 0; padding: 12px 14px; background: var(--sunken); border-radius: 6px; overflow: auto; max-height: 420px; line-height: 1.5; }
+  .foot { margin-top: 56px; color: var(--ink-2); }
+  @media (max-width: 860px) {
+    .layout { grid-template-columns: minmax(0, 1fr); gap: 0; padding: 0 16px; }
+    nav { position: static; max-height: none; padding: 24px 0 0; order: 2; display: none; }
+    main { padding-top: 28px; }
+    .fields td { padding-right: 12px; }
+    input, textarea { font-size: 16px; }
+  }
+</style>
+</head>
+<body>
+<div class="layout">
+  <nav id="nav" aria-label="Contents"></nav>
+  <main id="main"><p>Loading the documentation…</p></main>
+</div>
+<script>
+"use strict";
+// Everything comes from /openapi.json, and is only ever put in as text.
+
+/** An element: el("a.link", { href: "#x" }, "text", child) */
+function el(tag, props, ...children) {
+  const [name, ...classes] = tag.split(".");
+  const node = document.createElement(name);
+  if (classes.length) node.className = classes.join(" ");
+  for (const [key, value] of Object.entries(props || {})) {
+    if (key.startsWith("on")) node.addEventListener(key.slice(2), value);
+    else node.setAttribute(key, value);
+  }
+  node.append(...children.filter((c) => c !== null && c !== undefined && c !== ""));
+  return node;
+}
+
+const main = document.getElementById("main");
+const nav = document.getElementById("nav");
+let types = {};
+
+const refName = (schema) => schema.$ref?.split("/").pop();
+const whole = (schema) => (schema.anyOf ? schema.anyOf[0] : schema);
+
+/** A type as BLAST writes it, with a link to your own types. */
+function typeText(schema) {
+  const inner = whole(schema);
+  let text = inner["x-blast"] || inner.type || "";
+  let deepest = inner;
+  while (deepest.items) deepest = deepest.items;
+  const out = el("span.t", null);
+  if (schema.anyOf) out.append("optional ");
+  const name = refName(deepest);
+  if (name) {
+    out.append(text.slice(0, text.length - name.length), el("a", { href: `#type-${name}` }, name));
+  } else {
+    out.append(text);
+  }
+  return out;
+}
+
+/** Something to start from in "Try it". */
+function example(schema, seen = []) {
+  const s = whole(schema);
+  const name = refName(s);
+  if (name) {
+    if (seen.includes(name)) return {};
+    const out = {};
+    const type = types[name];
+    for (const [field, fs] of Object.entries(type.properties)) {
+      if (type.required.includes(field)) out[field] = example(fs, [...seen, name]);
+    }
+    return out;
+  }
+  if (s.type === "array") {
+    const item = refName(s.items);
+    return item && seen.includes(item) ? [] : [example(s.items, seen)];
+  }
+  return { integer: 1, number: 1.5, string: "text", boolean: true }[s.type];
+}
+
+/** A long address goes to the next line at a `/`, not inside a word. */
+const wrapping = (path) => path.split(/(?=\/)/).flatMap((part) => [el("wbr"), part]);
+
+function tryIt(path, method, op) {
+  const body = op.requestBody?.content["application/json"].schema;
+  const inputs = (op.parameters || []).map((p) => ({ p, box: el("input", { name: p.name, autocomplete: "off", required: "" }) }));
+  const sent = body && el("textarea", { spellcheck: "false" });
+  if (sent) sent.value = JSON.stringify(example(body), null, 2);
+  const reply = el("div.reply", { "aria-live": "polite" });
+  const button = el("button", { type: "submit" }, "Send");
+
+  async function send(event) {
+    event.preventDefault();
+    let url = path;
+    const query = new URLSearchParams();
+    for (const { p, box } of inputs) {
+      if (p.in === "path") url = url.replace(`{${p.name}}`, encodeURIComponent(box.value));
+      else query.set(p.name, box.value);
+    }
+    if ([...query].length) url += `?${query}`;
+    button.disabled = true;
+    let title, text, ok = false;
+    try {
+      const options = { method: method.toUpperCase() };
+      if (sent) Object.assign(options, { body: sent.value, headers: { "Content-Type": "application/json" } });
+      const start = performance.now();
+      const answer = await fetch(url, options);
+      text = await answer.text();
+      ok = answer.ok;
+      title = `${answer.status} ${answer.statusText}, in ${Math.round(performance.now() - start)} ms`;
+      try { text = JSON.stringify(JSON.parse(text), null, 2); } catch { /* not JSON: show it as it is */ }
+    } catch {
+      title = "The server did not answer";
+      text = "Is it still running? Start it again with `blast run`.";
+    }
+    button.disabled = false;
+    reply.className = `reply ${ok ? "ok" : "bad"}`;
+    reply.replaceChildren(el("p", null, title), text ? el("pre", { tabindex: "0" }, text) : "");
+  }
+
+  return el("details", null,
+    el("summary", null, "Try it"),
+    el("form", { onsubmit: send },
+      ...inputs.map(({ p, box }) => el("label", null, el("span", null, p.name, " ", typeText(p.schema)), box)),
+      sent && el("label", null, el("span", null, "What to send ", typeText(body)), sent),
+      button, reply));
+}
+
+function answerSection(path, method, op, id) {
+  const word = method === "get" ? "load" : "post";
+  const body = op.requestBody?.content["application/json"].schema;
+  const good = op.responses["200"]?.content["application/json"].schema;
+  const rows = [];
+  for (const p of op.parameters || []) {
+    rows.push(el("dt", null, p.in === "path" ? "In the address" : "After the ?"),
+      el("dd", null, typeText(p.schema), " ", el("code", null, p.name)));
+  }
+  if (body) rows.push(el("dt", null, "You send"), el("dd", null, typeText(body)));
+  rows.push(el("dt", null, "You get"), el("dd", null, good ? typeText(good) : "nothing"));
+  return el("section.answer", { id },
+    el("h3", null, el(`span.verb.${word}`, null, word), el("span", null, ...wrapping(path))),
+    op.description && el("p.about", null, op.description),
+    el("dl", null, ...rows),
+    tryIt(path, method, op));
+}
+
+function typeSection(name, type) {
+  return el("section.type", { id: `type-${name}` },
+    el("h3", null, name),
+    type.description && el("p.about", null, type.description),
+    el("table.fields", null, el("tbody", null,
+      ...Object.entries(type.properties).map(([field, schema]) => el("tr", null,
+        el("td", null, el("code", null, field)),
+        el("td", null, typeText(schema)),
+        el("td", null, schema.description || ""))))));
+}
+
+function show(api) {
+  types = api.components.schemas;
+  document.title = `${api.info.title} API`;
+  const answers = Object.entries(api.paths).flatMap(([path, methods]) =>
+    Object.entries(methods).map(([method, op]) => ({ path, method, op })));
+  answers.forEach((a, i) => { a.id = `answer-${i + 1}`; });
+
+  nav.replaceChildren(
+    el("h2", null, "Answers"),
+    el("ul", null, ...answers.map((a) => {
+      const word = a.method === "get" ? "load" : "post";
+      return el("li", null, el("a", { href: `#${a.id}` }, el(`span.verb.${word}`, null, word), el("span.mono", null, ...wrapping(a.path))));
+    })));
+  const names = Object.keys(types);
+  if (names.length) {
+    nav.append(el("h2", null, "Types"),
+      el("ul", null, ...names.map((n) => el("li", null, el("a.mono", { href: `#type-${n}` }, n)))));
+  }
+
+  main.replaceChildren(
+    el("h1", null, api.info.title),
+    api.info.description ? el("p.lead", null, api.info.description) : "",
+    ...answers.map((a) => answerSection(a.path, a.method, a.op, a.id)),
+    ...(names.length ? [el("h2", null, "Types")] : []),
+    ...names.map((n) => typeSection(n, types[n])),
+    el("p.foot", null, "Made by BLAST from your code. For other tools: ", el("a", { href: "/openapi.json" }, "/openapi.json")));
+  if (location.hash) document.getElementById(location.hash.slice(1))?.scrollIntoView();
+}
+
+fetch("/openapi.json")
+  .then((r) => r.json())
+  .then(show)
+  .catch((e) => main.replaceChildren(el("p", null, `The documentation could not be loaded: ${e.message}`)));
+</script>
+</body>
+</html>

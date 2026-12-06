@@ -109,7 +109,7 @@ fn type_refs<'a>(lines: &'a [Vec<Line>], programs: &'a [(String, Program)]) -> V
                 learn(&case.name, &case.tok, &[], format!("case of {}", d.name));
             }
         }
-        if let Some((name, tok)) = &p.page {
+        for (name, tok) in p.page.iter().chain(&p.server) {
             learn(name, tok, &[], String::new());
         }
         let methods = p.classes.iter().flat_map(|d| &d.methods);
@@ -246,7 +246,7 @@ fn describe(source: &str, line: usize) -> (String, String) {
                 );
             }
         }
-        "page" => {}
+        "page" | "server" => {}
         _ => code.extend(
             below
                 .take_while(|l| l.is_empty() || depth(l) > base)

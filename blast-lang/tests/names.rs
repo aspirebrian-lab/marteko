@@ -287,6 +287,10 @@ fn half_typed_programs() {
             ("channel.blast", read("chat/channel.blast")),
             ("message.blast", read("chat/message.blast")),
         ],
+        vec![
+            ("api.blast", read("api/api.blast")),
+            ("types.blast", read("api/types.blast")),
+        ],
     ];
     for files in programs {
         for (i, (_, text)) in files.iter().enumerate() {

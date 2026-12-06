@@ -6,6 +6,7 @@
 //! so `analysis.rs` finds those without the compiler.
 
 use super::*;
+use crate::parser::PathPart;
 
 /// A name in one of the files: 1-based line and column, in characters.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -57,7 +58,11 @@ pub(super) struct Index {
 
 impl Index {
     pub fn into_refs(self) -> Vec<Ref> {
-        self.refs.into_inner().into_values().collect()
+        let mut refs: Vec<Ref> = self.refs.into_inner().into_values().collect();
+        for r in &mut refs {
+            r.note = server::plain(&r.note);
+        }
+        refs
     }
 
     fn add(&self, r: Ref) {
@@ -121,16 +126,38 @@ impl Index {
             for f in &p.functions {
                 let key = if page_mode && i == 0 {
                     format!("page.{}", f.name)
+                } else if p.server.is_some() {
+                    format!("{}.{}", server::SERVER, f.name)
                 } else {
                     f.name.clone()
                 };
                 self.describe(key, &f.tok, None, String::new());
             }
-            if page_mode && i == 0 {
+            for a in &p.answers {
+                for part in &a.path {
+                    let PathPart::Input(name, tok) = part else {
+                        continue;
+                    };
+                    if let Some(f) = a.function.params.iter().find(|f| f.name == *name) {
+                        self.add(Ref {
+                            place: Place::new(i, tok),
+                            def: Some(Place::new(i, &f.tok)),
+                            code: show(f),
+                            note: "part of the address".into(),
+                        });
+                    }
+                }
+            }
+            let keeper = if p.server.is_some() {
+                Some((server::SERVER, "kept by the server"))
+            } else {
+                (page_mode && i == 0).then_some(("page", "kept by the page"))
+            };
+            if let Some((owner, note)) = keeper {
                 for stmt in &p.main {
                     if let Stmt::Let { ty, name, tok, .. } = stmt {
                         let code = Some(format!("{} {name}", ty.show()));
-                        self.describe(format!("page.{name}"), tok, code, "kept by the page".into());
+                        self.describe(format!("{owner}.{name}"), tok, code, note.into());
                     }
                 }
             }
@@ -200,5 +227,5 @@ pub fn index(programs: &[(String, Program)]) -> (Vec<Ref>, Option<Error>, bool) 
     let result = compile_with(&mut c, programs);
     let whole = result.is_ok();
     let first = c.index.error.take().or(result.err());
-    (c.index.into_refs(), first, whole)
+    (c.index.into_refs(), first.map(Error::plain), whole)
 }

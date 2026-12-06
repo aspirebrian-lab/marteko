@@ -62,7 +62,7 @@
     "declaration": {
       "patterns": [
         {
-          "match": "^\\s*(type|choice|class|page)\\s+([A-Z][A-Za-z0-9_]*)",
+          "match": "^\\s*(type|choice|class|page|server)\\s+([A-Z][A-Za-z0-9_]*)",
           "captures": {
             "1": { "name": "keyword.declaration.blast" },
             "2": { "name": "entity.name.type.blast" }
@@ -73,6 +73,13 @@
           "captures": {
             "1": { "name": "keyword.declaration.function.blast" },
             "2": { "name": "entity.name.function.blast" }
+          }
+        },
+        {
+          "match": "^\\s*(answer)\\s+(load|post)\\b",
+          "captures": {
+            "1": { "name": "keyword.declaration.function.blast" },
+            "2": { "name": "keyword.other.blast" }
           }
         },
         {

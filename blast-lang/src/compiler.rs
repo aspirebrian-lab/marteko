@@ -20,6 +20,7 @@ use generics::{Bindings, Can, rust_args, rust_bounds};
 mod generics;
 pub mod index;
 mod page;
+mod server;
 mod usage;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -274,23 +275,32 @@ struct Compiler {
     file: String,
     /// What every name means, for editors.
     index: index::Index,
+    /// Compiling a server.
+    server_mode: bool,
+    /// The functions of the server that only read what it keeps.
+    readers: HashSet<String>,
+    /// The comments of every type and its fields, for the documentation.
+    comments: HashMap<String, (String, Vec<String>)>,
 }
 
 /// The Rust code BLAST made, and whether it is a page app.
 pub struct Compiled {
     pub rust: String,
     pub page: bool,
+    /// A server: the Rust code needs `blast-server`.
+    pub server: bool,
 }
 
 /// Compiles a program into the text of a Rust `main.rs`. Every program is
 /// `(file name, tree)`; the first one is the start file.
 pub fn compile(programs: &[(String, Program)]) -> Result<Compiled, Error> {
-    compile_with(&mut Compiler::default(), programs)
+    compile_with(&mut Compiler::default(), programs).map_err(Error::plain)
 }
 
 fn compile_with(c: &mut Compiler, programs: &[(String, Program)]) -> Result<Compiled, Error> {
     let start = &programs[0].0;
     c.page_mode = page::check_files(programs)?;
+    c.server_mode = server::check_files(programs)?;
     c.index.learn(programs, c.page_mode);
 
     // Only the start file may have loose code.
@@ -391,6 +401,9 @@ fn compile_with(c: &mut Compiler, programs: &[(String, Program)]) -> Result<Comp
         }
         c.params_here.clear();
         for f in &p.functions {
+            if c.server_mode && file == start {
+                continue; // these belong to the server, see below
+            }
             if c.page_mode && file == start {
                 // The functions of a page file belong to the page.
                 if c.page_functions.contains_key(&f.name) {
@@ -419,6 +432,20 @@ fn compile_with(c: &mut Compiler, programs: &[(String, Program)]) -> Result<Comp
             c.functions.insert(f.name.clone(), sig);
         }
     }
+
+    let server = if c.server_mode {
+        let def = server::class_of(&programs[0].1).map_err(|e| e.in_file(start))?;
+        let info = c.class_info(&def).map_err(|e| e.in_file(start))?;
+        c.classes.insert(def.name.clone(), info);
+        c.find_readers(&def);
+        for d in programs.iter().flat_map(|(_, p)| &p.types) {
+            let fields = d.fields.iter().map(|f| f.comment.clone()).collect();
+            c.comments.insert(d.name.clone(), (d.comment.clone(), fields));
+        }
+        Some(def)
+    } else {
+        None
+    };
 
     let mut out = String::new();
     let files: Vec<&str> = programs.iter().map(|(f, _)| f.as_str()).collect();
@@ -481,6 +508,10 @@ fn compile_with(c: &mut Compiler, programs: &[(String, Program)]) -> Result<Comp
             for def in &p.classes {
                 code.push_str(&c.class_def(def).map_err(|e| e.in_file(file))?);
             }
+            if let Some(def) = server.as_ref().filter(|_| i == 0) {
+                code.push_str(&c.class_def(def).map_err(|e| e.in_file(file))?);
+                continue;
+            }
             if c.page_mode && file == start {
                 continue;
             }
@@ -505,6 +536,7 @@ fn compile_with(c: &mut Compiler, programs: &[(String, Program)]) -> Result<Comp
         return Ok(Compiled {
             rust: out,
             page: true,
+            server: false,
         });
     }
     c.in_function = None;
@@ -513,6 +545,15 @@ fn compile_with(c: &mut Compiler, programs: &[(String, Program)]) -> Result<Comp
     c.current.clear();
     c.params_here.clear();
     c.scopes = vec![HashMap::new()];
+    if let Some(def) = &server {
+        let main = c.server_main(&programs[0].1, def);
+        out.push_str(&main.map_err(|e| e.in_file(start))?);
+        return Ok(Compiled {
+            rust: out,
+            page: false,
+            server: true,
+        });
+    }
     let body = c
         .block(&programs[0].1.main, 1)
         .map_err(|e| e.in_file(start))?;
@@ -520,6 +561,7 @@ fn compile_with(c: &mut Compiler, programs: &[(String, Program)]) -> Result<Comp
     Ok(Compiled {
         rust: out,
         page: false,
+        server: false,
     })
 }
 
@@ -830,7 +872,9 @@ impl Compiler {
             writeln!(out, "    {}: {},", ident(name), ty.rust()).unwrap();
         }
         out.push_str("}\n\n");
-        if self.page_mode {
+        let itself = Type::Named(def.name.clone(), Vec::new());
+        let sent = self.server_mode && self.not_sendable(&itself, &mut HashSet::new()).is_none();
+        if self.page_mode || sent {
             out.push_str(&self.json_impl(def));
         }
         out
@@ -935,7 +979,8 @@ impl Compiler {
             })
             .collect();
         if class.is_some() {
-            args.insert(0, "&mut self".into());
+            let reads = class == Some(server::SERVER) && self.readers.contains(&f.name);
+            args.insert(0, if reads { "&self" } else { "&mut self" }.into());
         }
         if self.in_page {
             args.insert(0, "self".into());
@@ -2338,6 +2383,10 @@ impl Compiler {
             }
             if let Some(c) = &self.class {
                 names.extend(self.classes[c].methods.keys().map(String::as_str));
+            }
+            if self.server_mode && self.classes[server::SERVER].methods.contains_key(name) {
+                return Err(err(expr, format!("`{name}` is a function of the server, so only answers and other functions of the server can use it"))
+                    .help("put it in its own file to use it here too"));
             }
             let e = err(expr, format!("unknown function `{name}`"));
             return Err(match closest(name, names) {

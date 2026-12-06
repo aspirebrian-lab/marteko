@@ -53,6 +53,8 @@ pub struct Field {
     pub tok: Token,
     /// `optional Message message`: the field can be missing (only in a `type`).
     pub optional: bool,
+    /// The comment above a field of a `type`.
+    pub comment: String,
 }
 
 /// `listen to "/api/events" with ServerEvent event`, and what to do with each event.
@@ -72,6 +74,29 @@ pub struct TypeDef {
     pub tok: Token,
     pub type_params: TypeParams,
     pub fields: Vec<Field>,
+    pub comment: String,
+}
+
+/// A part of the address of an answer.
+#[derive(Clone, Debug)]
+pub enum PathPart {
+    Text(String),
+    /// `{channel}`: an input.
+    Input(String, Token),
+}
+
+/// `answer load "/api/channels"` or `answer post "..."`, on a server.
+#[derive(Clone, Debug)]
+pub struct Answer {
+    /// `post`; otherwise `load`.
+    pub post: bool,
+    pub path: Vec<PathPart>,
+    /// The address.
+    pub tok: Token,
+    pub comment: String,
+    /// Its inputs, what it returns and its block, as a function with a name
+    /// that BLAST makes up.
+    pub function: Function,
 }
 
 /// One case of a `choice`: a name, and its fields (maybe none).
@@ -143,6 +168,10 @@ pub struct Program {
     pub show: Option<(Token, Vec<ViewNode>)>,
     /// `listen to` blocks: live events from a server.
     pub listens: Vec<Listen>,
+    /// `server Name`: this file is a server.
+    pub server: Option<(String, Token)>,
+    pub server_comment: String,
+    pub answers: Vec<Answer>,
 }
 
 /// The value of `with name value` on an element.
@@ -483,6 +512,7 @@ pub const STATEMENT_WORDS: &[&str] = &[
     "reload",
     "listen to",
     "repeat",
+    "answer",
 ];
 
 /// What a line in a query block can start with.
@@ -531,6 +561,21 @@ pub fn parse(lines: &[Line]) -> Result<Program, Error> {
             }
             program.page = Some((name, tok));
             i += 1;
+        } else if first.is("server") {
+            let mut c = Cursor::new(&line.tokens, line.number);
+            c.next();
+            let (name, tok) = c.type_name()?;
+            c.end()?;
+            if program.server.is_some() {
+                return Err(tok_error(first, "a file can only be one server")
+                    .help("put every `answer` below the first `server` line"));
+            }
+            program.server = Some((name, tok));
+            program.server_comment.clone_from(&line.comment);
+            i += 1;
+        } else if first.is("answer") {
+            let number = program.answers.len();
+            program.answers.push(parse_answer(lines, &mut i, number)?);
         } else if first.is("show") {
             let mut c = Cursor::new(&line.tokens, line.number);
             c.next();
@@ -651,6 +696,7 @@ fn parse_type_def(lines: &[Line], i: &mut usize) -> Result<TypeDef, Error> {
             name,
             tok,
             optional,
+            comment: field_line.comment.clone(),
         });
         *i += 1;
     }
@@ -659,6 +705,7 @@ fn parse_type_def(lines: &[Line], i: &mut usize) -> Result<TypeDef, Error> {
         tok,
         type_params,
         fields,
+        comment: line.comment.clone(),
     })
 }
 
@@ -709,6 +756,7 @@ fn parse_choice(lines: &[Line], i: &mut usize) -> Result<ChoiceDef, Error> {
                 name: fname,
                 tok: ftok,
                 optional,
+                comment: String::new(),
             });
             *i += 1;
         }
@@ -822,7 +870,61 @@ fn parse_function(lines: &[Line], i: &mut usize) -> Result<Function, Error> {
     let type_params = c.type_params()?;
     c.end()?;
     *i += 1;
+    parse_rest(lines, i, header, (name, tok), type_params)
+}
 
+/// `answer load "/api/channels/{channel}"`, and the rest like a function.
+fn parse_answer(lines: &[Line], i: &mut usize, number: usize) -> Result<Answer, Error> {
+    let header = &lines[*i];
+    let mut c = Cursor::new(&header.tokens, header.number);
+    c.next();
+    let post = c.eat_word("post");
+    if !post && !c.eat_word("load") {
+        return Err(c.error("expected `load` or `post` here").help(
+            "a page asks with `load` and sends with `post`; write `answer load \"/api/channels\"`",
+        ));
+    }
+    let Some((tok, Tok::Str(parts))) = c.peek().map(|t| (t.clone(), &t.tok)) else {
+        return Err(c
+            .error("expected an address here")
+            .help("write it in quotes, like `answer load \"/api/channels\"`"));
+    };
+    c.next();
+    c.end()?;
+    let mut path = Vec::new();
+    for part in parts {
+        path.push(match part {
+            StrPart::Text(t) => PathPart::Text(t.clone()),
+            StrPart::Expr(toks) => {
+                let mut inner = Cursor::new(toks, header.number);
+                let (name, tok) = inner.name("the name of an input")?;
+                inner.end().map_err(|e| {
+                    e.help("between { and } is only the name of an input, like `{channel}`")
+                })?;
+                PathPart::Input(name, tok)
+            }
+        });
+    }
+    *i += 1;
+    let name = (format!("__answer{number}"), tok.clone());
+    Ok(Answer {
+        post,
+        path,
+        tok,
+        comment: header.comment.clone(),
+        function: parse_rest(lines, i, header, name, Vec::new())?,
+    })
+}
+
+/// What comes below the first line of a function: `input:`, `returns:`,
+/// `can fail` and the block.
+fn parse_rest(
+    lines: &[Line],
+    i: &mut usize,
+    header: &Line,
+    (name, tok): (String, Token),
+    type_params: TypeParams,
+) -> Result<Function, Error> {
     let mut params = Vec::new();
     let mut returns = None;
     let mut can_fail = false;
@@ -854,6 +956,7 @@ fn parse_function(lines: &[Line], i: &mut usize) -> Result<Function, Error> {
                     name: pname,
                     tok: ptok,
                     optional: false,
+                    comment: String::new(),
                 });
                 if !c.eat(&Tok::Comma) {
                     break;
@@ -915,6 +1018,7 @@ fn parse_class(lines: &[Line], i: &mut usize, program: &mut Program) -> Result<C
                         name: pname,
                         tok: ptok,
                         optional: false,
+                        comment: String::new(),
                     });
                 } else {
                     let readonly = c.eat_word("readonly");

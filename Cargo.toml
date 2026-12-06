@@ -5,6 +5,7 @@ members = [
     "blast",
     "blast-cli",
     "blast-lang",
+    "blast-server",
     "chat-shared",
     "chat-server",
 ]

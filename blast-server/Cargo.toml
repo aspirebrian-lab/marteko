@@ -1,0 +1,10 @@
+[package]
+name = "blast-server"
+description = "What a server written in BLAST runs on: HTTP, checks on what arrives, and documentation."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+# For its JSON reader and writer.
+blast = { path = "../blast" }

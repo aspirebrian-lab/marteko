@@ -1,0 +1,372 @@
+//! What a server written in BLAST runs on. The compiler makes a [`Server`]
+//! (every address, with what goes in and out) and calls [`serve`].
+//!
+//! - `http.rs`: reads requests and writes replies
+//! - `docs.rs`: `/docs` and `/openapi.json`, made from the same description
+//! - this file: finds the answer for a request and checks what arrives
+//!
+//! What the server keeps is shared: answers that only read it run at the same
+//! time, an answer that changes it runs alone.
+
+mod docs;
+mod http;
+#[cfg(test)]
+mod tests;
+
+use std::collections::HashMap;
+use std::sync::{PoisonError, RwLock, RwLockReadGuard, RwLockWriteGuard};
+
+use blast::json::{Json, JsonValue, parse};
+pub use http::{Request, Response};
+
+/// Whole numbers above this cannot be told apart in JSON.
+const MAX_WHOLE: f64 = 9_007_199_254_740_991.0;
+
+pub struct Server<S> {
+    pub name: &'static str,
+    /// The comment above it, for the documentation. Also in the types below.
+    pub about: &'static str,
+    pub routes: Vec<Route<S>>,
+    pub types: Vec<TypeInfo>,
+}
+
+/// One `answer`.
+pub struct Route<S> {
+    pub post: bool,
+    /// `/api/channels/{channel}/messages`
+    pub path: &'static str,
+    pub about: &'static str,
+    pub can_fail: bool,
+    pub inputs: Vec<Input>,
+    pub returns: Option<Schema>,
+    pub run: Run<S>,
+}
+
+/// Runs an answer. Gives the JSON to send back, if any.
+pub type Run<S> = fn(&Kept<S>, &Given) -> Result<Option<String>, Problem>;
+
+pub struct Input {
+    pub name: &'static str,
+    pub from: Source,
+    pub schema: Schema,
+}
+
+/// Where an input comes from.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Source {
+    /// `/api/channels/{channel}`
+    Path,
+    /// `/api/channels?search=x`
+    Query,
+    /// What `post` sends.
+    Body,
+}
+
+/// A BLAST type.
+pub enum Schema {
+    Number,
+    Decimal,
+    Id,
+    Text,
+    Boolean,
+    List(Box<Schema>),
+    /// A `type`, by name.
+    Type(&'static str),
+}
+
+pub struct TypeInfo {
+    pub name: &'static str,
+    pub about: &'static str,
+    pub fields: Vec<FieldInfo>,
+}
+
+pub struct FieldInfo {
+    pub name: &'static str,
+    pub about: &'static str,
+    pub optional: bool,
+    pub schema: Schema,
+}
+
+/// What the server keeps, shared by everyone who asks something.
+pub struct Kept<S>(RwLock<S>);
+
+impl<S> Kept<S> {
+    pub fn new(kept: S) -> Kept<S> {
+        Kept(RwLock::new(kept))
+    }
+
+    pub fn read(&self) -> RwLockReadGuard<'_, S> {
+        self.0.read().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    pub fn change(&self) -> RwLockWriteGuard<'_, S> {
+        self.0.write().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+/// The inputs of one request, checked already.
+pub struct Given(HashMap<&'static str, Json>);
+
+impl Given {
+    pub fn get<T: JsonValue>(&self, name: &str) -> Result<T, Problem> {
+        self.0
+            .get(name)
+            .and_then(T::from_json)
+            .ok_or_else(|| Problem::new(400, format!("`{name}` is not right")))
+    }
+}
+
+/// Why there is no answer: an HTTP status and a message for the visitor.
+#[derive(Debug, PartialEq)]
+pub struct Problem {
+    pub status: u16,
+    pub message: String,
+}
+
+impl Problem {
+    fn new(status: u16, message: impl Into<String>) -> Problem {
+        Problem {
+            status,
+            message: message.into(),
+        }
+    }
+}
+
+/// `fail "..."` in an answer.
+impl From<String> for Problem {
+    fn from(message: String) -> Problem {
+        Problem::new(400, message)
+    }
+}
+
+pub fn reply<T: JsonValue>(value: &T) -> Result<Option<String>, Problem> {
+    Ok(Some(value.to_json_string()))
+}
+
+/// Starts the server. It runs until the program is stopped.
+///
+/// It listens on this computer only, on port 8080. `PORT` and `HOST` in the
+/// environment change that, and `BLAST_DOCS=off` hides the documentation.
+pub fn serve<S: Send + Sync + 'static>(server: Server<S>, kept: S) {
+    let docs = std::env::var("BLAST_DOCS").as_deref() != Ok("off");
+    let name = server.name;
+    let app = App::new(server, kept, docs);
+    if let Err(message) = http::listen(name, docs, move |request| app.respond(request)) {
+        eprintln!("error: {message}");
+        std::process::exit(1);
+    }
+}
+
+/// A server that is ready to answer.
+pub struct App<S> {
+    server: Server<S>,
+    kept: Kept<S>,
+    /// `/openapi.json`, or `None` when the documentation is off.
+    openapi: Option<String>,
+}
+
+impl<S> App<S> {
+    pub fn new(server: Server<S>, kept: S, docs: bool) -> App<S> {
+        App {
+            openapi: docs.then(|| docs::openapi(&server).to_string()),
+            kept: Kept::new(kept),
+            server,
+        }
+    }
+
+    pub fn respond(&self, request: &Request) -> Response {
+        if let Some(openapi) = &self.openapi
+            && request.reads()
+        {
+            match request.path.as_str() {
+                "/docs" => return Response::html(docs::PAGE),
+                "/openapi.json" => return Response::json(200, openapi.clone()),
+                _ => {}
+            }
+        }
+        match self.answer(request) {
+            Ok(Some(json)) => Response::json(200, json),
+            Ok(None) => Response::empty(204),
+            Err(p) => Response::problem(p.status, &p.message),
+        }
+    }
+
+    fn answer(&self, request: &Request) -> Result<Option<String>, Problem> {
+        let parts: Vec<String> = request
+            .path
+            .split('/')
+            .map(|p| http::decode(p, false))
+            .collect::<Option<_>>()
+            .ok_or_else(|| Problem::new(400, "this address is not valid UTF-8"))?;
+        // `/channels/new` goes before `/channels/{channel}`.
+        let mut routes: Vec<&Route<S>> = self
+            .server
+            .routes
+            .iter()
+            .filter(|r| fit(r.path, &parts).is_some())
+            .collect();
+        routes.sort_by_key(|r| {
+            r.path
+                .split('/')
+                .map(|p| p.starts_with('{'))
+                .collect::<Vec<bool>>()
+        });
+        if routes.is_empty() {
+            let message = format!("there is nothing at {}", request.path);
+            return Err(Problem::new(404, message));
+        }
+        let post = request.method == "POST";
+        let route = routes
+            .into_iter()
+            .find(|r| r.post == post && (post || request.reads()))
+            .ok_or_else(|| {
+                let message = format!("{} is not for {}", request.path, request.method);
+                Problem::new(405, message)
+            })?;
+        let given = self.given(route, &parts, request)?;
+        (route.run)(&self.kept, &given)
+    }
+
+    /// Finds and checks every input.
+    fn given(
+        &self,
+        route: &Route<S>,
+        parts: &[String],
+        request: &Request,
+    ) -> Result<Given, Problem> {
+        let bad = |message: String| Problem::new(400, message);
+        let path = fit(route.path, parts).unwrap_or_default();
+        let mut given = HashMap::new();
+        for input in &route.inputs {
+            let name = input.name;
+            let from_address = |text: &str| {
+                read_text(text, &input.schema)
+                    .ok_or_else(|| bad(format!("`{name}` in the address must be {}", input.schema.a())))
+            };
+            let json = match input.from {
+                Source::Path => {
+                    from_address(path.iter().find(|(n, _)| *n == name).map_or("", |(_, t)| t))?
+                }
+                Source::Query => from_address(&request.query(name).ok_or_else(|| {
+                    bad(format!("`{name}` is missing: add ?{name}=... to the address"))
+                })?)?,
+                Source::Body => {
+                    let text = std::str::from_utf8(&request.body)
+                        .map_err(|_| bad("what was sent is not valid UTF-8".into()))?;
+                    if text.trim().is_empty() {
+                        let needed = input.schema.a();
+                        return Err(bad(format!("nothing was sent, and {needed} is needed")));
+                    }
+                    let json =
+                        parse(text).map_err(|e| bad(format!("what was sent is not JSON: {e}")))?;
+                    self.check(&json, &input.schema, "").map_err(bad)?;
+                    json
+                }
+            };
+            given.insert(name, json);
+        }
+        Ok(Given(given))
+    }
+
+    /// Does `json` fit the type? `at` is where we are: `messages[2].text`.
+    fn check(&self, json: &Json, schema: &Schema, at: &str) -> Result<(), String> {
+        let whole = |n: f64| n.fract() == 0.0 && n.abs() <= MAX_WHOLE;
+        match (schema, json) {
+            (Schema::Number, Json::Number(n)) if whole(*n) => Ok(()),
+            (Schema::Id, Json::Number(n)) if whole(*n) && *n >= 0.0 => Ok(()),
+            (Schema::Decimal, Json::Number(_))
+            | (Schema::Text, Json::String(_))
+            | (Schema::Boolean, Json::Bool(_)) => Ok(()),
+            (Schema::List(item), Json::Array(items)) => items
+                .iter()
+                .enumerate()
+                .try_for_each(|(i, json)| self.check(json, item, &format!("{at}[{i}]"))),
+            (Schema::Type(name), Json::Object(_)) => {
+                let info = self.server.types.iter().find(|t| t.name == *name);
+                for field in info.into_iter().flat_map(|t| &t.fields) {
+                    let value = json.get(field.name);
+                    let at = if at.is_empty() {
+                        field.name.to_string()
+                    } else {
+                        format!("{at}.{}", field.name)
+                    };
+                    if !value.is_null() {
+                        self.check(value, &field.schema, &at)?;
+                    } else if !field.optional {
+                        return Err(format!("`{at}` is missing: it must be {}", field.schema.a()));
+                    }
+                }
+                Ok(())
+            }
+            _ if at.is_empty() => Err(format!("what was sent must be {}", schema.a())),
+            _ => Err(format!("`{at}` must be {}", schema.a())),
+        }
+    }
+}
+
+/// Does `/api/channels/{channel}` fit these parts? Gives the inputs in it.
+fn fit<'a>(path: &'static str, parts: &'a [String]) -> Option<Vec<(&'static str, &'a str)>> {
+    let mut inputs = Vec::new();
+    let mut given = parts.iter();
+    for part in path.split('/') {
+        let text = given.next()?;
+        match part.strip_prefix('{').and_then(|p| p.strip_suffix('}')) {
+            Some(_) if text.is_empty() => return None,
+            Some(name) => inputs.push((name, text.as_str())),
+            None if part == text => {}
+            None => return None,
+        }
+    }
+    given.next().is_none().then_some(inputs)
+}
+
+/// A value from an address. `None` when it does not fit the type.
+fn read_text(text: &str, schema: &Schema) -> Option<Json> {
+    let number = |ok: fn(f64) -> bool| {
+        // Rust also reads `inf` and `nan`, which are not numbers here.
+        let plain = text
+            .bytes()
+            .all(|b| b.is_ascii_digit() || b"+-.eE".contains(&b));
+        text.parse::<f64>()
+            .ok()
+            .filter(|n| plain && n.is_finite() && ok(*n))
+            .map(Json::Number)
+    };
+    match schema {
+        Schema::Text => Some(Json::from(text)),
+        Schema::Boolean => text.parse::<bool>().ok().map(Json::Bool),
+        Schema::Decimal => number(|_| true),
+        Schema::Number => number(|n| n.fract() == 0.0 && n.abs() <= MAX_WHOLE),
+        Schema::Id => number(|n| n.fract() == 0.0 && (0.0..=MAX_WHOLE).contains(&n)),
+        Schema::List(_) | Schema::Type(_) => None,
+    }
+}
+
+impl Schema {
+    /// "a Text", "an Id (a whole number, 0 or more)": for whoever sent it.
+    fn a(&self) -> String {
+        let name = self.show();
+        let an = name.starts_with(['A', 'E', 'I', 'O', 'U']);
+        let more = match self {
+            Schema::Number => " (a whole number)",
+            Schema::Decimal => " (a number)",
+            Schema::Id => " (a whole number, 0 or more)",
+            Schema::Boolean => " (true or false)",
+            _ => "",
+        };
+        format!("{} {name}{more}", if an { "an" } else { "a" })
+    }
+
+    /// The type as it is written in BLAST.
+    fn show(&self) -> String {
+        match self {
+            Schema::Number => "Number".into(),
+            Schema::Decimal => "Decimal".into(),
+            Schema::Id => "Id".into(),
+            Schema::Text => "Text".into(),
+            Schema::Boolean => "Boolean".into(),
+            Schema::List(t) => format!("List of {}", t.show()),
+            Schema::Type(name) => name.to_string(),
+        }
+    }
+}

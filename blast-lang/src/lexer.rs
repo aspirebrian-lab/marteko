@@ -57,10 +57,13 @@ pub struct Line {
     pub number: usize,
     pub indent: usize,
     pub tokens: Vec<Token>,
+    /// The comment lines directly above it, for documentation.
+    pub comment: String,
 }
 
 pub fn lex(source: &str) -> Result<Vec<Line>, Error> {
     let mut lines = Vec::new();
+    let mut comment: Vec<&str> = Vec::new();
     for (i, text) in source.lines().enumerate() {
         let number = i + 1;
         let chars: Vec<char> = text.chars().collect();
@@ -80,7 +83,13 @@ pub fn lex(source: &str) -> Result<Vec<Line>, Error> {
                 number,
                 indent,
                 tokens,
+                comment: comment.join("\n"),
             });
+            comment.clear();
+        } else if let Some(c) = text.trim().strip_prefix("//").filter(|c| !c.contains("---")) {
+            comment.push(c.trim());
+        } else {
+            comment.clear(); // an empty line, or a line that only divides the file
         }
     }
     Ok(lines)

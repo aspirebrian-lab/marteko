@@ -51,17 +51,16 @@ pub fn render(e: &blast_lang::Error, files: &[(String, String)]) -> String {
 }
 
 /// Reads and compiles a program. On an error, prints it nicely.
-fn compile(path: &str) -> Result<String, String> {
+fn compile(path: &str) -> Result<blast_lang::compiler::Compiled, String> {
     if !path.ends_with(".blast") {
         return Err(format!("`{path}` is not a .blast file"));
     }
     let files = read_files(Path::new(path))?;
-    let compiled = blast_lang::compile_app(&files).map_err(|e| {
+    blast_lang::compile_app(&files).map_err(|e| {
         eprintln!();
         eprint!("{}", render(&e, &files));
         "The program was not run. Fix the line above and try again.".to_string()
-    })?;
-    Ok(compiled.rust)
+    })
 }
 
 /// `blast check hello.blast`: only the checks.
@@ -159,14 +158,14 @@ fn json_text(s: &str) -> String {
 
 /// `blast rust hello.blast`: shows the Rust code BLAST makes.
 pub fn rust(path: &str) -> Result<(), String> {
-    print!("{}", compile(path)?);
+    print!("{}", compile(path)?.rust);
     Ok(())
 }
 
 /// `blast run hello.blast`: check, turn into Rust, build and run.
 pub fn run(path: &str) -> Result<(), String> {
-    let rust = compile(path)?;
-    if rust.contains("::blast::main!(") {
+    let compiled = compile(path)?;
+    if compiled.page {
         return Err(format!(
             "{path} is a page, for the browser. Run `blast dev` in its folder instead."
         ));
@@ -194,11 +193,21 @@ pub fn run(path: &str) -> Result<(), String> {
     // The generated Rust project lives in a hidden folder next to the file.
     let project = dir.join(".blast").join(stem);
     std::fs::create_dir_all(project.join("src")).map_err(|e| e.to_string())?;
-    let manifest = format!(
+    let mut manifest = format!(
         "[package]\nname = \"blast-{crate_name}\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[workspace]\n"
     );
+    if compiled.server {
+        let framework = crate::new::framework_path();
+        let server = framework.with_file_name("blast-server");
+        // The parts that never change are made fast once.
+        manifest.push_str(&format!(
+            "\n[dependencies]\nblast = {{ path = '{}' }}\nblast-server = {{ path = '{}' }}\n\n[profile.dev.package.\"*\"]\nopt-level = 3\n",
+            framework.display(),
+            server.display()
+        ));
+    }
     write_if_changed(&project.join("Cargo.toml"), &manifest)?;
-    write_if_changed(&project.join("src").join("main.rs"), &rust)?;
+    write_if_changed(&project.join("src").join("main.rs"), &compiled.rust)?;
 
     let status = Command::new("cargo")
         .args(["run", "--quiet", "--manifest-path"])

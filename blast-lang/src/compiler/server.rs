@@ -1,0 +1,505 @@
+//! Servers: `server Chat`, what it keeps, and an `answer` for every address.
+//!
+//! A server becomes a class that BLAST makes itself (`__Server`): what stands
+//! at the top of the file is what it keeps, and its functions and answers are
+//! its functions. `blast-server` reads the requests and writes the replies.
+
+use super::*;
+use crate::parser::{Answer, Keep, PathPart};
+
+/// The name of that class. `plain` keeps it out of messages.
+pub(super) const SERVER: &str = "__Server";
+
+/// Addresses every server has already.
+const BUILT_IN: &[&str] = &["/docs", "/openapi.json"];
+
+/// Names that only exist inside the compiler, in words.
+pub(super) fn plain(text: &str) -> String {
+    let mut out = text
+        .replace("class __Server", "the server")
+        .replace("a __Server", "the server")
+        .replace(SERVER, "the server");
+    while let Some(at) = out.find("`__answer") {
+        let end = out[at + 1..].find('`').map_or(out.len(), |e| at + e + 2);
+        out.replace_range(at..end, "this answer");
+    }
+    out
+}
+
+impl Error {
+    pub(super) fn plain(mut self) -> Error {
+        self.message = plain(&self.message);
+        self.help = self.help.map(|h| plain(&h));
+        self
+    }
+}
+
+/// Checks which file is the server. Returns true for a server.
+pub(super) fn check_files(programs: &[(String, Program)]) -> Result<bool, Error> {
+    let (start_file, start) = &programs[0];
+    for (file, p) in &programs[1..] {
+        if let Some((name, tok)) = &p.server {
+            return Err(tok_err(tok, format!("the server {name} must be the start file"))
+                .help(format!("run {file} itself; or, if {start_file} is another program, give each its own folder"))
+                .in_file(file));
+        }
+        if let Some(a) = p.answers.first() {
+            return Err(tok_err(&a.tok, "`answer` belongs in the server file")
+                .help("move it to the file that starts with `server`")
+                .in_file(file));
+        }
+    }
+    let Some((name, tok)) = &start.server else {
+        return match start.answers.first() {
+            Some(a) => Err(tok_err(&a.tok, "`answer` belongs to a server")
+                .help("start this file with `server` and a name, like `server Chat`")
+                .in_file(start_file)),
+            None => Ok(false),
+        };
+    };
+    if let Some((_, page)) = &start.page {
+        return Err(tok_err(page, "a file is a page or a server, not both")
+            .help("the page runs in the browser and the server does not; give each its own folder")
+            .in_file(start_file));
+    }
+    if start.answers.is_empty() {
+        return Err(tok_err(tok, format!("server {name} answers nothing"))
+            .help("add an answer, like `answer load \"/api/hello\"` with `returns: Text` below it")
+            .in_file(start_file));
+    }
+    let mut seen: HashMap<(bool, String), usize> = HashMap::new();
+    for a in &start.answers {
+        check_path(a).map_err(|e| e.in_file(start_file))?;
+        // `/a/{x}` and `/a/{y}` are the same address.
+        let shape = a.path.iter().map(|p| match p {
+            PathPart::Text(t) => t.as_str(),
+            PathPart::Input(..) => "{}",
+        });
+        if let Some(line) = seen.insert((a.post, shape.collect()), a.tok.line) {
+            return Err(
+                tok_err(&a.tok, format!("line {line} answers this address already"))
+                    .help("every address has one answer; use another address, or put it in one block")
+                    .in_file(start_file),
+            );
+        }
+    }
+    Ok(true)
+}
+
+/// The address as it was written: `/api/channels/{channel}`.
+fn address(a: &Answer) -> String {
+    a.path
+        .iter()
+        .map(|p| match p {
+            PathPart::Text(t) => t.clone(),
+            PathPart::Input(n, _) => format!("{{{n}}}"),
+        })
+        .collect()
+}
+
+fn check_path(a: &Answer) -> Result<(), Error> {
+    let path = address(a);
+    if !path.starts_with('/') {
+        return Err(
+            tok_err(&a.tok, "an address starts with `/`").help(format!("write \"/{path}\""))
+        );
+    }
+    if path.contains('?') {
+        return Err(tok_err(&a.tok, "what comes after `?` is not part of the address").help(
+            "leave it out and name it in `input:`; BLAST finds `?search=x` as `input: Text search`",
+        ));
+    }
+    if path.len() > 1 && (path.ends_with('/') || path.contains("//")) {
+        return Err(tok_err(&a.tok, "this address has an empty part").help("remove the extra `/`"));
+    }
+    let odd = path
+        .chars()
+        .find(|c| !c.is_ascii_alphanumeric() && !"/-_.~{}".contains(*c));
+    if let Some(c) = odd {
+        return Err(tok_err(&a.tok, format!("`{c}` cannot be in an address"))
+            .help("use letters, digits, `-`, `_`, `.` and `/`"));
+    }
+    if BUILT_IN.contains(&path.as_str()) {
+        return Err(
+            tok_err(&a.tok, format!("BLAST answers \"{path}\" itself"))
+                .help("it shows what this server can do; use another address"),
+        );
+    }
+    for part in path.split('/') {
+        let whole = part.starts_with('{') && part.find('}') == Some(part.len() - 1);
+        if part.contains(['{', '}']) && !whole {
+            return Err(
+                tok_err(&a.tok, format!("`{part}` mixes a text and an input")).help(
+                    "an input is a whole part of the address, like \"/api/channels/{channel}\"",
+                ),
+            );
+        }
+    }
+    let mut inputs: Vec<&str> = Vec::new();
+    for p in &a.path {
+        let PathPart::Input(name, tok) = p else {
+            continue;
+        };
+        if inputs.contains(&name.as_str()) {
+            return Err(tok_err(tok, format!("`{name}` is in this address twice"))
+                .help("give each part its own name"));
+        }
+        inputs.push(name);
+        if !a.function.params.iter().any(|f| f.name == *name) {
+            return Err(
+                tok_err(tok, format!("`{name}` is in the address, but not in `input:`"))
+                    .help(format!("say what it is below this line: `input: Id {name}`")),
+            );
+        }
+    }
+    Ok(())
+}
+
+/// The class that a server becomes.
+pub(super) fn class_of(p: &Program) -> Result<ClassDef, Error> {
+    let (_, tok) = p.server.as_ref().expect("checked in check_files");
+    let mut inputs: Vec<Field> = Vec::new();
+    for stmt in &p.main {
+        let Stmt::Let { ty, name, tok, .. } = stmt else {
+            continue;
+        };
+        if inputs.iter().any(|f| f.name == *name) {
+            return Err(
+                tok_err(tok, format!("`{name}` exists already")).help(format!(
+                    "to change it, write `set {name} to ...`; or pick another name"
+                )),
+            );
+        }
+        inputs.push(Field {
+            ty: ty.clone(),
+            name: name.clone(),
+            tok: tok.clone(),
+            optional: false,
+            comment: String::new(),
+        });
+    }
+    let keep = inputs
+        .iter()
+        .map(|f| Keep {
+            name: f.name.clone(),
+            tok: f.tok.clone(),
+            readonly: false,
+        })
+        .collect();
+    let answers = p.answers.iter().map(|a| a.function.clone());
+    Ok(ClassDef {
+        name: SERVER.into(),
+        tok: tok.clone(),
+        type_params: Vec::new(),
+        inputs,
+        keep,
+        methods: p.functions.iter().cloned().chain(answers).collect(),
+    })
+}
+
+impl Compiler {
+    /// The functions of the server that only read what it keeps: many
+    /// visitors can use those at the same time.
+    pub(super) fn find_readers(&mut self, def: &ClassDef) {
+        let info = &self.classes[SERVER];
+        // Any function of a class may change it.
+        let classes: Vec<&String> = info
+            .fields
+            .iter()
+            .filter(|(_, ty, _)| self.has_class_inside(ty, &mut HashSet::new()))
+            .map(|(n, _, _)| n)
+            .collect();
+        // Per function that only reads: every name it mentions.
+        let mut readers: HashMap<&str, HashSet<String>> = HashMap::new();
+        for f in &def.methods {
+            let changed = usage::changed_names(&f.body);
+            let mut names: HashSet<String> = usage::name_counts(&f.body).into_keys().collect();
+            let reads = !info.fields.iter().any(|(n, _, _)| changed.contains(n))
+                && !classes.iter().any(|n| names.contains(*n));
+            usage::visit_stmts(&f.body, &mut |_| {}, &mut |e| {
+                if let ExprKind::Call(n, _) = &e.kind {
+                    names.insert(n.clone());
+                }
+            });
+            if reads {
+                readers.insert(&f.name, names);
+            }
+        }
+        // A function that uses one that changes something, changes it too.
+        loop {
+            let changer = readers.iter().find(|(_, names)| {
+                def.methods
+                    .iter()
+                    .any(|f| names.contains(&f.name) && !readers.contains_key(f.name.as_str()))
+            });
+            let Some(name) = changer.map(|(n, _)| *n) else {
+                break;
+            };
+            readers.remove(name);
+        }
+        self.readers = readers.into_keys().map(str::to_string).collect();
+    }
+
+    fn has_class_inside(&self, ty: &Type, seen: &mut HashSet<String>) -> bool {
+        match ty {
+            Type::List(t) | Type::Maybe(t) => self.has_class_inside(t, seen),
+            Type::Named(n, _) if self.classes.contains_key(n) => true,
+            Type::Named(n, args) => {
+                if !seen.insert(ty.show()) {
+                    return false;
+                }
+                let cases = self.choices.get(n).cloned().unwrap_or(vec![n.clone()]);
+                args.iter().any(|t| self.has_class_inside(t, seen))
+                    || cases.iter().any(|c| {
+                        self.types
+                            .get(c)
+                            .is_some_and(|f| f.iter().any(|(_, t)| self.has_class_inside(t, seen)))
+                    })
+            }
+            _ => false,
+        }
+    }
+
+    /// Can this be sent as JSON? Gives the first part that cannot.
+    pub(super) fn not_sendable(&self, ty: &Type, seen: &mut HashSet<String>) -> Option<Type> {
+        match ty {
+            Type::Number | Type::Id | Type::Text | Type::Boolean | Type::Decimal => None,
+            Type::List(t) | Type::Maybe(t) => self.not_sendable(t, seen),
+            Type::Named(n, args) => {
+                let data = args.is_empty()
+                    && !self.case_of.contains_key(n)
+                    && self.params_of(n).is_empty();
+                match self.types.get(n).filter(|_| data) {
+                    Some(_) if !seen.insert(n.clone()) => None,
+                    Some(fields) => fields.iter().find_map(|(_, t)| self.not_sendable(t, seen)),
+                    None => Some(ty.clone()),
+                }
+            }
+            Type::Nothing | Type::Param(_) => Some(ty.clone()),
+        }
+    }
+
+    fn check_sendable(&self, ty: &Type, tok: &Token) -> Result<(), Error> {
+        let Some(part) = self.not_sendable(ty, &mut HashSet::new()) else {
+            return Ok(());
+        };
+        let mut message = format!("{} cannot be sent yet", a(&ty.show()));
+        if part != *ty {
+            message.push_str(&format!(", because it holds {}", a(&part.show())));
+        }
+        Err(tok_err(tok, message)
+            .help("send a `type` (data), a text, a number, a Boolean or a list of those"))
+    }
+
+    /// `main`: fills what the server keeps, and starts it.
+    pub(super) fn server_main(&mut self, p: &Program, def: &ClassDef) -> Result<String, Error> {
+        // What is kept lives on after the last line, so nothing is moved away.
+        self.moves_off += 1;
+        let body = self.block(&p.main, 1);
+        self.moves_off -= 1;
+        let mut out = format!("fn main() {{\n{}", body?);
+        let kept: Vec<String> = def
+            .inputs
+            .iter()
+            .filter_map(|f| Some(format!("{}: {}", ident(&f.name), self.lookup(&f.name)?.path)))
+            .collect();
+
+        let mut routes = String::new();
+        let mut used = BTreeSet::new();
+        for answer in &p.answers {
+            let route = self.route(answer, &mut used);
+            routes.push_str(&self.tolerate(route)?);
+        }
+        let (name, _) = p.server.as_ref().expect("checked in check_files");
+        write!(
+            out,
+            "    ::blast_server::serve(
+        ::blast_server::Server {{
+            name: {name:?},
+            about: {:?},
+            routes: vec![
+{routes}            ],
+            types: vec![
+{}            ],
+        }},
+        {SERVER} {{ {} }},
+    );
+}}
+",
+            p.server_comment,
+            self.type_infos(used),
+            kept.join(", ")
+        )
+        .unwrap();
+        Ok(out)
+    }
+
+    /// One address: what goes in, what comes out, and the code in between.
+    fn route(&mut self, answer: &Answer, used: &mut BTreeSet<String>) -> Result<String, Error> {
+        let f = &answer.function;
+        let sig = self.classes[SERVER].methods[&f.name].clone();
+        let in_path = |name: &str| {
+            answer
+                .path
+                .iter()
+                .any(|p| matches!(p, PathPart::Input(n, _) if n == name))
+        };
+        let mut inputs = String::new();
+        let mut code = String::new();
+        let mut args = Vec::new();
+        let mut body: Option<&str> = None;
+        let params = f.params.iter().zip(sig.params.iter().zip(&sig.by_ref));
+        for (i, (p, ((name, ty), by_ref))) in params.enumerate() {
+            let simple = ty.printable();
+            let from = if in_path(name) {
+                if !simple {
+                    return Err(tok_err(
+                        &p.tok,
+                        format!("{} does not fit in an address", a(&ty.show())),
+                    )
+                    .help("a part of an address is an Id, a Text, a Number, a Decimal or a Boolean"));
+                }
+                "Path"
+            } else if answer.post {
+                if let Some(first) = body {
+                    return Err(tok_err(
+                        &p.tok,
+                        format!("`post` sends one thing, and that is `{first}` already"),
+                    )
+                    .help(format!(
+                        "put both in one `type`, or put `{{{name}}}` in the address"
+                    )));
+                }
+                body = Some(name);
+                self.check_sendable(ty, &p.tok)?;
+                "Body"
+            } else {
+                if !simple {
+                    return Err(tok_err(
+                        &p.tok,
+                        format!("{} cannot be sent with `load`", a(&ty.show())),
+                    )
+                    .help("`load` only has an address; use `answer post` to receive data"));
+                }
+                "Query"
+            };
+            writeln!(
+                inputs,
+                "                        ::blast_server::Input {{ name: {name:?}, from: ::blast_server::Source::{from}, schema: {} }},",
+                self.schema(ty, used)
+            )
+            .unwrap();
+            writeln!(
+                code,
+                "                        let __in{i}: {} = __given.get({name:?})?;",
+                ty.rust()
+            )
+            .unwrap();
+            args.push(format!("{}__in{i}", if *by_ref { "&" } else { "" }));
+        }
+        let returns = match &f.returns {
+            Some(t) => {
+                self.check_sendable(&sig.returns, t.token())?;
+                format!("Some({})", self.schema(&sig.returns, used))
+            }
+            None if !answer.post => {
+                return Err(tok_err(&answer.tok, "`answer load` must give something back")
+                    .help("add `returns:` below it, like `returns: List of Channel`"));
+            }
+            None => "None".into(),
+        };
+        let lock = if self.readers.contains(&f.name) {
+            "read"
+        } else {
+            "change"
+        };
+        // The value is kept apart first, so others do not wait for the JSON.
+        let question = if sig.can_fail { "?" } else { "" };
+        writeln!(
+            code,
+            "                        let __out = __kept.{lock}().{}({});",
+            f.name,
+            args.join(", ")
+        )
+        .unwrap();
+        if f.returns.is_some() {
+            writeln!(
+                code,
+                "                        ::blast_server::reply(&__out{question})"
+            )
+        } else {
+            writeln!(
+                code,
+                "                        __out{question};\n                        Ok(None)"
+            )
+        }
+        .unwrap();
+        Ok(format!(
+            "                ::blast_server::Route {{
+                    post: {},
+                    path: {:?},
+                    about: {:?},
+                    can_fail: {},
+                    inputs: vec![
+{inputs}                    ],
+                    returns: {returns},
+                    run: |__kept: &::blast_server::Kept<{SERVER}>, __given| {{
+{code}                    }},
+                }},
+",
+            answer.post,
+            address(answer),
+            answer.comment,
+            sig.can_fail,
+        ))
+    }
+
+    /// A type, described for the documentation and for checking what arrives.
+    fn schema(&self, ty: &Type, used: &mut BTreeSet<String>) -> String {
+        let inner = match ty {
+            Type::List(t) => format!("List(Box::new({}))", self.schema(t, used)),
+            Type::Maybe(t) => return self.schema(t, used),
+            Type::Named(n, _) => {
+                used.insert(n.clone());
+                format!("Type({n:?})")
+            }
+            simple => simple.show(),
+        };
+        format!("::blast_server::Schema::{inner}")
+    }
+
+    /// Every type that is sent, also through a field of another one.
+    fn type_infos(&self, mut todo: BTreeSet<String>) -> String {
+        let mut out = String::new();
+        let mut done = BTreeSet::new();
+        while let Some(name) = todo.pop_first() {
+            if !done.insert(name.clone()) {
+                continue;
+            }
+            let (about, comments) = self.comments.get(&name).cloned().unwrap_or_default();
+            write!(
+                out,
+                "                ::blast_server::TypeInfo {{
+                    name: {name:?},
+                    about: {about:?},
+                    fields: vec![
+"
+            )
+            .unwrap();
+            for (i, (field, ty)) in self.types[&name].iter().enumerate() {
+                let mut used = BTreeSet::new();
+                writeln!(
+                    out,
+                    "                        ::blast_server::FieldInfo {{ name: {field:?}, about: {:?}, optional: {}, schema: {} }},",
+                    comments.get(i).map_or("", String::as_str),
+                    matches!(ty, Type::Maybe(_)),
+                    self.schema(ty, &mut used)
+                )
+                .unwrap();
+                todo.extend(used);
+            }
+            out.push_str("                    ],\n                },\n");
+        }
+        out
+    }
+}

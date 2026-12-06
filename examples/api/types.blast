@@ -1,0 +1,24 @@
+// A place to talk about one subject
+type Channel
+    Id id
+    Text name
+    // What the channel is about
+    Text topic
+
+// Something a person said in a channel
+type Message
+    Number id
+    Text author
+    Text text
+    Id channel_id
+
+// The messages of one channel, oldest first
+type MessagePage
+    List of Message messages
+
+// What you send to write a message
+type NewMessage
+    // Your name
+    Text author
+    // What you want to say
+    Text text

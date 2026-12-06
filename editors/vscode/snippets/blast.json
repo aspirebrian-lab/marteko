@@ -73,5 +73,20 @@
     "prefix": "page",
     "description": "A page for the browser",
     "body": ["page ${1:Home}", "", "Text ${2:name} = \"\"", "", "show", "    heading \"${3:Hello}\"", "    $0"]
+  },
+  "server": {
+    "prefix": "server",
+    "description": "An API: start it with `blast run`, and open /docs",
+    "body": ["server ${1:Shop}", "", "// ${2:Says hello}", "answer load \"/api/${3:hello}\"", "returns: ${4:Text}", "    return ${5:\"Hello\"}", "$0"]
+  },
+  "answer load": {
+    "prefix": "answer load",
+    "description": "Sends data back",
+    "body": ["answer load \"/api/${1:items}/{${2:item}}\"", "input: ${3:Id} ${2:item}", "returns: ${4:Item}", "    $0"]
+  },
+  "answer post": {
+    "prefix": "answer post",
+    "description": "Receives data",
+    "body": ["answer post \"/api/${1:items}\"", "input: ${2:NewItem} ${3:sent}", "returns: ${4:Item}", "can fail", "    $0"]
   }
 }

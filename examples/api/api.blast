@@ -1,0 +1,66 @@
+// Start this with: blast run examples\api\api.blast
+// Then open http://localhost:8080/docs to see it and to try it out
+
+// A small chat: channels, and the messages in them
+server Chat
+
+// ---------- What the server keeps ----------
+// Everyone who uses the server shares these. They are in memory: stop the
+// server, and they are gone
+List of Channel channels = empty list
+add new Channel with id 1, name "general", topic "Everything" to channels
+add new Channel with id 2, name "random", topic "The rest" to channels
+List of Message messages = empty list
+
+// ---------- Answers ----------
+// An answer belongs to one address. The comment above it is shown in /docs
+
+// All channels
+answer load "/api/channels"
+returns: List of Channel
+    return channels
+
+// The channels with this text in their name
+answer load "/api/search"
+// `search` is not in the address, so it comes after the ?: /api/search?search=gen
+input: Text search
+returns: List of Channel
+    List of Channel found =
+        from channels
+        where name contains search
+        sort by name
+    return found
+
+// The messages of one channel
+answer load "/api/channels/{channel}/messages"
+input: Id channel
+returns: MessagePage
+can fail
+    checkChannel with channel
+    List of Message found =
+        from messages
+        where channel_id is channel
+    return new MessagePage with messages found
+
+// Write a message in a channel
+answer post "/api/channels/{channel}/messages"
+input: Id channel, NewMessage sent
+returns: Message
+can fail
+    checkChannel with channel
+    if text of sent is empty
+        // The page gets this text in `if it fails`
+        fail "write something first"
+    Number next = count of messages + 1
+    Message message = new Message with id next, author author of sent, text text of sent, channel_id channel
+    add message to messages
+    return message
+
+// ---------- Functions ----------
+// A function can use what the server keeps
+function checkChannel
+input: Id channel
+can fail
+    if any in channels where id is channel
+        return
+    fail "there is no channel {channel}"

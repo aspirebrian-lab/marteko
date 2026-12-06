@@ -11,16 +11,19 @@ practise with.
 | `blast/` | The framework: reactivity, rendering, components, the browser bridge |
 | `blast-cli/` | The `blast` command: `new`, `dev`, `build`, `run` |
 | `blast-lang/` | The BLAST language: a compiler from `.blast` files to Rust |
+| `blast-server/` | What a server in BLAST runs on: HTTP, checks on what arrives, `/docs` |
 | `benchmarks/` | BLAST against hand-written Rust and C. See `benchmarks/README.md` |
 | `chat-server/` | A chat backend (JSON API + live events). See `chat-server/API.md` |
 | `chat-shared/` | Rust types for that API, usable from an app |
 | `examples/hello/` | A BLAST program: types, lists, queries, `can fail`, a class |
+| `examples/api/` | A BLAST server: the API of a small chat, with its documentation |
 | `examples/chat/` | A BLAST page app: the chat frontend, against `chat-server` |
 | `editors/vscode/` | The VS Code extension: colours, errors while you type, hover, go to definition, completion. Install with `install.cmd` |
 | `docs/GUIDE.md` | Everything BLAST can do, with examples |
 
 ```powershell
 blast run examples\hello\hello.blast                        # a program
+blast run examples\api\api.blast                            # an API, on :8080/docs
 cargo run -p chat-server                                     # the backend, on :8080
 cd examples\chat; blast dev                                  # the chat, on :3000
 ```
@@ -79,6 +82,35 @@ and `function largest of Item`; two with `type Pair of Left and Right`. You say
 what it is where you store it (`Box of Number box`), and a call works it out by
 itself. A function that prints, sorts or compares its `Item` only takes types
 that can do that. They become Rust generics (programs only, not yet on pages).
+
+Servers: `server Chat` with an `answer` per address; `blast run` starts it.
+
+```
+server Shop
+
+List of Text orders = empty list
+
+// Place an order
+answer post "/api/orders"
+input: Text order
+returns: Number
+can fail
+    if order is empty
+        fail "say what you want"
+    add order to orders
+    return count of orders
+```
+
+- What stands at the top is shared by everyone, and in memory: it is gone when
+  the server stops. BLAST makes sure two visitors do not change it at once.
+- `{channel}` in an address is an input. Other inputs come after the `?`
+  (`answer load`) or are what is sent (`answer post`). BLAST checks them first.
+- `fail` sends the text back with status 400, for `if it fails` on a page.
+- `/docs` shows every address, type and comment, and lets you try them.
+  `/openapi.json` is the same for other tools. `BLAST_DOCS=off` hides both.
+- It listens on this computer only, on port 8080. Set `PORT` and `HOST` to
+  change that. There is no HTTPS and no login yet, so do not put it on the
+  internet like this.
 
 Speed: `repeat`, `Decimal`, `/` and `round of`; the compiler borrows and moves
 instead of copying. On the benchmarks in `benchmarks/`, BLAST is as fast as

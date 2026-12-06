@@ -297,6 +297,7 @@ pub fn parse(text: &str) -> Result<Json, String> {
     let mut p = Parser {
         s: text.as_bytes(),
         pos: 0,
+        depth: 0,
     };
     let value = p.value()?;
     p.ws();
@@ -309,7 +310,12 @@ pub fn parse(text: &str) -> Result<Json, String> {
 struct Parser<'a> {
     s: &'a [u8],
     pos: usize,
+    /// How many lists and objects we are inside.
+    depth: usize,
 }
+
+/// Deeper JSON is refused: reading it would use up the stack.
+const MAX_DEPTH: usize = 128;
 
 impl Parser<'_> {
     fn err(&self, msg: &str) -> String {
@@ -342,6 +348,16 @@ impl Parser<'_> {
     }
 
     fn value(&mut self) -> Result<Json, String> {
+        if self.depth == MAX_DEPTH {
+            return Err(self.err("too many lists and objects inside each other"));
+        }
+        self.depth += 1;
+        let value = self.value_inside();
+        self.depth -= 1;
+        value
+    }
+
+    fn value_inside(&mut self) -> Result<Json, String> {
         self.ws();
         match self.s.get(self.pos) {
             None => Err(self.err("unexpected end")),
@@ -409,9 +425,10 @@ impl Parser<'_> {
             self.pos += 1;
         }
         let text = std::str::from_utf8(&self.s[start..self.pos]).unwrap_or("");
-        text.parse::<f64>()
-            .map(Json::Number)
-            .map_err(|_| self.err("invalid number"))
+        match text.parse::<f64>() {
+            Ok(n) if n.is_finite() => Ok(Json::Number(n)),
+            _ => Err(self.err("invalid number")),
+        }
     }
 
     fn string(&mut self) -> Result<String, String> {
@@ -449,6 +466,9 @@ impl Parser<'_> {
                             {
                                 self.pos += 2;
                                 let low = self.hex4()?;
+                                if !(0xDC00..0xE000).contains(&low) {
+                                    return Err(self.err("bad \\u escape"));
+                                }
                                 code = 0x10000 + ((code - 0xD800) << 10) + (low - 0xDC00);
                             }
                             let c = char::from_u32(code).unwrap_or('\u{FFFD}');

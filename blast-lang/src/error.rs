@@ -106,6 +106,7 @@ pub fn closest<'a>(word: &str, candidates: impl IntoIterator<Item = &'a str>) ->
             )
         })
         .filter(|(d, _)| *d <= limit)
-        .min_by_key(|(d, _)| *d)
+        // The alphabet decides between two that are as close: the same tip every time.
+        .min()
         .map(|(_, c)| c)
 }
