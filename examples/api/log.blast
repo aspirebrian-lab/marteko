@@ -1,0 +1,10 @@
+// Runs around every action. `action` is its name
+before every action
+    print "Start: {action}"
+
+after every action
+    print "Done: {action}"
+
+// Runs every time an action announces a MessageSent
+when announced MessageSent news
+    print "New message from {author of message of news}"

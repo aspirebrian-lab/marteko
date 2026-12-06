@@ -2,6 +2,7 @@
 //! (every address, with what goes in and out) and calls [`serve`].
 //!
 //! - `http.rs`: reads requests and writes replies
+//! - `live.rs`: who listens to live news
 //! - `docs.rs`: `/docs` and `/openapi.json`, made from the same description
 //! - this file: finds the answer for a request and checks what arrives
 //!
@@ -10,6 +11,7 @@
 
 mod docs;
 mod http;
+mod live;
 #[cfg(test)]
 mod tests;
 
@@ -18,6 +20,7 @@ use std::sync::{Arc, PoisonError, RwLock, RwLockReadGuard, RwLockWriteGuard};
 
 use blast::json::{Json, JsonValue, parse};
 pub use http::{Request, Response};
+pub use live::{Line, Lines, Listener, Open};
 
 /// Whole numbers above this cannot be told apart in JSON.
 const MAX_WHOLE: f64 = 9_007_199_254_740_991.0;
@@ -30,20 +33,36 @@ pub struct Server<S> {
     pub types: Vec<TypeInfo>,
 }
 
+/// The word after `answer`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Kind {
+    Load,
+    Post,
+    Listen,
+}
+
 /// One `answer`.
 pub struct Route<S> {
-    pub post: bool,
+    pub kind: Kind,
     /// `/api/channels/{channel}/messages`
     pub path: &'static str,
     pub about: &'static str,
     pub can_fail: bool,
     pub inputs: Vec<Input>,
+    /// What comes back; for `listen`, what it sends every time.
     pub returns: Option<Schema>,
     pub run: Run<S>,
 }
 
-/// Runs an answer. Gives the JSON to send back, if any.
-pub type Run<S> = fn(&Kept<S>, &Given) -> Result<Option<String>, Problem>;
+pub type Run<S> = fn(&Kept<S>, &Given) -> Result<Reply, Problem>;
+
+/// What an answer gives.
+pub enum Reply {
+    Nothing,
+    Json(String),
+    /// The connection stays open for news.
+    Live(Open),
+}
 
 pub struct Input {
     pub name: &'static str,
@@ -156,8 +175,8 @@ impl From<String> for Problem {
     }
 }
 
-pub fn reply<T: JsonValue>(value: &T) -> Result<Option<String>, Problem> {
-    Ok(Some(value.to_json_string()))
+pub fn reply<T: JsonValue>(value: &T) -> Result<Reply, Problem> {
+    Ok(Reply::Json(value.to_json_string()))
 }
 
 /// Starts the server. It runs until the program is stopped.
@@ -202,13 +221,14 @@ impl<S> App<S> {
             }
         }
         match self.answer(request) {
-            Ok(Some(json)) => Response::json(200, json),
-            Ok(None) => Response::empty(204),
+            Ok(Reply::Json(json)) => Response::json(200, json),
+            Ok(Reply::Nothing) => Response::empty(204),
+            Ok(Reply::Live(open)) => Response::live(open),
             Err(p) => Response::problem(p.status, &p.message),
         }
     }
 
-    fn answer(&self, request: &Request) -> Result<Option<String>, Problem> {
+    fn answer(&self, request: &Request) -> Result<Reply, Problem> {
         let parts: Vec<String> = request
             .path
             .split('/')
@@ -232,10 +252,13 @@ impl<S> App<S> {
             let message = format!("there is nothing at {}", request.path);
             return Err(Problem::new(404, message));
         }
-        let post = request.method == "POST";
         let route = routes
             .into_iter()
-            .find(|r| r.post == post && (post || request.reads()))
+            .find(|r| match r.kind {
+                Kind::Load => request.reads(),
+                Kind::Post => request.method == "POST",
+                Kind::Listen => request.method == "GET",
+            })
             .ok_or_else(|| {
                 let message = format!("{} is not for {}", request.path, request.method);
                 Problem::new(405, message)

@@ -6,16 +6,22 @@ use std::io::{self, BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::Arc;
+use std::sync::mpsc::RecvTimeoutError;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 use blast::json::Json;
+
+use crate::live::Open;
 
 const MAX_HEAD: u64 = 16 * 1024;
 const MAX_BODY: usize = 2 * 1024 * 1024;
 const MAX_CONNECTIONS: usize = 1024;
 /// How long a quiet connection stays open, and a slow one may take per read.
 const PATIENCE: Duration = Duration::from_secs(20);
+/// Without news, a live connection gets a sign of life this often. It is also
+/// how the server finds out that the other side left.
+const SIGN_OF_LIFE: Duration = Duration::from_secs(15);
 
 pub struct Request {
     pub method: String,
@@ -75,6 +81,8 @@ pub struct Response {
     pub status: u16,
     pub content_type: &'static str,
     pub body: String,
+    /// More comes later: the connection stays open for it.
+    pub live: Option<Open>,
 }
 
 impl Response {
@@ -83,6 +91,7 @@ impl Response {
             status,
             content_type: "application/json; charset=utf-8",
             body,
+            live: None,
         }
     }
 
@@ -91,6 +100,16 @@ impl Response {
             status: 200,
             content_type: "text/html; charset=utf-8",
             body: body.into(),
+            live: None,
+        }
+    }
+
+    pub fn live(open: Open) -> Response {
+        Response {
+            status: 200,
+            content_type: "text/event-stream; charset=utf-8",
+            body: String::new(),
+            live: Some(open),
         }
     }
 
@@ -99,6 +118,7 @@ impl Response {
             status,
             content_type: "",
             body: String::new(),
+            live: None,
         }
     }
 
@@ -126,11 +146,13 @@ impl Response {
         };
         let mut text = format!("HTTP/1.1 {} {reason}\r\n", self.status);
         if self.status != 204 {
-            text.push_str(&format!(
-                "Content-Type: {}\r\nContent-Length: {}\r\n",
-                self.content_type,
-                self.body.len()
-            ));
+            text.push_str(&format!("Content-Type: {}\r\n", self.content_type));
+        }
+        if self.live.is_some() {
+            // A web server in between must not save it up.
+            text.push_str("X-Accel-Buffering: no\r\n");
+        } else if self.status != 204 {
+            text.push_str(&format!("Content-Length: {}\r\n", self.body.len()));
         }
         if self.status == 405 {
             text.push_str("Allow: GET, HEAD, POST\r\n");
@@ -311,6 +333,19 @@ impl Drop for Place {
     }
 }
 
+/// Writes news when there is some, until the other side leaves or is too slow.
+fn send_news(open: &Open, out: &mut impl Write) -> io::Result<()> {
+    loop {
+        let text = match open.news.recv_timeout(SIGN_OF_LIFE) {
+            Ok(json) => format!("data: {json}\n\n"),
+            Err(RecvTimeoutError::Timeout) => ":\n\n".into(),
+            Err(RecvTimeoutError::Disconnected) => return Ok(()),
+        };
+        out.write_all(text.as_bytes())?;
+        out.flush()?;
+    }
+}
+
 fn connection(
     stream: TcpStream,
     respond: &dyn Fn(&Request) -> Response,
@@ -336,8 +371,12 @@ fn connection(
         // A bug in one answer must not stop the server.
         let response = catch_unwind(AssertUnwindSafe(|| respond(&request)))
             .unwrap_or_else(|_| Response::problem(500, "something went wrong on the server"));
-        response.write(&mut out, request.method == "HEAD", request.keep_open)?;
-        if !request.keep_open {
+        let keep_open = request.keep_open && response.live.is_none();
+        response.write(&mut out, request.method == "HEAD", keep_open)?;
+        if let Some(open) = response.live {
+            return send_news(&open, &mut out);
+        }
+        if !keep_open {
             return Ok(());
         }
     }

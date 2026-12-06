@@ -122,6 +122,7 @@ pub fn start_file(file: &Path, text: Reader) -> std::path::PathBuf {
                     && ![
                         "type", "choice", "class", "function", "input:", "keep:", "returns:",
                         "can", "page", "show", "listen", "contract", "uses:", "acts", "answer",
+                        "sends:", "action", "event", "when", "before", "after",
                     ]
                     .contains(&first)
             })

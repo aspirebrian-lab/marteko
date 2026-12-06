@@ -35,7 +35,7 @@
   nav ul { list-style: none; margin: 0; padding: 0; }
   nav a { display: flex; gap: 10px; align-items: baseline; padding: 5px 8px; margin-left: -8px; border-radius: 6px; text-decoration: none; overflow-wrap: anywhere; }
   nav a:hover { background: var(--sunken); }
-  nav .verb { flex: none; width: 34px; }
+  nav .verb { flex: none; width: 50px; }
   main { padding: 40px 0 120px; }
   h1 { font-size: 34px; line-height: 1.15; letter-spacing: -0.02em; margin: 0; text-wrap: balance; }
   .lead { margin: 10px 0 0; color: var(--ink-2); max-width: 62ch; white-space: pre-line; }
@@ -43,6 +43,7 @@
   .verb { font: 600 13px var(--mono); }
   .load { color: var(--volt); }
   .post { color: var(--good); }
+  .listen { color: var(--ink-2); }
   section.answer, section.type { border-top: 1px solid var(--line); padding: 26px 0; margin-top: 26px; }
   h3 { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; font: 600 16px var(--mono); margin: 0; overflow-wrap: anywhere; }
   h3 .verb { font-size: 16px; }
@@ -151,16 +152,68 @@ function example(schema, seen = []) {
 /** A long address goes to the next line at a `/`, not inside a word. */
 const wrapping = (path) => path.split(/(?=\/)/).flatMap((part) => [el("wbr"), part]);
 
+/** The word after `answer`. */
+const wordOf = (method, op) =>
+  method === "post" ? "post" : op.responses["200"]?.content["text/event-stream"] ? "listen" : "load";
+
 function tryIt(path, method, op) {
   const body = op.requestBody?.content["application/json"].schema;
   const inputs = (op.parameters || []).map((p) => ({ p, box: el("input", { name: p.name, autocomplete: "off", required: "" }) }));
   const sent = body && el("textarea", { spellcheck: "false" });
   if (sent) sent.value = JSON.stringify(example(body), null, 2);
   const reply = el("div.reply", { "aria-live": "polite" });
-  const button = el("button", { type: "submit" }, "Send");
+  const live = wordOf(method, op) === "listen";
+  const start = live ? "Listen" : "Send";
+  const button = el("button", { type: "submit" }, start);
+  let stop = null;
+
+  /** Shows what arrives, the newest on top, until you stop. */
+  async function listen(url) {
+    const leave = new AbortController();
+    stop = () => leave.abort();
+    button.textContent = "Stop";
+    const title = el("p", null, "Connecting");
+    const list = el("pre", { tabindex: "0" });
+    reply.className = "reply ok";
+    reply.replaceChildren(title);
+    try {
+      const answer = await fetch(url, { signal: leave.signal });
+      if (!answer.ok) {
+        reply.className = "reply bad";
+        title.textContent = `${answer.status} ${answer.statusText}`;
+        list.textContent = await answer.text();
+        reply.append(list);
+        return;
+      }
+      title.textContent = "Listening. News shows up here.";
+      const reader = answer.body.pipeThrough(new TextDecoderStream()).getReader();
+      let text = "", count = 0;
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        const parts = (text + value).split("\n\n");
+        text = parts.pop();
+        for (const part of parts) {
+          if (!part.startsWith("data: ")) continue;
+          if (!count) reply.append(list);
+          count += 1;
+          title.textContent = `Listening. ${count} received, the newest on top.`;
+          list.prepend(`${JSON.stringify(JSON.parse(part.slice(6)), null, 2)}\n`);
+          while (list.childNodes.length > 50) list.lastChild.remove();
+        }
+      }
+      title.textContent = "The server closed the connection.";
+    } catch {
+      title.textContent = leave.signal.aborted ? "Stopped." : "The connection is gone. Is the server still running?";
+    } finally {
+      stop = null;
+      button.textContent = start;
+    }
+  }
 
   async function send(event) {
     event.preventDefault();
+    if (stop) return stop();
     let url = path;
     const query = new URLSearchParams();
     for (const { p, box } of inputs) {
@@ -168,16 +221,17 @@ function tryIt(path, method, op) {
       else query.set(p.name, box.value);
     }
     if ([...query].length) url += `?${query}`;
+    if (live) return listen(url);
     button.disabled = true;
     let title, text, ok = false;
     try {
       const options = { method: method.toUpperCase() };
       if (sent) Object.assign(options, { body: sent.value, headers: { "Content-Type": "application/json" } });
-      const start = performance.now();
+      const began = performance.now();
       const answer = await fetch(url, options);
       text = await answer.text();
       ok = answer.ok;
-      title = `${answer.status} ${answer.statusText}, in ${Math.round(performance.now() - start)} ms`;
+      title = `${answer.status} ${answer.statusText}, in ${Math.round(performance.now() - began)} ms`;
       try { text = JSON.stringify(JSON.parse(text), null, 2); } catch { /* not JSON: show it as it is */ }
     } catch {
       title = "The server did not answer";
@@ -197,16 +251,16 @@ function tryIt(path, method, op) {
 }
 
 function answerSection(path, method, op, id) {
-  const word = method === "get" ? "load" : "post";
+  const word = wordOf(method, op);
   const body = op.requestBody?.content["application/json"].schema;
-  const good = op.responses["200"]?.content["application/json"].schema;
+  const good = Object.values(op.responses["200"]?.content || {})[0]?.schema;
   const rows = [];
   for (const p of op.parameters || []) {
     rows.push(el("dt", null, p.in === "path" ? "In the address" : "After the ?"),
       el("dd", null, typeText(p.schema), " ", el("code", null, p.name)));
   }
   if (body) rows.push(el("dt", null, "You send"), el("dd", null, typeText(body)));
-  rows.push(el("dt", null, "You get"), el("dd", null, good ? typeText(good) : "nothing"));
+  rows.push(el("dt", null, word === "listen" ? "You get, every time" : "You get"), el("dd", null, good ? typeText(good) : "nothing"));
   return el("section.answer", { id },
     el("h3", null, el(`span.verb.${word}`, null, word), el("span", null, ...wrapping(path))),
     op.description && el("p.about", null, op.description),
@@ -235,7 +289,7 @@ function show(api) {
   nav.replaceChildren(
     el("h2", null, "Answers"),
     el("ul", null, ...answers.map((a) => {
-      const word = a.method === "get" ? "load" : "post";
+      const word = wordOf(a.method, a.op);
       return el("li", null, el("a", { href: `#${a.id}` }, el(`span.verb.${word}`, null, word), el("span.mono", null, ...wrapping(a.path))));
     })));
   const names = Object.keys(types);

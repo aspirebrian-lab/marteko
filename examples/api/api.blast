@@ -2,7 +2,7 @@
 // Then open http://localhost:8080/docs to see it and to try it out
 //
 // This file is the start: it says which services there are. The answers are in
-// channels.blast and messages.blast
+// channels.blast, messages.blast and live.blast
 
 // A small chat: channels, and the messages in them
 server Chat

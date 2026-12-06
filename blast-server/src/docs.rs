@@ -3,7 +3,7 @@
 
 use blast::json::Json;
 
-use crate::{Route, Schema, Server, Source, TypeInfo};
+use crate::{Kind, Route, Schema, Server, Source, TypeInfo};
 
 /// Reads `/openapi.json` and shows it.
 pub const PAGE: &str = include_str!("docs.html");
@@ -23,7 +23,7 @@ fn content(schema: Json) -> Json {
 pub fn openapi<S>(server: &Server<S>) -> Json {
     let mut paths: Vec<(String, Json)> = Vec::new();
     for route in &server.routes {
-        let method = if route.post { "post" } else { "get" };
+        let method = if route.kind == Kind::Post { "post" } else { "get" };
         let entry = (method.to_string(), operation(route));
         // `load` and `post` on one address are together.
         match paths.iter_mut().find(|(p, _)| p == route.path) {
@@ -92,6 +92,12 @@ fn operation<S>(route: &Route<S>) -> Json {
         fields.push(("requestBody", body));
     }
     let mut responses = vec![match &route.returns {
+        Some(t) if route.kind == Kind::Listen => {
+            let sent = Json::object([("schema", schema(t))]);
+            let sent = Json::object([("text/event-stream", sent)]);
+            let about = "The connection stays open; every event has this in its data";
+            ("200", described(vec![("content", sent)], about))
+        }
         Some(t) => (
             "200",
             described(vec![("content", content(schema(t)))], "It worked"),

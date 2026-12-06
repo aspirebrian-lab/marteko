@@ -303,13 +303,12 @@ impl Compiler {
         let mut readers: HashMap<&str, HashSet<String>> = HashMap::new();
         for f in &def.methods {
             let changed = usage::changed_names(&f.body);
-            let mut names: HashSet<String> = usage::name_counts(&f.body).into_keys().collect();
+            let mut names = self.starts(f);
             let mut on_expr = |e: &Expr| {
                 if let ExprKind::Call(n, _) | ExprKind::Name(n) = &e.kind {
                     names.insert(n.clone());
                 }
             };
-            usage::visit_stmts(&f.body, &mut |_| {}, &mut on_expr);
             // What is given to the services that are made for this answer.
             let mut made = Vec::new();
             for used in &f.uses {
@@ -467,6 +466,7 @@ impl Compiler {
                 .shared_services()
                 .iter()
                 .map(|key| (shared_name(key), self.service_type(key)))
+                .chain(self.lines.iter().cloned())
                 .collect();
         }
         let uses = &self.classes[class].uses;
@@ -504,10 +504,9 @@ impl Compiler {
     /// The start of an answer: finds or makes every service it uses.
     pub(super) fn enter_answer_services(&mut self, f: &Function) -> Result<String, Error> {
         let mut code = String::new();
-        let mut made = HashMap::new();
         for used in &f.uses {
             let key = used.ty.words[0].1.clone();
-            let value = self.give(&key, "self.", &mut made, &mut code)?;
+            let value = self.give(&key, "self.")?;
             writeln!(code, "    let {} = {value};", ident(&used.name)).unwrap();
         }
         for used in &f.uses {
@@ -541,26 +540,27 @@ impl Compiler {
     }
 
     /// Rust code for a service: the shared one, the one of this request, or a
-    /// new one. What must be made first is added to `code`. `shared` is how to
-    /// reach the shared ones from here.
-    fn give(
-        &mut self,
-        key: &str,
-        shared: &str,
-        made: &mut HashMap<String, String>,
-        code: &mut String,
-    ) -> Result<String, Error> {
+    /// new one. `shared` is how to reach the shared ones from here.
+    fn give(&mut self, key: &str, shared: &str) -> Result<String, Error> {
         let service = self.services[key].clone();
-        if service.life == Life::Everyone && !shared.is_empty() {
-            return Ok(format!("{shared}{}.clone()", shared_name(key)));
+        let name = shared_name(key);
+        if service.life == Life::Everyone {
+            return Ok(format!("{shared}{name}.clone()"));
         }
-        if let Some(name) = made.get(key) {
-            return Ok(format!("{name}.clone()"));
-        }
+        let value = self.make(&service, shared)?;
+        let ty = self.service_type(key);
+        Ok(if service.life == Life::Request {
+            format!("__request.{name}.get_or_init(|| -> {ty} {{ {value} }}).clone()")
+        } else {
+            format!("{{ let __new: {ty} = {value}; __new }}")
+        })
+    }
+
+    /// Rust code that makes a service, with everything it uses.
+    fn make(&mut self, service: &ServiceDef, shared: &str) -> Result<String, Error> {
         let mut given = Vec::new();
         for (name, used) in self.classes[&service.class].uses.clone() {
-            let value = self.give(&used, shared, made, code)?;
-            given.push((name, value));
+            given.push((name, self.give(&used, shared)?));
         }
         // What is after `with` stands in the server file, wherever it is made.
         let (file, i) = (self.file.clone(), self.index.file);
@@ -570,40 +570,48 @@ impl Compiler {
         let value = self.expr(&service.make, None).map_err(|e| e.in_file(&self.file));
         self.given_services = None;
         (self.file, self.index.file) = (file, i);
-        let (value, _) = value?;
-        let name = if service.life == Life::EveryTime {
-            self.next_item += 1;
-            format!("__new{}", self.next_item)
-        } else {
-            made.insert(key.to_string(), shared_name(key));
-            shared_name(key)
-        };
-        writeln!(
-            code,
-            "    let {name}: {} = ::blast_server::service({value});",
-            self.service_type(key)
-        )
-        .unwrap();
-        Ok(if service.life == Life::EveryTime {
-            name
-        } else {
-            format!("{name}.clone()")
-        })
+        Ok(format!("::blast_server::service({})", value?.0))
+    }
+
+    /// The services of one request: each is made when it is needed first.
+    pub(super) fn request_def(&self) -> String {
+        let mut keys: Vec<&String> = self.services.keys().collect();
+        keys.retain(|k| self.services[*k].life == Life::Request);
+        keys.sort();
+        let mut out = String::from("#[derive(Default)]\nstruct __Request {\n");
+        for key in keys {
+            let ty = self.service_type(key);
+            writeln!(out, "    {}: ::std::sync::OnceLock<{ty}>,", shared_name(key)).unwrap();
+        }
+        out.push_str("}\n\n");
+        out
     }
 
     /// In `main`: makes the services that everyone shares. Gives their names.
     pub(super) fn make_shared(&mut self, code: &mut String) -> Result<Vec<String>, Error> {
-        let mut made = HashMap::new();
         let shared = self.shared_services();
+        // What a service uses is made before it.
+        let mut order: Vec<String> = Vec::new();
         for key in &shared {
-            self.give(key, "", &mut made, code)?;
+            let mut needs = Vec::new();
+            self.with_needs(key, &mut needs);
+            for s in needs.iter().rev().filter(|s| s.life == Life::Everyone) {
+                if !order.iter().any(|k| k == s.key()) {
+                    order.push(s.key().to_string());
+                }
+            }
+        }
+        for key in &order {
+            let value = self.make(&self.services[key].clone(), "")?;
+            let (name, ty) = (shared_name(key), self.service_type(key));
+            writeln!(code, "    let {name}: {ty} = {value};").unwrap();
         }
         // The others are made later; check here that they can be.
         let mut others: Vec<String> =
             self.services.keys().filter(|k| !shared.contains(k)).cloned().collect();
         others.sort();
         for key in others {
-            self.give(&key, "", &mut made, &mut String::new())?;
+            self.give(&key, "")?;
         }
         Ok(shared.iter().map(|key| shared_name(key)).collect())
     }

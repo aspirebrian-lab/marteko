@@ -62,7 +62,7 @@
     "declaration": {
       "patterns": [
         {
-          "match": "^\\s*(type|choice|class|contract|page|server)\\s+([A-Z][A-Za-z0-9_]*)",
+          "match": "^\\s*(type|choice|class|contract|page|server|event|action)\\s+([A-Z][A-Za-z0-9_]*)",
           "captures": {
             "1": { "name": "keyword.declaration.blast" },
             "2": { "name": "entity.name.type.blast" }
@@ -76,10 +76,32 @@
           }
         },
         {
-          "match": "^\\s*(answer)\\s+(load|post)\\b",
+          "match": "^\\s*(answer)\\s+(load|post|listen)\\b",
           "captures": {
             "1": { "name": "keyword.declaration.function.blast" },
             "2": { "name": "keyword.other.blast" }
+          }
+        },
+        {
+          "match": "^\\s*(before every action|after every action)\\s*$",
+          "captures": { "1": { "name": "keyword.declaration.function.blast" } }
+        },
+        {
+          "match": "^\\s*(when announced)\\s+([A-Z][A-Za-z0-9_]*)",
+          "captures": {
+            "1": { "name": "keyword.declaration.function.blast" },
+            "2": { "name": "entity.name.type.blast" }
+          }
+        },
+        {
+          "match": "^\\s*(announce|send)\\b(?=\\s)",
+          "captures": { "1": { "name": "keyword.other.blast" } }
+        },
+        {
+          "match": "\\b(run)\\s+([A-Z][A-Za-z0-9_]*)",
+          "captures": {
+            "1": { "name": "keyword.other.blast" },
+            "2": { "name": "entity.name.function.blast" }
           }
         },
         {
@@ -89,7 +111,7 @@
       ]
     },
     "label": {
-      "match": "^\\s*(input|keep|returns|uses|acts as|one for everyone|one per request|new every time)(:)|^\\s*(can fail)\\s*$",
+      "match": "^\\s*(input|keep|returns|sends|uses|acts as|one for everyone|one per request|new every time)(:)|^\\s*(can fail)\\s*$",
       "captures": {
         "1": { "name": "keyword.other.label.blast" },
         "2": { "name": "punctuation.separator.blast" },

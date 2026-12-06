@@ -1,0 +1,23 @@
+// ---------- Live ----------
+// A page that listens keeps its connection open, and gets news the moment it
+// happens: no need to ask again. In a page, write `listen to "/api/events"`
+
+// Everything that happens in the chat. The page in examples\chat listens to this
+answer listen "/api/events"
+sends: ServerEvent
+    when announced MessageSent news
+        send new ServerEvent with type "message", message message of news
+
+// Only the new messages of one channel
+answer listen "/api/channels/{channel}/live"
+input: Id channel
+uses: ChannelGuard guard
+sends: Message
+can fail
+    // This runs once, when a page starts to listen
+    in guard mustExist with channel
+    // This runs for every message, and for everyone who listens
+    when announced MessageSent news
+        Message message = message of news
+        if channel_id of message is channel
+            send message

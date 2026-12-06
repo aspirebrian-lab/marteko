@@ -16,6 +16,7 @@ use crate::parser::{
 };
 use generics::{Bindings, Can, rust_args, rust_bounds};
 
+pub(crate) mod actions;
 mod generics;
 pub mod index;
 mod page;
@@ -117,7 +118,7 @@ fn rust_name_error(name: &str, tok: &Token) -> Error {
 
 /// "a Circle", "an Owl".
 fn a(name: &str) -> String {
-    let an = name.starts_with(['A', 'E', 'I', 'O', 'U']);
+    let an = name.starts_with(['A', 'E', 'I', 'O', 'U', 'o']);
     format!("{} {name}", if an { "an" } else { "a" })
 }
 
@@ -291,6 +292,17 @@ struct Compiler {
     given_services: Option<Vec<(String, String)>>,
     /// The start file.
     start: String,
+    /// Every event, with the blocks that wait for it.
+    events: HashMap<String, Vec<String>>,
+    /// The blocks around every action: before it or after it, and their names.
+    hooks: Vec<(bool, String)>,
+    /// The word that starts the function that is being compiled: `function`,
+    /// `answer` or `action`. Empty for blocks that cannot return or fail.
+    starts_with: &'static str,
+    /// What the `answer listen` that is being compiled sends.
+    sends: Option<Type>,
+    /// Who listens: the fields that the server has for that.
+    lines: Vec<(String, String)>,
     /// The comments of every type and its fields, for the documentation.
     comments: HashMap<String, (String, Vec<String>)>,
 }
@@ -314,6 +326,7 @@ fn compile_with(c: &mut Compiler, programs: &[(String, Program)]) -> Result<Comp
     c.page_mode = page::check_files(programs)?;
     c.server_mode = server::check_files(programs)?;
     services::check_files(programs)?;
+    actions::check_files(programs)?;
     c.start.clone_from(start);
     c.index.learn(programs, c.page_mode);
 
@@ -468,18 +481,21 @@ fn compile_with(c: &mut Compiler, programs: &[(String, Program)]) -> Result<Comp
     let server = if c.server_mode {
         let def = server::class_of(&programs[0].1).map_err(|e| e.in_file(start))?;
         let mut info = c.class_info(&def).map_err(|e| e.in_file(start))?;
-        // Every file writes its own answers, but they belong together.
+        // Every file writes its own blocks, but they belong together.
         let mut all = def.clone();
         for (file, p) in &programs[1..] {
-            for a in &p.answers {
-                let sig = c.signature(&a.function).map_err(|e| e.in_file(file))?;
-                info.methods.insert(a.function.name.clone(), sig);
-                all.methods.push(a.function.clone());
+            for f in actions::functions(p) {
+                let sig = c.signature(f).map_err(|e| e.in_file(file))?;
+                info.methods.insert(f.name.clone(), sig);
+                all.methods.push(f.clone());
             }
         }
         c.classes.insert(def.name.clone(), info);
+        c.learn_actions(programs)?;
         c.learn_services(programs)?;
+        c.check_endless(programs)?;
         c.find_readers(&all);
+        c.lines = c.lines(programs);
         for d in programs.iter().flat_map(|(_, p)| &p.types) {
             let fields = d.fields.iter().map(|f| f.comment.clone()).collect();
             c.comments.insert(d.name.clone(), (d.comment.clone(), fields));
@@ -560,11 +576,10 @@ fn compile_with(c: &mut Compiler, programs: &[(String, Program)]) -> Result<Comp
             if c.page_mode && file == start {
                 continue;
             }
-            if !p.answers.is_empty() {
+            if actions::functions(p).next().is_some() {
                 writeln!(code, "impl {} {{", server::SERVER).unwrap();
-                let answers = p.answers.iter().map(|a| &a.function);
-                let answers = c.class_functions(answers, server::SERVER);
-                code.push_str(&answers.map_err(|e| e.in_file(file))?);
+                let blocks = c.class_functions(actions::functions(p), server::SERVER);
+                code.push_str(&blocks.map_err(|e| e.in_file(file))?);
                 code.push_str("}\n\n");
             }
             for f in &p.functions {
@@ -598,6 +613,8 @@ fn compile_with(c: &mut Compiler, programs: &[(String, Program)]) -> Result<Comp
     c.params_here.clear();
     c.scopes = vec![HashMap::new()];
     if let Some(def) = &server {
+        out.push_str(&c.request_def());
+        out.push_str(&c.glue(programs));
         let main = c.server_main(programs, def);
         out.push_str(&main.map_err(|e| e.in_file(start))?);
         return Ok(Compiled {
@@ -644,6 +661,8 @@ fn stmt_tok(stmt: &Stmt) -> &Token {
         | Stmt::Try { tok, .. }
         | Stmt::Fail { tok, .. }
         | Stmt::Post { tok, .. }
+        | Stmt::Announce { tok, .. }
+        | Stmt::Send { tok, .. }
         | Stmt::Reload { tok, .. }
         | Stmt::Check { tok, .. } => tok,
         Stmt::Call { expr, .. } => &expr.tok,
@@ -1037,6 +1056,11 @@ impl Compiler {
         if let Some(c) = class {
             self.enter_class_services(c);
         }
+        self.starts_with = actions::word_of(f);
+        self.sends = match &f.sends {
+            Some(t) => Some(self.resolve(t)?),
+            None => None,
+        };
         let services = self.enter_answer_services(f)?;
         for (p, (name, ty)) in f.params.iter().zip(&sig.params) {
             if f.uses.iter().any(|u| u.name == *name) {
@@ -1087,6 +1111,12 @@ impl Compiler {
         if class.is_some() {
             let reads = self.readers.contains(&self.current);
             args.insert(0, if reads { "&self" } else { "&mut self" }.into());
+            if class == Some(server::SERVER) {
+                args.insert(1, "__request: &__Request".into());
+                if self.sends.is_some() {
+                    args.insert(2, "__line: &::blast_server::Line".into());
+                }
+            }
         }
         if self.in_page {
             args.insert(0, "self".into());
@@ -1580,11 +1610,23 @@ impl Compiler {
                         let code = if self.can_fail { " Ok(())" } else { "" };
                         Ok(format!("{pad}return{code};\n"))
                     }
-                    (Some(Type::Nothing), Some(v)) => Err(err(v, "this function returns nothing")
-                        .help("add `returns: <Type>` below `function`, or remove the value")),
+                    (Some(Type::Nothing), Some(v)) if self.sends.is_some() => {
+                        Err(err(v, "`answer listen` does not return, it sends")
+                            .help("write `send` instead of `return`"))
+                    }
+                    (Some(Type::Nothing), Some(v)) if self.starts_with.is_empty() => {
+                        Err(err(v, "nobody waits for what this block gives back")
+                            .help("remove the value after `return`"))
+                    }
+                    (Some(Type::Nothing), Some(v)) => {
+                        let word = self.starts_with;
+                        Err(err(v, format!("this {word} returns nothing")).help(format!(
+                            "add `returns: <Type>` below `{word}`, or remove the value"
+                        )))
+                    }
                     (Some(t), None) => Err(tok_err(
                         tok,
-                        format!("this function must return a {}", t.show()),
+                        format!("this {} must return {}", self.starts_with, a(&t.show())),
                     )
                     .help("write `return <value>`")),
                     (Some(t), Some(v)) => {
@@ -1650,6 +1692,8 @@ impl Compiler {
                 fails: (fails_tok, block),
                 tok,
             } => self.try_block(body, fails_tok, block, tok, depth),
+            Stmt::Announce { event, value, tok } => self.announce(event, value, tok, depth),
+            Stmt::Send { value, tok } => self.send(value, tok, depth),
             Stmt::Call { expr, fails } => self.call_statement(expr, fails.as_ref(), depth),
         }
     }
@@ -1703,9 +1747,14 @@ impl Compiler {
     fn fail(&mut self, message: Option<&Expr>, tok: &Token, depth: usize) -> Result<String, Error> {
         let pad = indent(depth);
         if !self.can_fail {
-            return Err(if self.in_function.is_some() {
-                tok_err(tok, "this function cannot fail")
-                    .help("add a line `can fail` below `function`, next to `input:` and `returns:`")
+            let word = self.starts_with;
+            return Err(if self.in_function.is_some() && word.is_empty() {
+                tok_err(tok, "this block cannot fail: nobody waits for it")
+                    .help("`fail` in the action, before it announces something")
+            } else if self.in_function.is_some() {
+                tok_err(tok, format!("this {word} cannot fail")).help(format!(
+                    "add a line `can fail` below `{word}`, next to `input:` and `returns:`"
+                ))
             } else {
                 tok_err(tok, "`fail` is for functions marked `can fail`")
                     .help("to end the program, write `stop`")
@@ -1770,7 +1819,7 @@ impl Compiler {
     ) -> Result<String, Error> {
         let pad = indent(depth);
         let is_call = match &expr.kind {
-            ExprKind::Call(..) | ExprKind::Method(..) => true,
+            ExprKind::Call(..) | ExprKind::Method(..) | ExprKind::Run(..) => true,
             ExprKind::Name(n) => {
                 self.lookup(n).is_none()
                     && (self.functions.contains_key(n)
@@ -2184,6 +2233,58 @@ impl Compiler {
         }
     }
 
+    /// `new Message from sent`: Rust code for `sent`, and for every field of
+    /// the new value that is copied from it.
+    fn copied_fields(
+        &mut self,
+        type_name: &str,
+        fields: &[(String, Type)],
+        from: &Expr,
+        given: &[(String, Token, Expr)],
+    ) -> Result<(String, Vec<(String, String)>), Error> {
+        if !self.types.contains_key(type_name) || !self.params_of(type_name).is_empty() {
+            return Err(err(from, format!("{type_name} cannot be made `from` something"))
+                .help("`from` copies the fields of a `type`; give them after `with` here"));
+        }
+        let (code, ty) = self.place_or_value(from)?;
+        let source = match &ty {
+            Type::Named(n, args) if self.types.contains_key(n) => self.fields_of(n, args),
+            _ => None,
+        };
+        let Some(source) = source else {
+            return Err(err(from, format!("{} has no fields to copy", a(&ty.show())))
+                .help("write the name of a value of your own `type` after `from`"));
+        };
+        let mut copied = Vec::new();
+        for (name, want) in fields {
+            if given.iter().any(|(g, _, _)| g == name) {
+                continue;
+            }
+            let Some((_, have)) = source.iter().find(|(n, _)| n == name) else {
+                continue;
+            };
+            let value = format!("__from.{}.clone()", ident(name));
+            let value = match want {
+                _ if have == want => value,
+                Type::Maybe(inner) if **inner == *have => format!("Some({value})"),
+                _ => {
+                    let (have, want) = (have.show(), want.show());
+                    return Err(err(
+                        from,
+                        format!("`{name}` is {} here, and {type_name} needs {}", a(&have), a(&want)),
+                    )
+                    .help(format!("give it yourself: `with {name} ...`")));
+                }
+            };
+            copied.push((name.clone(), value));
+        }
+        if copied.is_empty() {
+            return Err(err(from, format!("there is nothing to copy from {}", a(&ty.show())))
+                .help(format!("no field of it is still needed for {type_name}; remove `from`")));
+        }
+        Ok((code, copied))
+    }
+
     fn unknown_name(&self, expr: &Expr, name: &str) -> Error {
         if self.services_here.contains_key(name) {
             return err(expr, format!("`{name}` is a service, so you can only use its functions"))
@@ -2470,9 +2571,27 @@ impl Compiler {
         self.index
             .see(&expr.tok, &key, None, format!("function of {class}"));
         let b = self.bind(class, class_args);
-        let (given, returns) =
-            self.arguments(expr, &key, &sig, args, want, b)?;
-        let call = format!("{base}.{}{given}", ident(name));
+        let (types, mut inputs, returns) = self.argument_list(expr, &key, &sig, args, want, b)?;
+        // Rust does not lend something out twice. When an input uses what the
+        // function belongs to, it is worked out first.
+        let root = base.split('.').next().unwrap_or(base);
+        let reads = self.readers.contains(&key);
+        let mut first = String::new();
+        if inputs.iter().any(|code| code.contains(&format!("{root}."))) {
+            for (i, code) in inputs.iter_mut().enumerate() {
+                let kept = !reads && base == "self" && code.starts_with("&self.");
+                let copy = if kept { ".clone()" } else { "" };
+                write!(first, "let __in{i} = {code}{copy}; ").unwrap();
+                *code = format!("__in{i}");
+            }
+        }
+        if class == server::SERVER {
+            inputs.insert(0, "__request".into());
+        }
+        let mut call = format!("{base}.{}{types}({})", ident(name), inputs.join(", "));
+        if !first.is_empty() {
+            call = format!("{{ {first}{call} }}");
+        }
         let code = if sig.can_fail {
             self.fallible(call, name, expr)?
         } else {
@@ -2705,7 +2824,8 @@ impl Compiler {
                 .help("put it at the top of the page file: `List of Channel channels = load \"/api/channels\"`")),
             ExprKind::First(_) | ExprKind::Last(_) | ExprKind::Find(..) => Err(err(expr, "this can find nothing, so it must be stored first")
                 .help("put it on its own line, like `Channel found = find in ...`, with an `if nothing` block below")),
-            ExprKind::New(type_name, given) => {
+            ExprKind::Run(name, args) => self.run_action(expr, name, args, want),
+            ExprKind::New(type_name, from, given) => {
                 let services = self.given_services.take();
                 let uses = self.classes.get(type_name).is_some_and(|c| !c.uses.is_empty());
                 if uses && services.is_none() {
@@ -2751,7 +2871,15 @@ impl Compiler {
                     }
                     slots.push((value, fty));
                 }
-                let missing: Vec<&str> = fields.iter().filter(|(n, t)| !matches!(t, Type::Maybe(_)) && !given.iter().any(|(g, _, _)| g == n)).map(|(n, _)| n.as_str()).collect();
+                let copied = match from {
+                    Some(from) => Some(self.copied_fields(type_name, &fields, from, given)?),
+                    None => None,
+                };
+                let there = |name: &str| {
+                    given.iter().any(|(g, _, _)| g == name)
+                        || copied.iter().any(|(_, c)| c.iter().any(|(n, _)| n == name))
+                };
+                let missing: Vec<&str> = fields.iter().filter(|(n, t)| !matches!(t, Type::Maybe(_)) && !there(n)).map(|(n, _)| n.as_str()).collect();
                 if !missing.is_empty() {
                     return Err(err(expr, format!("a new {type_name} needs a value for: {}", missing.join(", ")))
                         .help(format!("add them after `with`, like `{} ...`", missing[0])));
@@ -2768,9 +2896,12 @@ impl Compiler {
                     parts.push(format!("{}: {code}", ident(fname)));
                 }
                 for (n, t) in &fields {
-                    if matches!(t, Type::Maybe(_)) && !given.iter().any(|(g, _, _)| g == n) {
+                    if matches!(t, Type::Maybe(_)) && !there(n) {
                         parts.push(format!("{}: None", ident(n)));
                     }
+                }
+                for (name, code) in copied.iter().flat_map(|(_, fields)| fields) {
+                    parts.push(format!("{}: {code}", ident(name)));
                 }
                 for (name, code) in services.unwrap_or_default() {
                     parts.push(format!("{}: {code}", ident(&name)));
@@ -2781,6 +2912,10 @@ impl Compiler {
                 let code = match choice {
                     Some(choice) => format!("{choice}{turbo}::{type_name}({type_name} {{ {} }})", parts.join(", ")),
                     None => format!("{type_name}{turbo} {{ {} }}", parts.join(", ")),
+                };
+                let code = match copied {
+                    Some((from, _)) => format!("{{ let __from = &{from}; {code} }}"),
+                    None => code,
                 };
                 Ok((code, made))
             }

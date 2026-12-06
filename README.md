@@ -16,15 +16,14 @@ practise with.
 | `chat-server/` | A chat backend (JSON API + live events). See `chat-server/API.md` |
 | `chat-shared/` | Rust types for that API, usable from an app |
 | `examples/hello/` | A BLAST program: types, lists, queries, `can fail`, a class |
-| `examples/api/` | A BLAST server: the API of a small chat, with services and documentation |
-| `examples/chat/` | A BLAST page app: the chat frontend, against `chat-server` |
+| `examples/api/` | A BLAST server: the API of a small chat, with services, actions, live news and documentation |
+| `examples/chat/` | A BLAST page app: the chat frontend, live on `examples/api` or on `chat-server` |
 | `editors/vscode/` | The VS Code extension: colours, errors while you type, hover, go to definition, completion. Install with `install.cmd` |
 | `docs/GUIDE.md` | Everything BLAST can do, with examples |
 
 ```powershell
 blast run examples\hello\hello.blast                        # a program
 blast run examples\api\api.blast                            # an API, on :8080/docs
-cargo run -p chat-server                                     # the backend, on :8080
 cd examples\chat; blast dev                                  # the chat, on :3000
 ```
 
@@ -139,6 +138,55 @@ returns: Number
   must happen together in one function of the service.
 - `answer` blocks can be in any file of the folder.
 
+Actions and events: what the app can do, apart from the addresses (MediatR).
+
+```
+event OrderPlaced
+    Text order
+
+action PlaceOrder
+input: Text order
+uses: OrderStore store
+    in store save with order
+    announce new OrderPlaced with order order
+
+when announced OrderPlaced news
+    print "New order: {order of news}"
+
+before every action
+    print "Start: {action}"
+
+answer post "/api/orders"
+input: Text order
+    run PlaceOrder with order
+```
+
+- `run` works in answers, actions, `when announced` blocks and the functions of
+  the server file. The action shares the `one per request` services.
+- `announce` runs every block that waits for the event, one after the other, and
+  goes on when they are done. Such a block cannot fail.
+- `before every action` can have `can fail`: a `fail` there stops the action.
+  `after every action` always runs, also when the action failed.
+- `new Message from sent with id 1` copies the fields with the same name and
+  type (AutoMapper); you give the others.
+
+Live news: the page keeps its connection open, and hears it at once (SignalR).
+
+```
+answer listen "/api/orders/live"
+sends: Text
+    when announced OrderPlaced news
+        send order of news
+```
+
+- On a page: `listen to "/api/orders/live" with Text order`. The browser connects
+  again by itself. What happened in between is not sent again: use `reload`.
+- It goes one way (Server-Sent Events); a page sends with `post`.
+- Lines above `when announced` run once, when someone starts to listen. With
+  `can fail` they can refuse.
+- It works inside one running server: two servers do not hear each other yet.
+  At most 1024 connections are open at the same time, live ones included.
+
 Speed: `repeat`, `Decimal`, `/` and `round of`; the compiler borrows and moves
 instead of copying. On the benchmarks in `benchmarks/`, BLAST is as fast as
 hand-written Rust (`cargo run -p blast-bench --release`).
@@ -204,10 +252,10 @@ its address changes; `post value to "/api/..."` sends something, with
 (`api_proxy` in `Blast.toml`, by default `http://127.0.0.1:8080`). The app and
 the API then share one address, like the proxy in Angular or Vite.
 
-To use the chat backend in this folder:
+To use the chat API in this folder, in a second terminal:
 
 ```powershell
-cargo run -p chat-server        # in a second terminal, from this folder
+blast run examples\api\api.blast
 ```
 
 ## A first taste

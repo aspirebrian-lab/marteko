@@ -44,12 +44,15 @@ pub(super) fn visit_expr(expr: &Expr, f: &mut dyn FnMut(&Expr)) {
             visit_expr(a, f);
             visit_expr(b, f);
         }
-        ExprKind::New(_, fields) => {
+        ExprKind::New(_, from, fields) => {
+            if let Some(e) = from {
+                visit_expr(e, f);
+            }
             for (_, _, e) in fields {
                 visit_expr(e, f);
             }
         }
-        ExprKind::List(items) | ExprKind::Call(_, items) => {
+        ExprKind::List(items) | ExprKind::Call(_, items) | ExprKind::Run(_, items) => {
             for e in items {
                 visit_expr(e, f);
             }
@@ -111,7 +114,9 @@ pub(super) fn visit_stmts(
                 visit_expr(item, on_expr);
                 visit_expr(list, on_expr);
             }
-            Stmt::Print { value, .. } => visit_expr(value, on_expr),
+            Stmt::Print { value, .. }
+            | Stmt::Announce { value, .. }
+            | Stmt::Send { value, .. } => visit_expr(value, on_expr),
             Stmt::If {
                 branches,
                 otherwise,
@@ -266,13 +271,15 @@ pub(super) fn changed_names(stmts: &[Stmt]) -> HashSet<String> {
 /// Do these statements call any function?
 pub(super) fn has_calls(stmts: &[Stmt]) -> bool {
     let mut found = false;
-    visit_stmts(stmts, &mut |_| {}, &mut |e| {
+    let mut announces = false;
+    let mut on_stmt = |s: &Stmt| announces |= matches!(s, Stmt::Announce { .. });
+    visit_stmts(stmts, &mut on_stmt, &mut |e| {
         if matches!(
             e.kind,
-            ExprKind::Call(..) | ExprKind::Method(..) | ExprKind::Field(..)
+            ExprKind::Call(..) | ExprKind::Run(..) | ExprKind::Method(..) | ExprKind::Field(..)
         ) {
             found = true;
         }
     });
-    found
+    found || announces
 }

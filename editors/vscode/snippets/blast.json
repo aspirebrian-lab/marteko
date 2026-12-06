@@ -98,5 +98,25 @@
     "prefix": "answer post",
     "description": "Receives data",
     "body": ["answer post \"/api/${1:items}\"", "input: ${2:NewItem} ${3:sent}", "returns: ${4:Item}", "can fail", "    $0"]
+  },
+  "answer listen": {
+    "prefix": "answer listen",
+    "description": "Sends live news to who listens",
+    "body": ["answer listen \"/api/${1:items}/live\"", "sends: ${2:Item}", "    when announced ${3:ItemAdded} news", "        send ${4:item} of news", "$0"]
+  },
+  "action": {
+    "prefix": "action",
+    "description": "Something your app can do; start it with run",
+    "body": ["action ${1:AddItem}", "input: ${2:NewItem} ${3:sent}", "returns: ${4:Item}", "can fail", "    $0"]
+  },
+  "event": {
+    "prefix": "event",
+    "description": "Something that happened",
+    "body": ["event ${1:ItemAdded}", "    ${2:Item} ${3:item}", "$0"]
+  },
+  "when announced": {
+    "prefix": "when announced",
+    "description": "Runs every time this event is announced",
+    "body": ["when announced ${1:ItemAdded} news", "    $0"]
   }
 }

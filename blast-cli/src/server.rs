@@ -206,7 +206,7 @@ fn proxy(mut client: TcpStream, request: &Request, backend: &str) -> io::Result<
         Ok(s) => s,
         Err(_) => {
             let message = format!(
-                "{{\"error\":\"The backend at {backend} is not reachable. Is it running? (cargo run -p chat-server)\"}}"
+                "{{\"error\":\"The backend at {backend} is not reachable. Is it running? Start it with `blast run`.\"}}"
             );
             return respond(&mut client, 502, "application/json", message.as_bytes());
         }

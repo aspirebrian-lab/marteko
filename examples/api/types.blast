@@ -22,3 +22,9 @@ type NewMessage
     Text author
     // What you want to say
     Text text
+
+// Live news for the page
+type ServerEvent
+    // What happened: "message"
+    Text type
+    optional Message message

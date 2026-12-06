@@ -5,7 +5,7 @@
 //! its functions. `blast-server` reads the requests and writes the replies.
 
 use super::*;
-use crate::parser::{Answer, Keep, PathPart};
+use crate::parser::{Answer, AnswerKind, Keep, PathPart};
 
 /// The name of that class. `plain` keeps it out of messages.
 pub(super) const SERVER: &str = "__Server";
@@ -18,10 +18,21 @@ pub(super) fn plain(text: &str) -> String {
     let mut out = text
         .replace("class __Server", "the server")
         .replace("a __Server", "the server")
-        .replace(SERVER, "the server");
-    while let Some(at) = out.find("`__answer") {
-        let end = out[at + 1..].find('`').map_or(out.len(), |e| at + e + 2);
-        out.replace_range(at..end, "this answer");
+        .replace(SERVER, "the server")
+        .replace("__action_", "")
+        .replace("__run_", "");
+    let blocks = [
+        ("`__answer", "this answer"),
+        ("`__live", "this block"),
+        ("`__when", "this block"),
+        ("`__before", "this block"),
+        ("`__after", "this block"),
+    ];
+    for (start, words) in blocks {
+        while let Some(at) = out.find(start) {
+            let end = out[at + 1..].find('`').map_or(out.len(), |e| at + e + 2);
+            out.replace_range(at..end, words);
+        }
     }
     out
 }
@@ -76,7 +87,7 @@ pub(super) fn check_files(programs: &[(String, Program)]) -> Result<bool, Error>
             PathPart::Input(..) => "{}",
         });
         let here = (file, a.tok.line);
-        if let Some((other, line)) = seen.insert((a.post, shape.collect()), here) {
+        if let Some((other, line)) = seen.insert((a.kind == AnswerKind::Post, shape.collect()), here) {
             let place = if other == file {
                 String::new()
             } else {
@@ -192,7 +203,7 @@ pub(super) fn class_of(p: &Program) -> Result<ClassDef, Error> {
             readonly: false,
         })
         .collect();
-    let answers = p.answers.iter().map(|a| a.function.clone());
+    let blocks = actions::functions(p).cloned();
     Ok(ClassDef {
         name: SERVER.into(),
         tok: tok.clone(),
@@ -201,7 +212,7 @@ pub(super) fn class_of(p: &Program) -> Result<ClassDef, Error> {
         uses: Vec::new(),
         inputs,
         keep,
-        methods: p.functions.iter().cloned().chain(answers).collect(),
+        methods: p.functions.iter().cloned().chain(blocks).collect(),
     })
 }
 
@@ -256,6 +267,7 @@ impl Compiler {
             .filter_map(|f| Some(format!("{}: {}", ident(&f.name), self.lookup(&f.name)?.path)))
             .collect();
         kept.extend(shared);
+        kept.extend(self.lines.iter().map(|(name, _)| format!("{name}: Default::default()")));
 
         let mut routes = String::new();
         let mut used = BTreeSet::new();
@@ -317,7 +329,7 @@ impl Compiler {
                     .help("a part of an address is an Id, a Text, a Number, a Decimal or a Boolean"));
                 }
                 "Path"
-            } else if answer.post {
+            } else if answer.kind == AnswerKind::Post {
                 if let Some(first) = body {
                     return Err(tok_err(
                         &p.tok,
@@ -334,9 +346,9 @@ impl Compiler {
                 if !simple {
                     return Err(tok_err(
                         &p.tok,
-                        format!("{} cannot be sent with `load`", a(&ty.show())),
+                        format!("{} does not fit in an address", a(&ty.show())),
                     )
-                    .help("`load` only has an address; use `answer post` to receive data"));
+                    .help("`load` and `listen` only have an address; use `answer post` to receive data"));
                 }
                 "Query"
             };
@@ -359,7 +371,12 @@ impl Compiler {
                 self.check_sendable(&sig.returns, t.token())?;
                 format!("Some({})", self.schema(&sig.returns, used))
             }
-            None if !answer.post => {
+            None if f.sends.is_some() => {
+                let ty = self.resolve(f.sends.as_ref().unwrap())?;
+                self.check_sendable(&ty, f.sends.as_ref().unwrap().token())?;
+                format!("Some({})", self.schema(&ty, used))
+            }
+            None if answer.kind == AnswerKind::Load => {
                 return Err(tok_err(&answer.tok, "`answer load` must give something back")
                     .help("add `returns:` below it, like `returns: List of Channel`"));
             }
@@ -372,14 +389,32 @@ impl Compiler {
         };
         // The value is kept apart first, so others do not wait for the JSON.
         let question = if sig.can_fail { "?" } else { "" };
-        writeln!(
-            code,
-            "                        let __out = __kept.{lock}().{}({});",
-            f.name,
-            args.join(", ")
-        )
-        .unwrap();
-        if f.returns.is_some() {
+        let pad = "                        ";
+        if answer.kind == AnswerKind::Listen {
+            // First listen, and then the block: so no news is missed in between.
+            let inputs: String = (0..args.len()).map(|i| format!(", __in{i}")).collect();
+            let comma = if inputs.is_empty() { "," } else { "" };
+            writeln!(
+                code,
+                "{pad}let __lines = __kept.read().{}.clone();
+{pad}let (__me, __open) = __lines.join((__Request::default(){inputs}{comma}));
+{pad}let __who = &__me.who;
+{pad}let __out = __kept.{lock}().{}(&__who.0, &__me.line, {});
+{pad}let () = __out{question};
+{pad}Ok(::blast_server::Reply::Live(__open))",
+                actions::line_name(answer),
+                f.name,
+                actions::line_inputs(&sig.by_ref)
+            )
+            .unwrap();
+        } else {
+            args.insert(0, "&__Request::default()".into());
+            writeln!(code, "{pad}let __out = __kept.{lock}().{}({});", f.name, args.join(", "))
+                .unwrap();
+        }
+        if answer.kind == AnswerKind::Listen {
+            Ok(())
+        } else if f.returns.is_some() {
             writeln!(
                 code,
                 "                        ::blast_server::reply(&__out{question})"
@@ -387,13 +422,13 @@ impl Compiler {
         } else {
             writeln!(
                 code,
-                "                        __out{question};\n                        Ok(None)"
+                "                        let () = __out{question};\n                        Ok(::blast_server::Reply::Nothing)"
             )
         }
         .unwrap();
         Ok(format!(
             "                ::blast_server::Route {{
-                    post: {},
+                    kind: ::blast_server::Kind::{:?},
                     path: {:?},
                     about: {:?},
                     can_fail: {},
@@ -404,7 +439,7 @@ impl Compiler {
 {code}                    }},
                 }},
 ",
-            answer.post,
+            answer.kind,
             address(answer),
             answer.comment,
             sig.can_fail,

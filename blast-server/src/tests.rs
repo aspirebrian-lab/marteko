@@ -4,6 +4,7 @@ use crate::*;
 #[derive(Default)]
 struct Counter {
     total: i64,
+    lines: Lines<(i64,)>,
 }
 
 fn number(name: &'static str, from: Source) -> Input {
@@ -15,8 +16,8 @@ fn number(name: &'static str, from: Source) -> Input {
 }
 
 fn app() -> App<Counter> {
-    let route = |post, path, inputs, run: Run<Counter>| Route {
-        post,
+    let route = |kind, path, inputs, run: Run<Counter>| Route {
+        kind,
         path,
         about: "",
         can_fail: false,
@@ -39,20 +40,28 @@ fn app() -> App<Counter> {
         name: "Test",
         about: "",
         routes: vec![
-            route(false, "/n/{n}", vec![number("n", Source::Path)], |_, g| {
+            route(Kind::Load, "/n/{n}", vec![number("n", Source::Path)], |_, g| {
                 reply(&g.get::<i64>("n")?)
             }),
-            route(false, "/n/special", vec![], |_, _| reply(&-1i64)),
-            route(false, "/q", vec![number("n", Source::Query)], |_, g| {
+            route(Kind::Load, "/n/special", vec![], |_, _| reply(&-1i64)),
+            route(Kind::Load, "/q", vec![number("n", Source::Query)], |_, g| {
                 reply(&g.get::<i64>("n")?)
             }),
-            route(false, "/total", vec![], |kept, _| reply(&kept.read().total)),
-            route(true, "/total", vec![], |kept, _| {
+            route(Kind::Load, "/total", vec![], |kept, _| reply(&kept.read().total)),
+            route(Kind::Post, "/total", vec![], |kept, _| {
                 kept.change().total += 1;
-                Ok(None)
+                Ok(Reply::Nothing)
             }),
-            route(true, "/order", vec![order], |_, g| reply(&g.get::<Json>("order")?)),
-            route(true, "/fail", vec![], |_, _| Err("no <luck>".to_string())?),
+            route(Kind::Post, "/order", vec![order], |_, g| reply(&g.get::<Json>("order")?)),
+            route(Kind::Listen, "/live/{n}", vec![number("n", Source::Path)], |kept, g| {
+                let (me, open) = kept.read().lines.join((g.get("n")?,));
+                if me.who.0 < 0 {
+                    Err("not below zero".to_string())?;
+                }
+                me.line.send(&me.who.0);
+                Ok(Reply::Live(open))
+            }),
+            route(Kind::Post, "/fail", vec![], |_, _| Err("no <luck>".to_string())?),
         ],
         types: vec![
             TypeInfo {
@@ -117,6 +126,37 @@ fn keeping_and_failing() {
         ask(&app, "POST", "/fail", ""),
         "400 {\"error\":\"no \\u003cluck>\"}"
     );
+}
+
+#[test]
+fn listening() {
+    let app = app();
+    let lines = app.kept.read().lines.clone();
+    let listen = |target| app.respond(&Request::new("GET", target, "")).live.unwrap();
+    let (one, two) = (listen("/live/1"), listen("/live/2"));
+    // Announcing again, or leaving, while everyone gets the news.
+    let mut two = Some(two);
+    lines.each(|who, line| {
+        lines.each(|_, _| {});
+        line.send(&(who.0 * 10));
+        if who.0 == 1 {
+            assert_eq!(two.take().unwrap().news.try_iter().collect::<Vec<_>>(), ["2"]);
+        }
+    });
+    assert_eq!(one.news.try_iter().collect::<Vec<_>>(), ["1", "10"]);
+    assert_eq!(lines.count(), 1);
+    // Who does not read is cut off, and nobody waits for them.
+    for n in 0..1000i64 {
+        lines.each(|_, line| line.send(&n));
+    }
+    assert!(one.news.iter().count() < 1000);
+    drop(one);
+    assert_eq!(lines.count(), 0);
+
+    assert_eq!(ask(&app, "GET", "/live/-1", ""), r#"400 {"error":"not below zero"}"#);
+    assert_eq!(lines.count(), 0);
+    assert!(ask(&app, "HEAD", "/live/1", "").starts_with("405"));
+    assert!(ask(&app, "POST", "/live/1", "").starts_with("405"));
 }
 
 #[test]

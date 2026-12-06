@@ -75,7 +75,7 @@ fn input_and_output_rules() {
     assert!(wrong("answer load \"/x\"\n    set total to 1").contains("must give something back"));
     assert!(
         wrong("answer load \"/x\"\ninput: Item item\nreturns: Id\n    return id of item")
-            .contains("cannot be sent with `load`")
+            .contains("does not fit in an address")
     );
     assert!(
         wrong("answer post \"/x/{item}\"\ninput: Item item\n    set total to 1")
@@ -111,8 +111,8 @@ fn reading_goes_together_and_changing_goes_alone() {
     );
     let rust = blast_lang::compile(&source, "app.blast")
         .unwrap_or_else(|e| panic!("{}", e.render("app.blast", &source)));
-    assert!(rust.contains("__kept.read().__answer0()"), "{rust}");
-    assert!(rust.contains("__kept.change().__answer1()"), "{rust}");
+    assert!(rust.contains("__kept.read().__answer0(&__Request::default())"), "{rust}");
+    assert!(rust.contains("__kept.change().__answer1(&__Request::default())"), "{rust}");
 }
 
 /// Stops the server, also when the test fails.
@@ -166,6 +166,16 @@ impl Running {
         Running(child, port.unwrap_or_else(|_| panic!("no port in {line:?}")))
     }
 
+    fn listen(&self, path: &str) -> Live {
+        let mut stream = TcpStream::connect(("127.0.0.1", self.1)).unwrap();
+        stream.set_read_timeout(Some(std::time::Duration::from_secs(10))).unwrap();
+        write!(stream, "GET {path} HTTP/1.1\r\nHost: x\r\n\r\n").unwrap();
+        let mut live = Live(BufReader::new(stream));
+        assert_eq!(live.line(), "HTTP/1.1 200 OK");
+        while !live.line().is_empty() {}
+        live
+    }
+
     /// "status body"
     fn ask(&self, method: &str, path: &str, body: &str) -> String {
         let mut stream = TcpStream::connect(("127.0.0.1", self.1)).unwrap();
@@ -179,6 +189,26 @@ impl Running {
         stream.read_to_string(&mut reply).unwrap();
         let (head, body) = reply.split_once("\r\n\r\n").unwrap();
         format!("{} {body}", head.split(' ').nth(1).unwrap())
+    }
+}
+
+/// An open `answer listen`.
+struct Live(BufReader<TcpStream>);
+
+impl Live {
+    fn line(&mut self) -> String {
+        let mut line = String::new();
+        self.0.read_line(&mut line).unwrap();
+        line.trim_end().to_string()
+    }
+
+    /// The next news.
+    fn next(&mut self) -> String {
+        loop {
+            if let Some(json) = self.line().strip_prefix("data: ") {
+                return json.to_string();
+            }
+        }
     }
 }
 
@@ -429,6 +459,8 @@ fn the_example_answers() {
         r#"200 [{"id":1,"name":"general","topic":"Everything"}]"#
     );
     assert_eq!(server.ask("GET", messages, ""), r#"200 {"messages":[]}"#);
+    let mut events = server.listen("/api/events");
+    let mut second = server.listen("/api/channels/2/live");
     assert_eq!(
         server.ask("POST", messages, r#"{"author":"Bo","text":"hi"}"#),
         r#"200 {"id":1,"author":"Bo","text":"hi","channel_id":1}"#
@@ -441,7 +473,13 @@ fn the_example_answers() {
         server.ask("GET", "/api/channels/9/messages", ""),
         r#"400 {"error":"there is no channel 9"}"#
     );
+    let message = r#"{"id":1,"author":"Bo","text":"hi","channel_id":1}"#;
+    assert_eq!(events.next(), format!(r#"{{"type":"message","message":{message}}}"#));
+    server.ask("POST", "/api/channels/2/messages", r#"{"author":"Bo","text":"two"}"#);
+    assert_eq!(second.next(), r#"{"id":2,"author":"Bo","text":"two","channel_id":2}"#);
+    assert!(server.ask("GET", "/api/channels/9/live", "").starts_with("400"));
     let api = server.ask("GET", "/openapi.json", "");
+    assert!(api.contains("text/event-stream"));
     assert!(api.contains("A small chat: channels, and the messages in them"));
     assert!(api.contains("What the channel is about"));
 
@@ -457,7 +495,255 @@ fn the_example_answers() {
         }
     });
     let all = server.ask("GET", messages, "");
-    for id in 1..=201 {
+    for id in (1..=202).filter(|id| *id != 2) {
         assert_eq!(all.matches(&format!("{{\"id\":{id},")).count(), 1, "{id}");
     }
+}
+
+/// A server with the event Paid, the action Pay, and this.
+fn acting(text: &str) -> String {
+    error(&format!(
+        "server Shop\nNumber total = 0\ntype Item\n    Id id\n    Text name\nevent Paid\n    Number amount\n\
+         action Pay\ninput: Number amount\n    announce new Paid with amount amount\nanswer post \"/pay\"\n    run Pay with 1\n{text}"
+    ))
+}
+
+#[test]
+fn action_rules() {
+    let answer = |line: &str| acting(&format!("answer post \"/x\"\n    {line}\n"));
+    assert!(answer("run Pya with 1").contains("did you mean `Pay`?"));
+    assert!(answer("run Refund").contains("there is no action `Refund`"));
+    answer("run Pay");
+    answer("run Pay with \"a\"");
+    answer("Text paid = run Pay with 1");
+    acting("action Ask\nreturns: Number\n    return 1\nanswer post \"/x\"\n    Text paid = run Ask\n");
+    acting("action Ask
+returns: Number
+    return 1
+answer post \"/x\"
+    Text paid = run Ask
+");
+    assert!(acting("action Pay\n    set total to 1\n").contains("already has a function `Pay`"));
+    assert!(acting("action Item\n    set total to 1\n").contains("`Item` exists already"));
+    acting("action Lose\n    fail \"no\"\nanswer post \"/x\"\n    run Lose\n");
+    // An action that can fail must be handled.
+    acting("action Lose\ncan fail\n    fail \"no\"\nanswer post \"/x\"\n    run Lose\n");
+    // A `before` block that can fail makes every action fail.
+    acting("before every action\ncan fail\n    fail \"closed\"\nanswer post \"/x\"\n    run Pay with 1\n");
+    acting("after every action\ncan fail\n    fail \"closed\"\nanswer post \"/x\"\n    run Pay with 1\n");
+
+    assert!(error("action Pay\n    print 1\n").contains("`action` belongs to a server"));
+    assert!(error("event Paid\n    Number amount\n").contains("`event` belongs to a server"));
+    assert!(error("before every action\n    print action\n").contains("belongs to a server"));
+    let shop = "server Shop\naction Pay\n    print 1\nanswer post \"/x\"\n    run Pay\n";
+    let class = "class Till\nfunction open\n    run Pay\n";
+    assert!(error_in(&[("a.blast", shop), ("b.blast", class)]).contains("a class does its own work"));
+    let function = "function open\n    run Pay\n";
+    assert!(
+        error_in(&[("a.blast", shop), ("b.blast", function)])
+            .contains("`run` works in an answer, an action or `when announced`")
+    );
+}
+
+#[test]
+fn event_rules() {
+    let post = "answer post \"/x\"\n    run Pay with 1\n";
+    let with = |text: &str| acting(&format!("{post}{text}"));
+    assert!(with("when announced Piad news\n    print 1\n").contains("did you mean `Paid`?"));
+    assert!(with("when announced Item news\n    print 1\n").contains("Item is a type, not an event"));
+    assert!(
+        with("action Tell\n    announce new Item with id 1, name \"a\"\n")
+            .contains("Item is a type, not an event")
+    );
+    assert!(
+        with("when announced Paid news\n    announce new Paid with amount 1\n").contains("never end")
+    );
+    // Also when it goes through an action or a function.
+    assert!(with("when announced Paid news\n    again\nfunction again\n    run Pay with 1\n").contains("never end"));
+    assert!(with("before every action\n    run Pay with 1\n").contains("never end"));
+}
+
+#[test]
+fn live_rules() {
+    let live = |text: &str| acting(&format!("answer listen \"/live\"\n{text}"));
+    let block = "    when announced Paid news\n        send amount of news\n";
+    live(&format!("sends: Text\n{block}"));
+    live(block);
+    live("sends: Number\n    print 1\n");
+    live(&format!("returns: Number\nsends: Number\n{block}"));
+    assert!(live(&format!("input: Item item\nsends: Number\n{block}")).contains("does not fit in an address"));
+    live("sends: Number\n    when announced Paid news\n        return 1\n");
+    live("sends: Number\n    when announced Paid news\n        fail \"no\"\n");
+    assert!(acting("answer post \"/x\"\n    send 1\n").contains("`send` only works in `answer listen`"));
+    // For the browser, `load` and `listen` are the same question.
+    assert!(
+        live(&format!("sends: Number\n{block}answer load \"/live\"\nreturns: Number\n    return 1\n"))
+            .contains("answers this address already")
+    );
+}
+
+#[test]
+fn new_from_rules() {
+    let from = |fields: &str, line: &str| {
+        error(&format!("type Item\n    Id id\n    Text name\ntype Sent\n{fields}Sent sent = new Sent with name {line}\n"))
+    };
+    let text = "    Text name\n";
+    assert!(from(text, "\"a\"\nItem item = new Item from sent").contains("id"));
+    assert!(from(text, "\"a\"\nItem item = new Item from sent with id 1, name \"b\"").contains("nothing to copy"));
+    assert!(from(text, "\"a\"\nItem item = new Item from 5 with id 1").contains("no fields to copy"));
+    assert!(
+        from("    Number name\n", "1\nItem item = new Item from sent with id 1")
+            .contains("give it yourself: `with name ...`")
+    );
+    from("    optional Text name\n", "\"a\"\nItem item = new Item from sent with id 1");
+}
+
+/// Half a program, as it is while you type: no crash, and an error.
+#[test]
+fn half_typed() {
+    let source = "server Shop\nevent Paid\n    Number amount\nbefore every action\n    print action\n\
+        action Pay\ninput: Number amount\n    announce new Paid with amount amount\n\
+        when announced Paid news\n    print amount of news\n\
+        answer listen \"/live\"\nsends: Number\n    when announced Paid news\n        send amount of news\n\
+        answer post \"/x\"\n    run Pay with 1\n";
+    assert_eq!(analyze(files(&[("app.blast", source)])).error, None);
+    for end in 0..source.len() {
+        analyze(files(&[("app.blast", &source[..end])]));
+        // One letter is missing.
+        analyze(files(&[("app.blast", &format!("{}{}", &source[..end], &source[end + 1..]))]));
+    }
+}
+
+/// Actions, hooks, events and services together, in a server that runs.
+#[test]
+fn actions_and_events_work_together() {
+    let files = files(&[
+        (
+            "app.blast",
+            r#"server Shop
+List of Text log = empty list
+Boolean closed = false
+one per request: Basket with total 0
+
+type Item
+    Text name
+    optional Number price
+    Boolean sold
+
+type Wish
+    Text name
+    Number price
+
+event Added
+    Item item
+
+event Full
+    Number total
+
+before every action
+can fail
+    if closed is true
+        fail "closed, so no {action}"
+    add "before {action}" to log
+
+after every action
+    add "after {action}" to log
+
+// It shares the basket with the answer that runs it
+action Add
+input: Wish wish
+uses: Basket basket
+returns: Number
+    Item item = new Item from wish with sold false
+    announce new Added with item item
+    return in basket more with price of wish
+
+action Close
+    set closed to true
+
+when announced Added news
+uses: Basket basket
+    add "added {name of item of news}" to log
+    Number now = in basket more with 100
+    announce new Full with total now
+
+when announced Full news
+    add "full {total of news}" to log
+
+function twice
+input: Wish wish
+returns: Number
+can fail
+    Number one = run Add with wish
+    Number two = run Add with wish
+    return one + two
+
+answer post "/twice"
+input: Wish wish
+returns: Number
+can fail
+    return twice with wish
+
+answer post "/close"
+can fail
+    run Close
+
+answer load "/log"
+returns: List of Text
+    return log
+
+answer listen "/live/{least}"
+input: Number least
+uses: Basket basket
+sends: Number
+can fail
+    if least is less than 0
+        fail "too low"
+    Number start = in basket more with least
+    send start
+    when announced Full news
+        // The basket of this listener, not of who announced it
+        Number mine = in basket more with 1
+        if total of news is at least least
+            send total of news
+            send mine
+"#,
+        ),
+        (
+            "basket.blast",
+            "class Basket\ninput: Number total\nkeep: total\nfunction more\ninput: Number by\nreturns: Number\n    set total to total + by\n    return total\n",
+        ),
+    ]);
+    let server = Running::start("actions", &files);
+    let mut all = server.listen("/live/5");
+    let mut high = server.listen("/live/150");
+    assert_eq!((all.next(), high.next()), ("5".into(), "150".into()));
+    let wish = r#"{"name":"pen","price":2}"#;
+    // 100 + 2, and 102 + 100 + 2.
+    assert_eq!(server.ask("POST", "/twice", wish), "200 306");
+    assert_eq!([all.next(), all.next(), all.next(), all.next()], ["100", "6", "202", "7"]);
+    assert_eq!([high.next(), high.next()], ["202", "152"]);
+    let once = |full| format!(r#""before Add","added pen","full {full}","after Add""#);
+    assert_eq!(server.ask("GET", "/log", ""), format!("200 [{},{}]", once(100), once(202)));
+    assert_eq!(server.ask("POST", "/close", ""), "204 ");
+    assert_eq!(server.ask("POST", "/twice", wish), r#"400 {"error":"closed, so no Add"}"#);
+    assert_eq!(server.ask("GET", "/live/-1", ""), r#"400 {"error":"too low"}"#);
+}
+
+#[test]
+fn what_an_action_is() {
+    let seen = analyze(files(&[
+        ("app.blast", "server Shop\nanswer post \"/x\"\n    run Pay with 1\n"),
+        (
+            "b.blast",
+            "// Money came in\nevent Paid\n    Number amount\n// Takes money\naction Pay\ninput: Number amount\n    announce new Paid with amount amount\nwhen announced Paid news\n    print amount of news\n",
+        ),
+    ]));
+    assert_eq!(seen.error, None);
+    let pay = seen.hover(0, 3, 9).unwrap();
+    assert_eq!((pay.code.as_str(), pay.comment.as_str()), ("action Pay\ninput: Number amount", "Takes money"));
+    assert_eq!(seen.definition(0, 3, 9).unwrap().line, 5);
+    let paid = seen.hover(1, 8, 16).unwrap();
+    assert_eq!((paid.code.as_str(), paid.comment.as_str()), ("event Paid\n    Number amount", "Money came in"));
+    assert_eq!(seen.hover(1, 9, 21).unwrap().code, "Paid news");
 }

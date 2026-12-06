@@ -85,11 +85,36 @@ pub enum PathPart {
     Input(String, Token),
 }
 
-/// `answer load "/api/channels"` or `answer post "..."`, on a server.
+/// What an answer is for.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum AnswerKind {
+    Load,
+    Post,
+    /// Stays open, and sends something every time there is news.
+    Listen,
+}
+
+/// `when announced MessageSent news`: what to do with news.
+#[derive(Clone, Debug)]
+pub struct Listener {
+    pub event: String,
+    pub tok: Token,
+    /// The block as a function; the news is its last input.
+    pub function: Function,
+}
+
+/// `before every action` or `after every action`.
+#[derive(Clone, Debug)]
+pub struct Hook {
+    pub before: bool,
+    /// The block as a function; its input is the name of the action.
+    pub function: Function,
+}
+
+/// `answer load "/api/channels"`, `answer post "..."` or `answer listen "..."`.
 #[derive(Clone, Debug)]
 pub struct Answer {
-    /// `post`; otherwise `load`.
-    pub post: bool,
+    pub kind: AnswerKind,
     pub path: Vec<PathPart>,
     /// The address.
     pub tok: Token,
@@ -97,6 +122,8 @@ pub struct Answer {
     /// Its inputs, what it returns and its block, as a function with a name
     /// that BLAST makes up.
     pub function: Function,
+    /// The `when announced` blocks of `answer listen`.
+    pub live: Vec<Listener>,
 }
 
 /// One case of a `choice`: a name, and its fields (maybe none).
@@ -134,6 +161,8 @@ pub struct Function {
     pub can_fail: bool,
     /// `uses: MessageStore store`: the services of an answer.
     pub uses: Vec<Field>,
+    /// `sends: Message`: what `answer listen` sends.
+    pub sends: Option<TypeExpr>,
     /// Empty in a contract.
     pub body: Vec<Stmt>,
 }
@@ -231,6 +260,12 @@ pub struct Program {
     /// Who gives which service, and how long it lives.
     pub services: Vec<ServiceDef>,
     pub contracts: Vec<ContractDef>,
+    /// The names of the types that are an `event`.
+    pub events: Vec<(String, Token)>,
+    /// `action SendMessage`, as a function called `__action_SendMessage`.
+    pub actions: Vec<Function>,
+    pub listeners: Vec<Listener>,
+    pub hooks: Vec<Hook>,
 }
 
 /// The value of `with name value` on an element.
@@ -372,6 +407,17 @@ pub enum Stmt {
         name_tok: Token,
         tok: Token,
     },
+    /// `announce new MessageSent with message message`
+    Announce {
+        event: String,
+        value: Expr,
+        tok: Token,
+    },
+    /// `send message`, in `answer listen`.
+    Send {
+        value: Expr,
+        tok: Token,
+    },
     /// `check shape` with an `is ...` block per case, and maybe `otherwise`.
     Check {
         name: String,
@@ -477,7 +523,10 @@ pub enum ExprKind {
     Last(Box<Expr>),
     /// `next id of messages`: one more than the highest `id` in the list.
     NextId(Box<Expr>),
-    New(String, Vec<(String, Token, Expr)>),
+    /// `new Message from sent with id 1`: the type, what is copied, what is given.
+    New(String, Option<Box<Expr>>, Vec<(String, Token, Expr)>),
+    /// `run SendMessage with channel, sent`
+    Run(String, Vec<Expr>),
     EmptyList,
     List(Vec<Expr>),
     Find(Box<Expr>, Box<Expr>),
@@ -575,6 +624,11 @@ pub const STATEMENT_WORDS: &[&str] = &[
     "repeat",
     "answer",
     "contract",
+    "event",
+    "action",
+    "announce",
+    "run",
+    "send",
 ];
 
 /// What a line in a query block can start with.
@@ -605,6 +659,24 @@ pub fn parse(lines: &[Line]) -> Result<Program, Error> {
         let first = &line.tokens[0];
         if first.is("type") {
             program.types.push(parse_type_def(lines, &mut i)?);
+        } else if first.is("event") && second_is_type(line) {
+            let def = parse_type_def(lines, &mut i)?;
+            program.events.push((def.name.clone(), def.tok.clone()));
+            program.types.push(def);
+        } else if first.is("action") && second_is_type(line) {
+            program.actions.push(parse_action(lines, &mut i)?);
+        } else if announced(line) {
+            let mut l = parse_listener(lines, &mut i)?;
+            let header = line;
+            let f = parse_labels(lines, &mut i, header, ("__when".into(), l.tok.clone()), Vec::new())?;
+            only_uses(&f, "`when announced`", false)?;
+            l.function.uses = f.uses;
+            l.function.body = parse_block(lines, &mut i, header, true)?;
+            program.listeners.push(l);
+        } else if (first.is("before") || first.is("after"))
+            && line.tokens.get(1).is_some_and(|t| t.is("every"))
+        {
+            program.hooks.push(parse_hook(lines, &mut i)?);
         } else if first.is("choice") {
             program.choices.push(parse_choice(lines, &mut i)?);
         } else if first.is("function") {
@@ -731,16 +803,20 @@ fn parse_block(
     Ok(stmts)
 }
 
+/// `type Channel` or `event MessageSent`, with its fields.
 fn parse_type_def(lines: &[Line], i: &mut usize) -> Result<TypeDef, Error> {
     let line = &lines[*i];
     let mut c = Cursor::new(&line.tokens, line.number);
-    c.expect_word("type")?;
+    let event = c.eat_word("event");
+    if !event {
+        c.expect_word("type")?;
+    }
     let (name, tok) = c.type_name()?;
-    let type_params = c.type_params()?;
+    let type_params = if event { Vec::new() } else { c.type_params()? };
     c.end()?;
     *i += 1;
     let end = child_block_range(lines, *i, line.indent);
-    if end == *i {
+    if end == *i && !event {
         return Err(Error::new(
             line.number,
             tok.col,
@@ -945,6 +1021,7 @@ fn parse_header(lines: &[Line], i: &mut usize) -> Result<Function, Error> {
     c.end()?;
     *i += 1;
     let f = parse_labels(lines, i, header, name, type_params)?;
+    no_sends(&f)?;
     if let Some(used) = f.uses.first() {
         return Err(
             tok_error(&used.tok, "a function has no services of its own").help(
@@ -1017,7 +1094,7 @@ fn parse_service(line: &Line, life: Life) -> Result<ServiceDef, Error> {
     Ok(ServiceDef {
         life,
         make: Expr {
-            kind: ExprKind::New(class.clone(), given),
+            kind: ExprKind::New(class.clone(), None, given),
             tok: tok.clone(),
         },
         class,
@@ -1026,17 +1103,185 @@ fn parse_service(line: &Line, life: Life) -> Result<ServiceDef, Error> {
     })
 }
 
+/// Is the second word a name with a capital letter?
+fn second_is_type(line: &Line) -> bool {
+    let word = line.tokens.get(1).and_then(|t| t.word());
+    word.is_some_and(|w| w.starts_with(char::is_uppercase))
+}
+
+/// `when announced ...`
+fn announced(line: &Line) -> bool {
+    line.tokens[0].is("when") && line.tokens.get(1).is_some_and(|t| t.is("announced"))
+}
+
+/// A block that is not called by name only has `uses:` (and maybe `can fail`).
+fn only_uses(f: &Function, what: &str, may_fail: bool) -> Result<(), Error> {
+    let extra = f.params.first().map(|p| (&p.tok, "input:"));
+    let extra = extra.or(f.returns.as_ref().map(|t| (t.token(), "returns:")));
+    let extra = extra.or(f.sends.as_ref().map(|t| (t.token(), "sends:")));
+    if let Some((tok, label)) = extra {
+        return Err(tok_error(tok, format!("{what} has no `{label}`"))
+            .help("BLAST starts this block by itself; remove this line"));
+    }
+    if f.can_fail && !may_fail {
+        return Err(tok_error(&f.tok, format!("{what} cannot fail"))
+            .help("nobody waits for it; remove `can fail`, and handle a failure with `if it fails`"));
+    }
+    Ok(())
+}
+
+/// `action SendMessage`, and the rest like a function.
+fn parse_action(lines: &[Line], i: &mut usize) -> Result<Function, Error> {
+    let header = &lines[*i];
+    let mut c = Cursor::new(&header.tokens, header.number);
+    c.next();
+    let (name, tok) = c.type_name()?;
+    c.end()?;
+    *i += 1;
+    let name = (format!("__action_{name}"), tok);
+    let mut f = parse_labels(lines, i, header, name, Vec::new())?;
+    no_sends(&f)?;
+    f.body = parse_block(lines, i, header, true)?;
+    Ok(f)
+}
+
+fn no_sends(f: &Function) -> Result<(), Error> {
+    match &f.sends {
+        None => Ok(()),
+        Some(t) => Err(tok_error(t.token(), "`sends:` belongs to `answer listen`")
+            .help("to give something back once, write `returns:`")),
+    }
+}
+
+/// The line `when announced MessageSent news`. The block is still empty.
+fn parse_listener(lines: &[Line], i: &mut usize) -> Result<Listener, Error> {
+    let line = &lines[*i];
+    let mut c = Cursor::new(&line.tokens, line.number);
+    c.next();
+    c.next();
+    let (event, tok) = c.type_name()?;
+    let (name, name_tok) = c.name("a name for the news").map_err(|e| {
+        e.help(format!("write `when announced {event} news`"))
+    })?;
+    c.end()?;
+    *i += 1;
+    let news = Field {
+        ty: TypeExpr {
+            words: vec![(TypeLink::Start, event.clone(), tok.clone())],
+        },
+        name,
+        tok: name_tok,
+        optional: false,
+        comment: String::new(),
+    };
+    Ok(Listener {
+        event,
+        function: Function {
+            name: "__when".into(),
+            tok: tok.clone(),
+            type_params: Vec::new(),
+            params: vec![news],
+            returns: None,
+            can_fail: false,
+            uses: Vec::new(),
+            sends: None,
+            body: Vec::new(),
+        },
+        tok,
+    })
+}
+
+/// `before every action`, with a block. Inside it, `action` is the name of the
+/// action.
+fn parse_hook(lines: &[Line], i: &mut usize) -> Result<Hook, Error> {
+    let header = &lines[*i];
+    let mut c = Cursor::new(&header.tokens, header.number);
+    let before = header.tokens[0].is("before");
+    c.next();
+    c.next();
+    c.expect_word("action")?;
+    c.end()?;
+    *i += 1;
+    let tok = header.tokens[2].clone();
+    let word = if before { "before" } else { "after" };
+    let name = (format!("__{word}"), tok.clone());
+    let mut f = parse_labels(lines, i, header, name, Vec::new())?;
+    only_uses(&f, &format!("`{word} every action`"), before)?;
+    f.params = vec![Field {
+        ty: TypeExpr {
+            words: vec![(TypeLink::Start, "Text".into(), tok.clone())],
+        },
+        name: "action".into(),
+        tok,
+        optional: false,
+        comment: String::new(),
+    }];
+    f.body = parse_block(lines, i, header, true)?;
+    Ok(Hook {
+        before,
+        function: f,
+    })
+}
+
+/// The block of `answer listen`: what happens when a page starts to listen
+/// (often nothing), and then a `when announced` for each kind of news.
+fn parse_live(
+    lines: &[Line],
+    i: &mut usize,
+    header: &Line,
+    f: &mut Function,
+) -> Result<Vec<Listener>, Error> {
+    let end = child_block_range(lines, *i, header.indent);
+    let indent = lines.get(*i).map_or(0, |l| l.indent);
+    let mut live: Vec<Listener> = Vec::new();
+    while *i < end {
+        let line = &lines[*i];
+        if line.indent != indent {
+            return Err(Error::new(
+                line.number,
+                1,
+                line.indent.max(1),
+                "this line is indented differently from the lines above it",
+            )
+            .help(format!("use {indent} spaces, like the other lines in this block")));
+        }
+        if announced(line) {
+            let mut l = parse_listener(lines, i)?;
+            l.function.params.splice(0..0, f.params.iter().cloned());
+            l.function.uses.clone_from(&f.uses);
+            l.function.sends.clone_from(&f.sends);
+            l.function.body = parse_block(lines, i, line, true)?;
+            live.push(l);
+        } else if live.is_empty() {
+            f.body.push(parse_statement(lines, i, true)?);
+        } else {
+            return Err(tok_error(&line.tokens[0], "this line is below a `when announced` block")
+                .help("put what happens once, when a page starts to listen, above the first `when announced`"));
+        }
+    }
+    if live.is_empty() {
+        return Err(tok_error(&f.tok, "this answer never has news")
+            .help("add `when announced MessageSent news` below it, indented, with `send ...` below that"));
+    }
+    Ok(live)
+}
+
 /// `answer load "/api/channels/{channel}"`, and the rest like a function.
 fn parse_answer(lines: &[Line], i: &mut usize) -> Result<Answer, Error> {
     let header = &lines[*i];
     let mut c = Cursor::new(&header.tokens, header.number);
     c.next();
-    let post = c.eat_word("post");
-    if !post && !c.eat_word("load") {
-        return Err(c.error("expected `load` or `post` here").help(
-            "a page asks with `load` and sends with `post`; write `answer load \"/api/channels\"`",
+    let kind = if c.eat_word("load") {
+        AnswerKind::Load
+    } else if c.eat_word("post") {
+        AnswerKind::Post
+    } else if c.eat_word("listen") {
+        AnswerKind::Listen
+    } else {
+        return Err(c.error("expected `load`, `post` or `listen` here").help(
+            "a page asks with `load`, sends with `post`, and stays up to date with `listen to`; write `answer load \"/api/channels\"`",
         ));
-    }
+    };
     let Some((tok, Tok::Str(parts))) = c.peek().map(|t| (t.clone(), &t.tok)) else {
         return Err(c
             .error("expected an address here")
@@ -1059,21 +1304,36 @@ fn parse_answer(lines: &[Line], i: &mut usize) -> Result<Answer, Error> {
         });
     }
     *i += 1;
-    // `analysis::read` gives it a number that no other file uses.
+    // `actions::number` gives it a number that no other block has.
     let name = ("__answer".to_string(), tok.clone());
     let mut function = parse_labels(lines, i, header, name, Vec::new())?;
-    function.body = parse_block(lines, i, header, true)?;
+    let mut live = Vec::new();
+    if kind == AnswerKind::Listen {
+        if function.sends.is_none() {
+            return Err(tok_error(&tok, "`answer listen` must say what it sends")
+                .help("add `sends:` below it, like `sends: Message`"));
+        }
+        if let Some(t) = &function.returns {
+            return Err(tok_error(t.token(), "`answer listen` sends more than once")
+                .help("write `sends:` instead of `returns:`"));
+        }
+        live = parse_live(lines, i, header, &mut function)?;
+    } else {
+        no_sends(&function)?;
+        function.body = parse_block(lines, i, header, true)?;
+    }
     Ok(Answer {
-        post,
+        kind,
         path,
         tok,
         comment: header.comment.clone(),
         function,
+        live,
     })
 }
 
 /// What comes below the first line of a function, before the block: `input:`,
-/// `uses:`, `returns:` and `can fail`.
+/// `uses:`, `returns:`, `sends:` and `can fail`.
 fn parse_labels(
     lines: &[Line],
     i: &mut usize,
@@ -1084,6 +1344,7 @@ fn parse_labels(
     let mut params = Vec::new();
     let mut uses = Vec::new();
     let mut returns = None;
+    let mut sends = None;
     let mut can_fail = false;
     // These lines are directly below, at the same indentation.
     while *i < lines.len() && lines[*i].indent == header.indent {
@@ -1098,7 +1359,9 @@ fn parse_labels(
             *i += 1;
             continue;
         }
-        if !(first.is("input") || first.is("uses") || first.is("returns")) {
+        if !["input", "uses", "returns", "sends"].iter().any(|w| first.is(w))
+            || line.tokens.get(1).is_none_or(|t| t.tok != Tok::Colon)
+        {
             break;
         }
         let mut c = Cursor::new(&line.tokens, line.number);
@@ -1108,6 +1371,8 @@ fn parse_labels(
             params.extend(c.typed_names("a name for this input")?);
         } else if label == "uses" {
             uses.extend(c.typed_names("a name for this service")?);
+        } else if label == "sends" {
+            sends = Some(c.type_expr()?);
         } else {
             returns = Some(c.type_expr()?);
         }
@@ -1122,6 +1387,7 @@ fn parse_labels(
         returns,
         can_fail,
         uses,
+        sends,
         body: Vec::new(),
     })
 }
@@ -1774,6 +2040,25 @@ fn parse_statement(lines: &[Line], i: &mut usize, in_function: bool) -> Result<S
                     .help("write `if it fails` below the try block, at the same indentation as `try`, with what to do then")),
             }
         }
+        // `send with 1` is still a call to your own function.
+        "announce" | "send" if toks.get(1).is_some_and(|t| !t.is("with") && t.tok != Tok::Equals) => {
+            c.next();
+            let value = c.value()?;
+            c.end()?;
+            let tok = first.clone();
+            if word == "send" {
+                return Ok(Stmt::Send { value, tok });
+            }
+            let ExprKind::New(event, ..) = &value.kind else {
+                return Err(tok_error(&value.tok, "`announce` needs a new event")
+                    .help("write `announce new MessageSent with message message`"));
+            };
+            Ok(Stmt::Announce {
+                event: event.clone(),
+                value,
+                tok,
+            })
+        }
         "post" => {
             c.next();
             let value = c.value()?;
@@ -1912,6 +2197,7 @@ fn parse_statement(lines: &[Line], i: &mut usize, in_function: bool) -> Result<S
             }
             match &expr.kind {
                 ExprKind::Call(..)
+                | ExprKind::Run(..)
                 | ExprKind::Name(_)
                 | ExprKind::Method(..)
                 | ExprKind::Field(..) => {
@@ -2462,7 +2748,33 @@ impl<'a> Cursor<'a> {
                 }
                 "new" => {
                     let (ty, _) = self.type_name()?;
-                    expr(ExprKind::New(ty, self.given_fields()?))
+                    let mut from = None;
+                    if self.eat_word("from") {
+                        // In `from sent with id 1`, `with` is not a call.
+                        let calls = std::mem::replace(&mut self.calls, false);
+                        let value = self.value();
+                        self.calls = calls;
+                        from = Some(Box::new(value?));
+                    }
+                    expr(ExprKind::New(ty, from, self.given_fields()?))
+                }
+                "run" if self
+                    .peek()
+                    .and_then(|t| t.word())
+                    .is_some_and(|w| w.starts_with(char::is_uppercase)) =>
+                {
+                    let (name, tok) = self.type_name()?;
+                    let mut args = Vec::new();
+                    if self.calls && self.eat_word("with") {
+                        args.push(self.value()?);
+                        while self.eat(&Tok::Comma) {
+                            args.push(self.value()?);
+                        }
+                    }
+                    Ok(Expr {
+                        kind: ExprKind::Run(name, args),
+                        tok,
+                    })
                 }
                 "empty" if self.peek().is_some_and(|t| t.is("list")) => {
                     self.next();

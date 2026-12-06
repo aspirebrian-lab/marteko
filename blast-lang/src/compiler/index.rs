@@ -158,6 +158,9 @@ impl Index {
                     }
                 }
             }
+            for f in &p.actions {
+                self.describe(format!("{}.{}", server::SERVER, f.name), &f.tok, None, String::new());
+            }
             let keeper = if p.server.is_some() {
                 Some((server::SERVER, "kept by the server"))
             } else {

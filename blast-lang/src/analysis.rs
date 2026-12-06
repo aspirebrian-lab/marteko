@@ -77,16 +77,12 @@ pub(crate) type Read = (Vec<Vec<Line>>, Vec<(String, Program)>);
 
 pub(crate) fn read(files: &[(String, String)]) -> Result<Read, Error> {
     let mut all = Vec::new();
-    // Answers have no name; every one in the program gets its own number.
-    let mut answers = 0;
+    let mut blocks = 0;
     let mut programs = Vec::new();
     for (name, source) in files {
         let lines = lexer::lex(source).map_err(|e| e.in_file(name))?;
         let mut program = parser::parse(&lines).map_err(|e| e.in_file(name))?;
-        for a in &mut program.answers {
-            a.function.name = format!("__answer{answers}");
-            answers += 1;
-        }
+        crate::compiler::actions::number(&mut program, &mut blocks);
         all.push(lines);
         programs.push((name.clone(), program));
     }
@@ -120,6 +116,9 @@ fn type_refs<'a>(lines: &'a [Vec<Line>], programs: &'a [(String, Program)]) -> V
         }
         for (name, tok) in p.page.iter().chain(&p.server) {
             learn(name, tok, &[], String::new());
+        }
+        for f in &p.actions {
+            learn(f.name.trim_start_matches("__action_"), &f.tok, &[], String::new());
         }
         let methods = p.classes.iter().flat_map(|d| &d.methods);
         for f in p.functions.iter().chain(methods) {
@@ -242,13 +241,13 @@ fn describe(source: &str, line: usize) -> (String, String) {
     let below = lines[line..].iter().copied();
     let mut code = vec![header];
     match first_word(header).as_str() {
-        "function" | "class" | "contract" => {
+        "function" | "action" | "class" | "contract" => {
             let label = |l: &&str| {
-                ["input:", "keep:", "returns:", "can", "uses:", "acts"]
+                ["input:", "keep:", "returns:", "can", "uses:", "acts", "sends:"]
                     .contains(&first_word(l).as_str())
             };
             code.extend(below.clone().take_while(label));
-            if !header.starts_with("function") {
+            if header.starts_with("cla") || header.starts_with("con") {
                 code.extend(
                     below
                         .take_while(|l| !l.starts_with("class ") && !l.starts_with("contract "))

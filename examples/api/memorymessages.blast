@@ -16,7 +16,8 @@ returns: List of Message
 function save
 input: Id channel, NewMessage sent
 returns: Message
+    // `from sent` copies the fields with the same name: author and text.
     // `next id of` is one more than the highest id in the list
-    Message message = new Message with id next id of messages, author author of sent, text text of sent, channel_id channel
+    Message message = new Message from sent with id next id of messages, channel_id channel
     add message to messages
     return message
