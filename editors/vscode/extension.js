@@ -71,8 +71,9 @@ function check(doc, tellWhenFine = false) {
   // A copy of the folder, with the unsaved text of open files.
   const copy = fs.mkdtempSync(path.join(os.tmpdir(), "blast-check-"));
   try {
-    for (const name of fs.readdirSync(dir)) {
+    for (const name of blastFiles(dir).concat(["Blast.toml"])) {
       const from = path.join(dir, name);
+      if (!fs.existsSync(from)) continue;
       if (name.endsWith(".blast")) {
         const open = vscode.workspace.textDocuments.find((d) => d.uri.fsPath === from);
         fs.writeFileSync(path.join(copy, name), open ? open.getText() : fs.readFileSync(from));
@@ -82,6 +83,7 @@ function check(doc, tellWhenFine = false) {
     }
   } catch (e) {
     fs.rmSync(copy, { recursive: true, force: true });
+    log(`Could not copy ${dir} to check it: ${e.message}`);
     return;
   }
   const file = path.join(copy, path.basename(doc.uri.fsPath));
@@ -100,6 +102,7 @@ function check(doc, tellWhenFine = false) {
     try {
       result = JSON.parse(stdout.trim().split("\n").pop());
     } catch {
+      log(`\`blast check --json\` gave no JSON (an old \`blast\`? run \`cargo install --path blast-cli\`): ${stdout}${err ? err.message : ""}`);
       return;
     }
     // Clear every .blast file of this folder, then mark the one with the error.
@@ -119,6 +122,20 @@ function check(doc, tellWhenFine = false) {
     d.source = "blast";
     diagnostics.set(target, [d]);
   });
+}
+
+/// The names of the .blast files in `dir` (not the generated `.blast` folder).
+function blastFiles(dir) {
+  return fs
+    .readdirSync(dir, { withFileTypes: true })
+    .filter((e) => e.isFile() && e.name.endsWith(".blast"))
+    .map((e) => e.name);
+}
+
+let output;
+function log(line) {
+  output = output || vscode.window.createOutputChannel("BLAST");
+  output.appendLine(line);
 }
 
 function collectionEntries() {
@@ -177,9 +194,9 @@ function folderTexts(doc) {
   if (doc.uri.scheme !== "file") return texts;
   const dir = path.dirname(doc.uri.fsPath);
   try {
-    for (const name of fs.readdirSync(dir)) {
+    for (const name of blastFiles(dir)) {
       const full = path.join(dir, name);
-      if (!name.endsWith(".blast") || full === doc.uri.fsPath) continue;
+      if (full === doc.uri.fsPath) continue;
       const open = vscode.workspace.textDocuments.find((d) => d.uri.fsPath === full);
       texts.push(open ? open.getText() : fs.readFileSync(full, "utf8"));
     }
