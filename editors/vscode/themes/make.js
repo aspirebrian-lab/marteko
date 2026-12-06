@@ -14,9 +14,14 @@ const c = {
   paper: hex(0.17, 0.012, 265), surface: hex(0.21, 0.014, 265), sunken: hex(0.145, 0.012, 265),
   line: hex(0.3, 0.014, 265), select: hex(0.32, 0.05, 266),
   ink: hex(0.965, 0.006, 96), ink2: hex(0.78, 0.012, 265), ink3: hex(0.62, 0.014, 265),
-  spark: hex(0.9, 0.19, 104), fire: hex(0.7, 0.19, 29), volt: hex(0.74, 0.14, 266),
-  good: hex(0.76, 0.15, 152), violet: hex(0.74, 0.15, 305), cyan: hex(0.8, 0.1, 215),
-  amber: hex(0.82, 0.14, 75), pink: hex(0.76, 0.15, 355), teal: hex(0.78, 0.1, 185), peach: hex(0.83, 0.09, 50),
+  // The six syntax hues: checked with the dataviz palette validator (dark
+  // surface, all pairs): normal-vision ΔE >= 16, contrast >= 3:1. The closest
+  // pair under colour blindness (violet / volt, ΔE 6.4) is split by weight:
+  // control words are bold, types are not.
+  spark: hex(0.92, 0.19, 104), fire: hex(0.70, 0.21, 38), volt: hex(0.66, 0.17, 255),
+  good: hex(0.82, 0.18, 145), violet: hex(0.60, 0.23, 302), pink: hex(0.86, 0.13, 350),
+  // Only for warnings in the editor chrome, not for code.
+  amber: hex(0.82, 0.14, 75),
 };
 const rule = (scope, foreground, fontStyle) => ({ scope, settings: fontStyle ? { foreground, fontStyle } : { foreground } });
 const theme = {
@@ -47,23 +52,22 @@ const theme = {
   },
   tokenColors: [
     rule(["comment", "punctuation.definition.comment"], c.ink3, "italic"),
-    rule(["string", "string.quoted"], c.good),
+    // Values written in the code: texts, numbers, true, false, nothing.
+    rule(["string", "string.quoted", "constant.numeric", "constant.language"], c.good),
     rule(["punctuation.section.interpolation", "punctuation.definition.template-expression"], c.spark),
     rule(["meta.embedded.expression", "meta.interpolation"], c.ink),
-    rule(["constant.numeric"], c.amber),
-    rule(["constant.language"], c.pink),
-    rule(["keyword.declaration", "storage.type", "keyword.declaration.function"], c.spark, "bold"),
-    rule(["entity.name.function"], c.cyan, "bold"),
-    rule(["entity.name.type", "support.type", "entity.name.class"], c.volt),
-    rule(["support.type.builtin"], c.teal),
-    rule(["keyword.control"], c.violet),
-    rule(["keyword.control.handler", "keyword.control.handler.blast"], c.fire, "italic"),
-    rule(["keyword.operator.word", "keyword.operator"], c.ink2),
-    rule(["keyword.other", "keyword"], c.cyan),
-    rule(["keyword.other.label"], c.teal, "italic"),
-    rule(["storage.modifier"], c.pink, "italic"),
+    // What a file declares: type, choice, function and their labels.
+    rule(["keyword.declaration", "storage.type", "keyword.declaration.function", "entity.name.function"], c.spark, "bold"),
+    rule(["keyword.other.label"], c.spark, "italic"),
+    rule(["entity.name.type", "support.type", "entity.name.class", "support.type.builtin"], c.volt),
+    rule(["keyword.control"], c.violet, "bold"),
+    // Leaving a block and handling what went wrong.
+    rule(["keyword.control.handler"], c.fire, "italic"),
+    // The connecting words stay quiet, so names and values stand out.
+    rule(["keyword.operator.word", "keyword.operator", "keyword.other", "keyword"], c.ink2),
+    rule(["storage.modifier"], c.ink2, "italic"),
     rule(["variable", "meta.definition.variable"], c.ink),
-    rule(["variable.other.property"], c.peach, "italic"),
+    rule(["variable.other.property"], c.pink, "italic"),
     rule(["invalid"], c.fire),
   ],
 };
