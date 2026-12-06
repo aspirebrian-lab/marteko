@@ -8,7 +8,7 @@
   "engines": {
     "vscode": "^1.80.0"
   },
-  "categories": ["Programming Languages", "Snippets", "Linters"],
+  "categories": ["Programming Languages", "Snippets", "Linters", "Themes"],
   "main": "./extension.js",
   "activationEvents": ["onLanguage:blast"],
   "contributes": {
@@ -25,6 +25,13 @@
         "language": "blast",
         "scopeName": "source.blast",
         "path": "./syntaxes/blast.tmLanguage.json"
+      }
+    ],
+    "themes": [
+      {
+        "label": "BLAST Dark",
+        "uiTheme": "vs-dark",
+        "path": "./themes/blast-dark.json"
       }
     ],
     "snippets": [

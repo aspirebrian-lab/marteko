@@ -20,6 +20,7 @@ Run `install.cmd` again after changing the extension.
 | Completion | BLAST words, built-in types, and the types, cases, functions and names in the files of the folder |
 | Snippets | `type`, `choice`, `check`, `function`, `class`, `for each`, `if`, `find`, `from`, `try`, `repeat`, `page` |
 | Commands | "BLAST: Run this program", "BLAST: Check this file" |
+| Theme | "BLAST Dark", in the colours of the BLAST design system (`themes/make.js` makes it) |
 
 Settings: `blast.path` (the `blast` command) and `blast.checkOnType`.
 

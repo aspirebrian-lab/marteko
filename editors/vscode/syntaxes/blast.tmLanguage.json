@@ -10,6 +10,7 @@
     { "include": "#handler" },
     { "include": "#string" },
     { "include": "#number" },
+    { "include": "#exit" },
     { "include": "#control" },
     { "include": "#operator-word" },
     { "include": "#keyword" },
@@ -86,8 +87,12 @@
       "match": "\\b[0-9]+(\\.[0-9]+)?\\b",
       "name": "constant.numeric.blast"
     },
+    "exit": {
+      "match": "\\b(return|stop|fail)\\b",
+      "name": "keyword.control.handler.exit.blast"
+    },
     "control": {
-      "match": "\\b(if|else|for each|repeat|times|return|stop|try|fail|check|is a|is an|is not a|is not an|otherwise|when)\\b",
+      "match": "\\b(if|else|for each|repeat|times|try|check|is a|is an|is not a|is not an|otherwise|when)\\b",
       "name": "keyword.control.blast"
     },
     "operator-word": {
