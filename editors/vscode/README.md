@@ -1,6 +1,6 @@
 # BLAST for VS Code
 
-Colours, errors while you type, completion and snippets for `.blast` files.
+Colours, errors while you type, hover, go to definition, completion and snippets for `.blast` files.
 
 ## Install
 
@@ -16,7 +16,9 @@ Run `install.cmd` again after changing the extension.
 | Feature | How |
 | --- | --- |
 | Colours | `syntaxes/blast.tmLanguage.json`, a TextMate grammar (also works with Shiki) |
-| Errors | The real compiler: `blast check --json`. The error and its fix appear under the line, while you type |
+| Errors | The real compiler, through `blast lsp`. The error and its fix appear under the line, while you type |
+| Hover | Put the mouse on a name: its type, or how a function or type is described, with the comment above it |
+| Go to definition | `Ctrl`+click or `F12` on a name: jumps to where it was made, also in another file |
 | Completion | BLAST words, built-in types, and the types, cases, functions and names in the files of the folder |
 | Snippets | `type`, `choice`, `check`, `function`, `class`, `for each`, `if`, `find`, `from`, `try`, `repeat`, `page` |
 | Commands | "BLAST: Run this program", "BLAST: Check this file" |
@@ -27,8 +29,11 @@ Settings: `blast.path` (the `blast` command) and `blast.checkOnType`.
 ## Files
 
 - `package.json`: what the extension adds to VS Code
-- `extension.js`: errors, completion and commands (plain JavaScript, nothing to build)
+- `extension.js`: talks to `blast lsp`, completion and commands (plain JavaScript, nothing to build)
 - `language-configuration.json`: comments, quotes, indentation and folding
 - `snippets/blast.json`: the snippets
 
-Next: `blast lsp`, a language server with hover, go to definition and smarter completion.
+Other editors can use `blast lsp` too: it speaks the Language Server Protocol over
+stdin and stdout.
+
+After `cargo install --path blast-cli`, reload the VS Code window to use the new `blast`.

@@ -5,6 +5,9 @@ use std::process::Command;
 
 /// Compiles BLAST to Rust, builds it with rustc and returns what it prints.
 fn run(source: &str) -> String {
+    let seen = blast_lang::analysis::analyze(vec![("test.blast".into(), source.into())]);
+    assert_eq!(seen.error, None, "an editor shows an error for:\n{source}");
+    assert!(seen.whole);
     let rust = blast_lang::compile(source, "test.blast")
         .unwrap_or_else(|e| panic!("{}", e.render("test.blast", source)));
     run_rust(&rust, source)
@@ -42,6 +45,7 @@ fn run_files(files: &[(&str, &str)]) -> String {
         .map(|(n, s)| (n.to_string(), s.to_string()))
         .collect();
     let rust = blast_lang::compile_files(&files).unwrap_or_else(|e| panic!("{e:?}"));
+    assert_eq!(blast_lang::analysis::analyze(files.clone()).error, None);
     let all: String = files.iter().map(|(_, s)| s.as_str()).collect();
     run_rust(&rust, &all)
 }
@@ -50,7 +54,12 @@ fn run_files(files: &[(&str, &str)]) -> String {
 fn error(source: &str) -> String {
     match blast_lang::compile(source, "test.blast") {
         Ok(_) => panic!("expected an error for:\n{source}"),
-        Err(e) => format!("{} | {}", e.message, e.help.unwrap_or_default()),
+        Err(e) => {
+            // An editor goes on after an error, but must show the same one.
+            let seen = blast_lang::analysis::analyze(vec![("test.blast".into(), source.into())]);
+            assert_eq!(seen.error.as_ref(), Some(&e), "{source}");
+            format!("{} | {}", e.message, e.help.unwrap_or_default())
+        }
     }
 }
 

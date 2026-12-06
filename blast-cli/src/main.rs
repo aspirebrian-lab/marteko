@@ -13,6 +13,7 @@ mod build;
 mod config;
 mod dev;
 mod lang;
+mod lsp;
 mod new;
 mod server;
 
@@ -30,6 +31,7 @@ Usage:
   blast run <file>    Check a .blast program, turn it into Rust and run it
   blast check <file>  Only check a .blast program (add --json for editors)
   blast rust <file>   Show the Rust code BLAST makes from a .blast program
+  blast lsp           For editors: errors, hover and go to definition
   blast help          Show this help
 
 Run `blast dev` and `blast build` inside an app folder (where Blast.toml is).";
@@ -46,6 +48,7 @@ fn main() -> ExitCode {
         }
         Some("dev") => dev::run(),
         Some("build") => build::run(),
+        Some("lsp") => lsp::run(),
         Some("check") if args.iter().any(|a| a == "--json") => {
             match args.iter().skip(1).find(|a| !a.starts_with("--")) {
                 Some(file) => {

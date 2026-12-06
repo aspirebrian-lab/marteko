@@ -135,6 +135,8 @@ impl Compiler {
             .map(|(name, ty)| {
                 let mut var = Var::new(ty.clone(), format!("page.{}", ident(name)));
                 var.signal = true;
+                let key = format!("page.{name}");
+                let var = self.index.described(&key, "kept by the page".into(), var);
                 (name.clone(), var)
             })
             .collect()
@@ -148,7 +150,10 @@ impl Compiler {
     ) -> Result<Option<(String, String, Type)>, Error> {
         match &expr.kind {
             ExprKind::Name(n) => Ok(match self.lookup(n) {
-                Some(v) if v.signal => Some((v.path.clone(), String::new(), v.ty.clone())),
+                Some(v) if v.signal => {
+                    self.index.see_var(&expr.tok, n, v);
+                    Some((v.path.clone(), String::new(), v.ty.clone()))
+                }
                 _ => None,
             }),
             ExprKind::Field(base, field) => match self.signal_target(base)? {
@@ -221,6 +226,8 @@ impl Compiler {
             write!(code, "let {0} = {0}.clone(); ", var.path).unwrap();
             let mut copy = Var::new(var.ty.clone(), var.path.clone());
             copy.readonly = true;
+            copy.def = var.def;
+            copy.note.clone_from(&var.note);
             shadows.push((name.clone(), copy));
         }
         (code, shadows)
@@ -384,6 +391,8 @@ impl Compiler {
             }
             let mut var = Var::new(declared.clone(), format!("page.{id}"));
             var.signal = true;
+            let key = format!("page.{name}");
+            let var = self.index.described(&key, "kept by the page".into(), var);
             self.scopes[0].insert(name.clone(), var);
             self.state.push((name.clone(), declared));
         }
@@ -408,10 +417,12 @@ impl Compiler {
             let address = self.expect(&listen.url, &Type::Text)?;
             let n = ident(&listen.name);
             let rust = ty.rust();
+            let var = Var::new(ty, n.clone());
+            let var = self.index.made(&listen.name_tok, &listen.name, var);
             let body = self.later(
                 &listen.body,
                 2,
-                vec![(listen.name.clone(), Var::new(ty, n.clone()))],
+                vec![(listen.name.clone(), var)],
                 false,
             )?;
             writeln!(
@@ -433,7 +444,8 @@ impl Compiler {
         // The functions of the page.
         let mut methods = String::new();
         for f in &program.functions {
-            let code = self.function(f, None)?;
+            let code = self.function(f, None);
+            let code = self.tolerate(code)?;
             for line in code.lines() {
                 if line.is_empty() {
                     methods.push('\n');
@@ -540,10 +552,9 @@ impl Compiler {
                     let (cap, _) = self.capture();
                     let key = self.key_of(&declared);
                     let n = ident(name);
-                    self.scopes.push(HashMap::from([(
-                        name.clone(),
-                        Var::new(declared.clone(), n.clone()),
-                    )]));
+                    let var = Var::new(declared.clone(), n.clone());
+                    let var = self.index.made(name_tok, name, var);
+                    self.scopes.push(HashMap::from([(name.clone(), var)]));
                     let result = self.view_nodes(body, None, in_form);
                     self.scopes.pop();
                     let (row, _) = result?;
@@ -756,6 +767,9 @@ impl Compiler {
                         return Err(err(content, "an input needs a Text that the page keeps")
                             .help("keep one at the top of the page, like `Text draft = \"\"`, and write `input draft`"));
                     };
+                    if let ExprKind::Name(n) = &content.kind {
+                        self.index.see_var(&content.tok, n, var);
+                    }
                     write!(code, ".bind_value({})", var.path).unwrap();
                 }
                 "img" => {

@@ -7,8 +7,10 @@
 //! - `lexer.rs`: text into words, numbers, texts and lines with indentation
 //! - `parser.rs`: lines into a tree of types, functions and statements
 //! - `compiler.rs`: strict checks, and Rust code for everything that passes
+//! - `analysis.rs`: for editors: what a name means, and where it was made
 //! - `error.rs`: errors with the line, a marker, and a suggestion
 
+pub mod analysis;
 pub mod compiler;
 pub mod error;
 pub mod lexer;
@@ -31,11 +33,6 @@ pub fn compile_files(files: &[(String, String)]) -> Result<String, Error> {
 /// Like [`compile_files`], and also says whether the program is a page app
 /// (a library for the browser) or a program (with `main`).
 pub fn compile_app(files: &[(String, String)]) -> Result<compiler::Compiled, Error> {
-    let mut programs = Vec::new();
-    for (name, source) in files {
-        let lines = lexer::lex(source).map_err(|e| e.in_file(name))?;
-        let program = parser::parse(&lines).map_err(|e| e.in_file(name))?;
-        programs.push((name.clone(), program));
-    }
+    let (_, programs) = analysis::read(files)?;
     compiler::compile(&programs)
 }

@@ -4,6 +4,7 @@
 //! expression returns its Rust code and its BLAST type. Whenever something
 //! does not add up, the walk stops with an error that says how to fix it.
 
+use std::cell::RefCell;
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::fmt::Write as _;
 
@@ -17,6 +18,7 @@ use crate::parser::{
 use generics::{Bindings, Can, rust_args, rust_bounds};
 
 mod generics;
+pub mod index;
 mod page;
 mod usage;
 
@@ -158,6 +160,9 @@ struct Var {
     /// Inside `is Circle` below `check`: the name as it was before, and how
     /// many loops deep the `check` was.
     narrowed: Option<(Box<Var>, usize)>,
+    /// For editors: where it was made, and one line about it.
+    def: Option<index::Place>,
+    note: String,
 }
 
 impl Var {
@@ -170,6 +175,8 @@ impl Var {
             owned: false,
             readonly_why: None,
             narrowed: None,
+            def: None,
+            note: String::new(),
         }
     }
 
@@ -265,6 +272,8 @@ struct Compiler {
     edges: Vec<generics::Edge>,
     /// The file being compiled.
     file: String,
+    /// What every name means, for editors.
+    index: index::Index,
 }
 
 /// The Rust code BLAST made, and whether it is a page app.
@@ -276,11 +285,13 @@ pub struct Compiled {
 /// Compiles a program into the text of a Rust `main.rs`. Every program is
 /// `(file name, tree)`; the first one is the start file.
 pub fn compile(programs: &[(String, Program)]) -> Result<Compiled, Error> {
+    compile_with(&mut Compiler::default(), programs)
+}
+
+fn compile_with(c: &mut Compiler, programs: &[(String, Program)]) -> Result<Compiled, Error> {
     let start = &programs[0].0;
-    let mut c = Compiler {
-        page_mode: page::check_files(programs)?,
-        ..Compiler::default()
-    };
+    c.page_mode = page::check_files(programs)?;
+    c.index.learn(programs, c.page_mode);
 
     // Only the start file may have loose code.
     for (file, p) in &programs[1..] {
@@ -464,8 +475,9 @@ pub fn compile(programs: &[(String, Program)]) -> Result<Compiled, Error> {
         c.needs_grew = false;
         c.edges.clear();
         let mut code = String::new();
-        for (file, p) in programs {
+        for (i, (file, p)) in programs.iter().enumerate() {
             c.file.clone_from(file);
+            c.index.file = i;
             for def in &p.classes {
                 code.push_str(&c.class_def(def).map_err(|e| e.in_file(file))?);
             }
@@ -473,7 +485,8 @@ pub fn compile(programs: &[(String, Program)]) -> Result<Compiled, Error> {
                 continue;
             }
             for f in &p.functions {
-                code.push_str(&c.function(f, None).map_err(|e| e.in_file(file))?);
+                let function = c.function(f, None);
+                code.push_str(&c.tolerate(function).map_err(|e| e.in_file(file))?);
             }
         }
         if !c.needs_grew {
@@ -485,6 +498,8 @@ pub fn compile(programs: &[(String, Program)]) -> Result<Compiled, Error> {
         out.push_str(generics::SORT_TRAIT);
     }
     out.push_str(&functions);
+    c.file.clone_from(start);
+    c.index.file = 0;
     if c.page_mode {
         out.push_str(&c.page(&programs[0].1).map_err(|e| e.in_file(start))?);
         return Ok(Compiled {
@@ -833,7 +848,8 @@ impl Compiler {
         }
         writeln!(out, "}}\n\nimpl{bounds} {}{args} {{", def.name).unwrap();
         for f in &def.methods {
-            let code = self.function(f, Some(&def.name))?;
+            let code = self.function(f, Some(&def.name));
+            let code = self.tolerate(code)?;
             for line in code.lines() {
                 if line.is_empty() {
                     out.push('\n');
@@ -870,6 +886,7 @@ impl Compiler {
             for (name, ty, readonly) in &self.classes[c].fields {
                 let mut var = Var::new(ty.clone(), format!("self.{}", ident(name)));
                 var.readonly = *readonly;
+                let var = self.index.described(&format!("{c}.{name}"), format!("kept by {c}"), var);
                 self.scopes[0].insert(name.clone(), var);
             }
         }
@@ -885,7 +902,10 @@ impl Compiler {
                 )
                 .help("give this input another name"));
             }
-            self.scopes[0].insert(name.clone(), Var::new(ty.clone(), ident(name)));
+            let mut var = Var::new(ty.clone(), ident(name));
+            var.note = format!("input of `{}`", f.name);
+            let var = self.index.made(&p.tok, name, var);
+            self.scopes[0].insert(name.clone(), var);
         }
         let mut body = self.block(&f.body, 1)?;
         if sig.returns != Type::Nothing && !diverges(&f.body) {
@@ -959,13 +979,23 @@ impl Compiler {
                     .map(|(n, _)| n.clone())
                     .collect()
             };
-            if self.inline_number(stmt, &stmts[i + 1..])? {
-                continue;
+            let code = match self.inline_number(stmt, &stmts[i + 1..]) {
+                Ok(true) => continue,
+                Ok(false) => {
+                    let old = std::mem::replace(&mut self.movable, movable);
+                    let code = self.statement(stmt, depth);
+                    self.movable = old;
+                    code
+                }
+                Err(e) => Err(e),
+            };
+            let failed = code.is_err();
+            out.push_str(&self.tolerate(code)?);
+            if failed && let Stmt::Let { ty, name, tok, .. } = stmt {
+                // Its value is wrong, but the lines below can still use it.
+                let declared = self.resolve(ty);
+                let _ = declared.and_then(|t| self.declare(name, tok, Var::owned(t, ident(name))));
             }
-            let old = std::mem::replace(&mut self.movable, movable);
-            let code = self.statement(stmt, depth);
-            self.movable = old;
-            out.push_str(&code?);
         }
         Ok(out)
     }
@@ -1052,6 +1082,7 @@ impl Compiler {
                 )),
             );
         }
+        let var = self.index.made(tok, name, var);
         self.scopes
             .last_mut()
             .unwrap()
@@ -1071,11 +1102,9 @@ impl Compiler {
     /// Compiles an `if it fails` block; inside it, `error` is the message.
     fn handler_code(&mut self, block: &[Stmt], depth: usize) -> Result<String, Error> {
         self.in_handler += 1;
-        let result = self.scoped(
-            block,
-            depth,
-            vec![("error".to_string(), Var::new(Type::Text, "error"))],
-        );
+        let mut error = Var::new(Type::Text, "error");
+        error.note = "what went wrong".into();
+        let result = self.scoped(block, depth, vec![("error".to_string(), error)]);
         self.in_handler -= 1;
         result
     }
@@ -1369,6 +1398,7 @@ impl Compiler {
                 } else {
                     Var::owned(declared, ident(name))
                 };
+                let var = self.index.made(name_tok, name, var);
                 self.loops += 1;
                 let inner = self.scoped(body, depth + 1, vec![(name.clone(), var)]);
                 self.loops -= 1;
@@ -1425,6 +1455,9 @@ impl Compiler {
                     let _ = tok;
                     return Err(tok_err(name_tok, format!("`{name}` was not made with `load`"))
                         .help("`reload` loads something again that the page keeps with `load \"/api/...\"`"));
+                }
+                if let Some(v) = self.lookup(name) {
+                    self.index.see_var(name_tok, name, v);
                 }
                 Ok(format!("{pad}page.__reload_{name}.update(|n| *n += 1);\n"))
             }
@@ -1502,6 +1535,8 @@ impl Compiler {
         var.readonly_why = Some(
             "it is the counter of `repeat`, and counts by itself; make your own Number if you need one that changes",
         );
+        var.note = "the counter of `repeat`: 1, 2, 3, ...".into();
+        let var = self.index.made(name_tok, name, var);
         let inner = self.scoped(body, depth + 1, vec![(name.clone(), var)])?;
         Ok(format!(
             "{pad}for {} in 1i64..=({times}) {{\n{inner}{pad}}}\n",
@@ -1583,7 +1618,9 @@ impl Compiler {
             ExprKind::Call(..) | ExprKind::Method(..) => true,
             ExprKind::Name(n) => {
                 self.lookup(n).is_none()
-                    && (self.functions.contains_key(n) || self.own_method(n).is_some())
+                    && (self.functions.contains_key(n)
+                        || self.own_method(n).is_some()
+                        || (self.in_page && self.page_functions.contains_key(n)))
             }
             ExprKind::Field(base, f) => {
                 let (_, bty) = self.place_or_value(base)?;
@@ -1646,6 +1683,7 @@ impl Compiler {
         let Some(var) = self.lookup(name).cloned() else {
             return Err(self.unknown_name(&at, name));
         };
+        self.index.see_var(name_tok, name, &var);
         let (choice, args) = match &var.ty {
             Type::Named(n, args) if self.choices.contains_key(n) => (n.clone(), args.clone()),
             Type::Named(n, _) if self.case_of.contains_key(n) => {
@@ -1733,6 +1771,8 @@ impl Compiler {
             self.next_item += 1;
             let bind = format!("__case{}", self.next_item);
             let mut narrowed = Var::new(Type::Named(case.clone(), args.clone()), bind.clone());
+            narrowed.def = var.def;
+            narrowed.note.clone_from(&var.note);
             narrowed.readonly = var.readonly;
             narrowed.readonly_why = var.readonly_why;
             if copy {
@@ -1855,11 +1895,15 @@ impl Compiler {
         match &expr.kind {
             ExprKind::Name(n) => match self.lookup(n) {
                 Some(v) if v.signal => {
+                    self.index.see_var(&expr.tok, n, v);
                     let out = (format!("{}.get()", v.path), v.ty.clone());
                     self.reads_signal = true;
                     Ok(out)
                 }
-                Some(v) => Ok((v.path.clone(), v.ty.clone())),
+                Some(v) => {
+                    self.index.see_var(&expr.tok, n, v);
+                    Ok((v.path.clone(), v.ty.clone()))
+                }
                 None => Err(self.unknown_name(expr, n)),
             },
             ExprKind::Field(base, field) => {
@@ -1892,6 +1936,21 @@ impl Compiler {
             });
         }
         self.place(expr)
+    }
+
+    /// For editors: a field of `owner` is used here.
+    fn see_field(&self, tok: &Token, owner: &str, field: &str, ty: &Type) {
+        let what = if self.classes.contains_key(owner) {
+            "kept by"
+        } else {
+            "field of"
+        };
+        self.index.see(
+            tok,
+            &format!("{owner}.{field}"),
+            Some(format!("{} {field}", ty.show())),
+            format!("{what} {owner}"),
+        );
     }
 
     fn field_type(&self, ty: &Type, field: &str, at: &Expr) -> Result<Type, Error> {
@@ -1933,7 +1992,10 @@ impl Compiler {
         }
         let fields = self.fields_of(type_name, args).unwrap_or_default();
         match fields.iter().find(|(n, _)| n == field) {
-            Some((_, t)) => Ok(t.clone()),
+            Some((_, t)) => {
+                self.see_field(&at.tok, type_name, field, t);
+                Ok(t.clone())
+            }
             None => {
                 let e = err(at, format!("a {type_name} has no field `{field}`"));
                 let names: Vec<&str> = fields.iter().map(|(n, _)| n.as_str()).collect();
@@ -2015,16 +2077,15 @@ impl Compiler {
             && let Some(fields) = self.fields_of(type_name, args)
         {
             for (fname, fty) in fields {
-                vars.insert(
-                    fname.clone(),
-                    Var::new(fty.clone(), format!("{v}.{}", ident(&fname))),
-                );
+                let var = Var::new(fty, format!("{v}.{}", ident(&fname)));
+                let key = format!("{type_name}.{fname}");
+                let var = self.index.described(&key, format!("field of {type_name}"), var);
+                vars.insert(fname, var);
             }
         }
-        vars.insert(
-            "item".to_string(),
-            Var::new(item.clone(), format!("(*{v})")),
-        );
+        let mut var = Var::new(item.clone(), format!("(*{v})"));
+        var.note = "each item of the list".into();
+        vars.insert("item".to_string(), var);
         self.scopes.push(vars);
         self.closures += 1;
         v
@@ -2094,6 +2155,7 @@ impl Compiler {
         match &expr.kind {
             ExprKind::Name(n) => {
                 let v = self.lookup(n)?;
+                self.index.see_var(&expr.tok, n, v);
                 (!v.signal).then(|| (v.path.clone(), v.ty.clone()))
             }
             ExprKind::Field(base, field) => {
@@ -2159,6 +2221,15 @@ impl Compiler {
         }
         self.check_call(key, name, &b, expr)?;
         let types: Vec<Type> = sig.type_params.iter().map(|p| b[p].clone()).collect();
+        if !types.is_empty() {
+            let is: Vec<String> = sig
+                .type_params
+                .iter()
+                .map(|p| format!("`{p}` is {}", b[p].show()))
+                .collect();
+            self.index
+                .see(&expr.tok, key, None, format!("{} here", is.join(" and ")));
+        }
         let types = if types.is_empty() {
             String::new()
         } else {
@@ -2217,9 +2288,12 @@ impl Compiler {
                 )),
             );
         }
+        let key = format!("{class}.{name}");
+        self.index
+            .see(&expr.tok, &key, None, format!("function of {class}"));
         let b = self.bind(class, class_args);
         let (given, returns) =
-            self.arguments(expr, &format!("{class}.{name}"), &sig, args, want, b)?;
+            self.arguments(expr, &key, &sig, args, want, b)?;
         let call = format!("{base}.{}{given}", ident(name));
         let code = if sig.can_fail {
             self.fallible(call, name, expr)?
@@ -2245,6 +2319,8 @@ impl Compiler {
         if self.in_page
             && let Some(sig) = self.page_functions.get(name).cloned()
         {
+            self.index
+                .see(&expr.tok, &format!("page.{name}"), None, String::new());
             let (given, returns) =
                 self.arguments(expr, name, &sig, args, want, Bindings::new())?;
             let call = format!("page.{}{given}", ident(name));
@@ -2269,6 +2345,7 @@ impl Compiler {
                 None => e.help("describe it first with `function`"),
             });
         };
+        self.index.see(&expr.tok, name, None, String::new());
         let (given, returns) = self.arguments(expr, name, &sig, args, want, Bindings::new())?;
         let call = format!("{}{given}", ident(name));
         let code = if sig.can_fail {
@@ -2333,6 +2410,7 @@ impl Compiler {
             }
             ExprKind::Name(n) => {
                 if let Some(v) = self.lookup(n) {
+                    self.index.see_var(&expr.tok, n, v);
                     if v.signal {
                         let out = (format!("{}.get()", v.path), v.ty.clone());
                         self.reads_signal = true;
@@ -2459,6 +2537,7 @@ impl Compiler {
                             None => e.help(format!("its {what}s are: {}", names.join(", "))),
                         });
                     };
+                    self.see_field(ftok, type_name, fname, fty);
                     if given.iter().filter(|(n, _, _)| n == fname).count() > 1 {
                         return Err(tok_err(ftok, format!("`{fname}` is given twice")));
                     }

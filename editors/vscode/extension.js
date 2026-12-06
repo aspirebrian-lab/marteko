@@ -1,8 +1,7 @@
 // The BLAST extension for VS Code.
 //
-// - Errors: runs `blast check --json` (the real compiler) and shows its error,
-//   with the fix, under the line. While you type, it checks a copy of the
-//   folder with your unsaved text, so you see mistakes before you save.
+// - Errors, hover and go to definition: `blast lsp`, the language server in
+//   the `blast` command. It is the real compiler, and it sees your unsaved text.
 // - Completion: BLAST words, plus the types, cases, functions and names
 //   written in the .blast files of the folder.
 // - Commands: "BLAST: Run this program" and "BLAST: Check this file".
@@ -31,31 +30,27 @@ const WORDS = [
 const BUILT_IN_TYPES = ["Number", "Decimal", "Id", "Text", "Boolean", "List of"];
 
 let diagnostics;
-let timers = new Map();
-let warnedMissing = false;
+let server;
 
 function activate(context) {
   diagnostics = vscode.languages.createDiagnosticCollection("blast");
-  context.subscriptions.push(diagnostics);
-
+  server = new Server();
   context.subscriptions.push(
-    vscode.workspace.onDidOpenTextDocument((doc) => check(doc)),
-    vscode.workspace.onDidSaveTextDocument((doc) => check(doc)),
+    diagnostics,
+    { dispose: () => server.stop() },
+    vscode.workspace.onDidOpenTextDocument((doc) => server.open(doc)),
+    vscode.workspace.onDidSaveTextDocument((doc) => server.sync(doc)),
+    vscode.workspace.onDidCloseTextDocument((doc) => server.close(doc)),
     vscode.workspace.onDidChangeTextDocument((e) => {
-      if (!setting("checkOnType")) return;
-      const doc = e.document;
-      if (doc.languageId !== "blast") return;
-      clearTimeout(timers.get(doc.uri.toString()));
-      timers.set(doc.uri.toString(), setTimeout(() => check(doc), 400));
+      if (setting("checkOnType")) server.syncSoon(e.document);
     }),
+    vscode.languages.registerHoverProvider("blast", { provideHover: hover }),
+    vscode.languages.registerDefinitionProvider("blast", { provideDefinition: definition }),
     vscode.languages.registerCompletionItemProvider("blast", { provideCompletionItems: complete }, " "),
-    vscode.commands.registerCommand("blast.check", () => {
-      const doc = vscode.window.activeTextEditor?.document;
-      if (doc) check(doc, true);
-    }),
+    vscode.commands.registerCommand("blast.check", checkNow),
     vscode.commands.registerCommand("blast.run", runProgram),
   );
-  vscode.workspace.textDocuments.forEach((doc) => check(doc));
+  vscode.workspace.textDocuments.forEach((doc) => server.open(doc));
 }
 
 function setting(name) {
@@ -72,66 +67,222 @@ function blastCommand() {
   return fs.existsSync(cargo) ? cargo : "blast";
 }
 
-// ---------------------------------------------------------------- errors
+// ---------------------------------------------------------------- language server
 
-/// Checks the program `doc` belongs to, and shows the error (if any).
-function check(doc, tellWhenFine = false) {
-  if (doc.languageId !== "blast" || doc.uri.scheme !== "file") return;
-  const dir = path.dirname(doc.uri.fsPath);
-  // A copy of the folder, with the unsaved text of open files.
-  const copy = fs.mkdtempSync(path.join(os.tmpdir(), "blast-check-"));
+/// Windows does not let `cargo install` replace a program that is running, so
+/// the server runs from a copy of `blast`.
+function serverCommand() {
+  const blast = blastCommand();
+  if (process.platform !== "win32" || !path.isAbsolute(blast)) return blast;
   try {
-    for (const name of blastFiles(dir).concat(["Blast.toml"])) {
-      const from = path.join(dir, name);
-      if (!fs.existsSync(from)) continue;
-      if (name.endsWith(".blast")) {
-        const open = vscode.workspace.textDocuments.find((d) => d.uri.fsPath === from);
-        fs.writeFileSync(path.join(copy, name), open ? open.getText() : fs.readFileSync(from));
-      } else if (name === "Blast.toml") {
-        fs.copyFileSync(from, path.join(copy, name));
+    const { mtimeMs, size } = fs.statSync(blast);
+    const dir = path.join(os.tmpdir(), "blast-lsp");
+    const copy = path.join(dir, `blast-${Math.round(mtimeMs)}-${size}.exe`);
+    fs.mkdirSync(dir, { recursive: true });
+    for (const old of fs.readdirSync(dir)) {
+      try {
+        if (path.join(dir, old) !== copy) fs.unlinkSync(path.join(dir, old));
+      } catch {
+        // Another window still uses it.
       }
     }
+    if (!fs.existsSync(copy)) fs.copyFileSync(blast, copy);
+    return copy;
   } catch (e) {
-    fs.rmSync(copy, { recursive: true, force: true });
-    log(`Could not copy ${dir} to check it: ${e.message}`);
+    log(`Could not copy ${blast}: ${e.message}`);
+    return blast;
+  }
+}
+
+/// Talks to `blast lsp` with the Language Server Protocol: only the few
+/// messages it knows, so the extension needs no packages.
+class Server {
+  constructor() {
+    this.restarts = 0;
+    this.start();
+  }
+
+  start() {
+    this.nextId = 1;
+    this.waiting = new Map(); // id -> what to do with the answer
+    this.sent = new Map(); // uri -> the version the server has
+    this.timers = new Map();
+    this.buffer = Buffer.alloc(0);
+    const child = cp.spawn(serverCommand(), ["lsp"], { windowsHide: true });
+    this.child = child;
+    child.on("error", (e) => {
+      log(`Could not start \`blast lsp\`: ${e.message}`);
+      this.gone(child);
+      vscode.window.showWarningMessage(
+        "BLAST: the `blast` command was not found. Run `cargo install --path blast-cli` in the BLAST repo, or set `blast.path`. Then reload the window.",
+      );
+    });
+    child.on("exit", (code) => {
+      if (this.child !== child) return;
+      this.gone(child);
+      log(`\`blast lsp\` stopped (${code}). An old \`blast\`? Run \`cargo install --path blast-cli\`.`);
+      if (this.restarts++ < 5) {
+        // With the text that stopped it, it would stop again: wait for the
+        // next change, see `open` and `sync`.
+        this.stopped = true;
+      }
+    });
+    child.stdin.on("error", () => {}); // it stopped: `exit` handles that
+    child.stderr.on("data", (d) => log(d.toString().trimEnd()));
+    child.stdout.on("data", (d) => this.receive(d));
+    this.request("initialize", { processId: process.pid, rootUri: null, capabilities: {} });
+    this.send({ method: "initialized", params: {} });
+  }
+
+  gone(child) {
+    if (this.child !== child) return;
+    this.child = null;
+    for (const done of this.waiting.values()) done(null);
+    this.waiting.clear();
+  }
+
+  stop() {
+    const child = this.child;
+    this.child = null;
+    for (const t of this.timers.values()) clearTimeout(t);
+    if (child) child.stdin.end(); // the server stops when its input ends
+  }
+
+  send(message) {
+    if (!this.child) return;
+    const body = Buffer.from(JSON.stringify({ jsonrpc: "2.0", ...message }));
+    this.child.stdin.write(`Content-Length: ${body.length}\r\n\r\n`);
+    this.child.stdin.write(body);
+  }
+
+  /// Sends a question. The answer is `null` when there is none.
+  request(method, params) {
+    if (!this.child) return Promise.resolve(null);
+    const id = this.nextId++;
+    return new Promise((done) => {
+      this.waiting.set(id, done);
+      this.send({ id, method, params });
+    });
+  }
+
+  receive(data) {
+    this.buffer = Buffer.concat([this.buffer, data]);
+    for (;;) {
+      const end = this.buffer.indexOf("\r\n\r\n");
+      if (end < 0) return;
+      const length = Number(/Content-Length: (\d+)/i.exec(this.buffer.toString("latin1", 0, end))?.[1]);
+      const from = end + 4;
+      if (this.buffer.length < from + length) return;
+      const message = JSON.parse(this.buffer.toString("utf8", from, from + length));
+      this.buffer = this.buffer.subarray(from + length);
+      if (message.method === "textDocument/publishDiagnostics") {
+        showErrors(message.params);
+      } else if (this.waiting.has(message.id)) {
+        this.waiting.get(message.id)(message.result ?? null);
+        this.waiting.delete(message.id);
+      }
+    }
+  }
+
+  open(doc) {
+    if (doc.languageId !== "blast" || doc.uri.scheme !== "file") return;
+    if (!this.child) return;
+    const uri = doc.uri.toString();
+    this.sent.set(uri, doc.version);
+    this.send({
+      method: "textDocument/didOpen",
+      params: { textDocument: { uri, languageId: "blast", version: doc.version, text: doc.getText() } },
+    });
+  }
+
+  /// Makes sure the server has the text as it is now.
+  sync(doc) {
+    if (doc.languageId !== "blast" || doc.uri.scheme !== "file") return;
+    const uri = doc.uri.toString();
+    clearTimeout(this.timers.get(uri));
+    if (this.stopped) {
+      this.stopped = false;
+      this.start();
+      vscode.workspace.textDocuments.forEach((d) => this.open(d));
+      return;
+    }
+    if (this.sent.get(uri) === doc.version) return;
+    if (!this.sent.has(uri)) return this.open(doc);
+    this.sent.set(uri, doc.version);
+    this.send({
+      method: "textDocument/didChange",
+      params: { textDocument: { uri, version: doc.version }, contentChanges: [{ text: doc.getText() }] },
+    });
+  }
+
+  /// A short moment after you stop typing, so a half word is not an error.
+  syncSoon(doc) {
+    if (doc.languageId !== "blast") return;
+    const uri = doc.uri.toString();
+    clearTimeout(this.timers.get(uri));
+    this.timers.set(uri, setTimeout(() => this.sync(doc), 400));
+  }
+
+  close(doc) {
+    const uri = doc.uri.toString();
+    clearTimeout(this.timers.get(uri));
+    if (!this.sent.delete(uri)) return;
+    this.send({ method: "textDocument/didClose", params: { textDocument: { uri } } });
+  }
+
+  ask(method, doc, position) {
+    this.sync(doc);
+    return this.request(method, {
+      textDocument: { uri: doc.uri.toString() },
+      position: { line: position.line, character: position.character },
+    });
+  }
+}
+
+function rangeOf(r) {
+  return new vscode.Range(r.start.line, r.start.character, r.end.line, r.end.character);
+}
+
+function showErrors({ uri, diagnostics: list }) {
+  diagnostics.set(
+    vscode.Uri.parse(uri),
+    list.map((e) => {
+      const d = new vscode.Diagnostic(rangeOf(e.range), e.message, vscode.DiagnosticSeverity.Error);
+      d.source = e.source;
+      return d;
+    }),
+  );
+}
+
+async function hover(doc, position) {
+  const answer = await server.ask("textDocument/hover", doc, position);
+  if (!answer) return null;
+  return new vscode.Hover(new vscode.MarkdownString(answer.contents.value), rangeOf(answer.range));
+}
+
+async function definition(doc, position) {
+  const answer = await server.ask("textDocument/definition", doc, position);
+  if (!answer) return null;
+  return new vscode.Location(vscode.Uri.parse(answer.uri), rangeOf(answer.range));
+}
+
+/// "BLAST: Check this file": says it when there is nothing wrong.
+async function checkNow() {
+  const doc = vscode.window.activeTextEditor?.document;
+  if (!doc || doc.languageId !== "blast") return;
+  // Errors are sent before the answer to a later question.
+  await server.ask("textDocument/hover", doc, new vscode.Position(0, 0));
+  if (!server.child) {
+    vscode.window.showWarningMessage("BLAST: `blast lsp` is not running. See the BLAST output.");
     return;
   }
-  const file = path.join(copy, path.basename(doc.uri.fsPath));
-  cp.execFile(blastCommand(), ["check", "--json", file], { timeout: 15000 }, (err, stdout) => {
-    fs.rmSync(copy, { recursive: true, force: true });
-    if (err && err.code === "ENOENT") {
-      if (!warnedMissing) {
-        warnedMissing = true;
-        vscode.window.showWarningMessage(
-          "BLAST: the `blast` command was not found. Run `cargo install --path blast-cli` in the BLAST repo, or set `blast.path`.",
-        );
-      }
-      return;
-    }
-    let result;
-    try {
-      result = JSON.parse(stdout.trim().split("\n").pop());
-    } catch {
-      log(`\`blast check --json\` gave no JSON (an old \`blast\`? run \`cargo install --path blast-cli\`): ${stdout}${err ? err.message : ""}`);
-      return;
-    }
-    // Clear every .blast file of this folder, then mark the one with the error.
-    for (const [uri] of collectionEntries()) {
-      if (path.dirname(uri.fsPath) === dir) diagnostics.delete(uri);
-    }
-    if (result.ok) {
-      if (tellWhenFine) vscode.window.showInformationMessage("BLAST: no problems found.");
-      return;
-    }
-    const target = vscode.Uri.file(path.join(dir, result.file || path.basename(doc.uri.fsPath)));
-    const line = Math.max(0, result.line - 1);
-    const col = Math.max(0, result.col - 1);
-    const range = new vscode.Range(line, col, line, col + Math.max(1, result.len));
-    const message = result.help ? `${result.message}\nhelp: ${result.help}` : result.message;
-    const d = new vscode.Diagnostic(range, message, vscode.DiagnosticSeverity.Error);
-    d.source = "blast";
-    diagnostics.set(target, [d]);
+  const dir = path.dirname(doc.uri.fsPath);
+  let wrong = false;
+  diagnostics.forEach((uri, list) => {
+    if (list.length && path.dirname(uri.fsPath) === dir) wrong = true;
   });
+  if (wrong) vscode.commands.executeCommand("workbench.actions.view.problems");
+  else vscode.window.showInformationMessage("BLAST: no problems found.");
 }
 
 /// The names of the .blast files in `dir` (not the generated `.blast` folder).
@@ -146,12 +297,6 @@ let output;
 function log(line) {
   output = output || vscode.window.createOutputChannel("BLAST");
   output.appendLine(line);
-}
-
-function collectionEntries() {
-  const out = [];
-  diagnostics.forEach((uri, list) => out.push([uri, list]));
-  return out;
 }
 
 // ---------------------------------------------------------------- completion

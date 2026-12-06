@@ -6,7 +6,12 @@ use std::process::Command;
 fn error(source: &str) -> String {
     match blast_lang::compile(source, "app.blast") {
         Ok(_) => panic!("expected an error for:\n{source}"),
-        Err(e) => format!("{} | {}", e.message, e.help.unwrap_or_default()),
+        Err(e) => {
+            // An editor goes on after an error, but must show the same one.
+            let seen = blast_lang::analysis::analyze(vec![("app.blast".into(), source.into())]);
+            assert_eq!(seen.error.as_ref(), Some(&e), "{source}");
+            format!("{} | {}", e.message, e.help.unwrap_or_default())
+        }
     }
 }
 

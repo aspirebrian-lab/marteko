@@ -16,7 +16,7 @@ practise with.
 | `chat-shared/` | Rust types for that API, usable from an app |
 | `examples/hello/` | A BLAST program: types, lists, queries, `can fail`, a class |
 | `examples/chat/` | A BLAST page app: the chat frontend, against `chat-server` |
-| `editors/vscode/` | The VS Code extension: colours, errors while you type, completion. Install with `install.cmd` |
+| `editors/vscode/` | The VS Code extension: colours, errors while you type, hover, go to definition, completion. Install with `install.cmd` |
 | `docs/GUIDE.md` | Everything BLAST can do, with examples |
 
 ```powershell
@@ -55,6 +55,7 @@ for each Channel channel in channels
 | `blast run hello.blast` | Check, turn into Rust, and run (with every other `.blast` file in the folder) |
 | `blast check hello.blast` | Only check |
 | `blast rust hello.blast` | Show the Rust code BLAST makes |
+| `blast lsp` | The language server: an editor starts it for errors, hover and go to definition |
 
 Phase 1 (done): types, functions, `if`, `for each`, lists, `find` with
 `if nothing`, texts with `{ }`, `print`, query blocks (`from`, `where`,

@@ -1,7 +1,7 @@
 {
   "name": "blast-lang",
   "displayName": "BLAST",
-  "description": "The BLAST language: colours, errors while you type, completion and snippets.",
+  "description": "The BLAST language: colours, errors while you type, hover, go to definition, completion and snippets.",
   "version": "0.1.0",
   "publisher": "blast",
   "license": "MIT",

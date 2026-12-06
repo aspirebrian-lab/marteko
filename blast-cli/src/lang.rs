@@ -6,15 +6,22 @@ use std::process::Command;
 /// Reads the start file and every other `.blast` file in its folder
 /// (classes often live in their own file): `(file name, text)`, start first.
 pub fn read_files(start: &Path) -> Result<Vec<(String, String)>, String> {
+    read_files_with(start, &|p| std::fs::read_to_string(p))
+}
+
+/// Reads the text of a file: from disk, or what an editor has not saved yet.
+pub type Reader<'a> = &'a dyn Fn(&Path) -> std::io::Result<String>;
+
+/// [`read_files`], with another way to read a file.
+pub fn read_files_with(start: &Path, text: Reader) -> Result<Vec<(String, String)>, String> {
     let name = |p: &Path| {
         p.file_name()
             .and_then(|n| n.to_str())
             .unwrap_or("?")
             .to_string()
     };
-    let read = |p: &Path| {
-        std::fs::read_to_string(p).map_err(|e| format!("Cannot read {}: {e}", p.display()))
-    };
+    let read =
+        |p: &Path| text(p).map_err(|e| format!("Cannot read {}: {e}", p.display()));
     let mut files = vec![(name(start), read(start)?)];
     let dir = start
         .parent()
@@ -69,7 +76,7 @@ pub fn check(path: &str) -> Result<(), String> {
 /// `file` can be any `.blast` file of a program or app: the start file is
 /// found by itself, so a class file is checked together with its program.
 pub fn check_json(path: &str) {
-    let start = start_file(Path::new(path));
+    let start = start_file(Path::new(path), &|p| std::fs::read_to_string(p));
     let result = read_files(&start).and_then(|files| {
         blast_lang::compile_app(&files)
             .map(|_| ())
@@ -98,7 +105,7 @@ pub fn check_json(path: &str) {
 
 /// The start file of the program or app that `file` belongs to: `app.blast`
 /// next to `Blast.toml`, else the file with code outside a function.
-fn start_file(file: &Path) -> std::path::PathBuf {
+pub fn start_file(file: &Path, text: Reader) -> std::path::PathBuf {
     let dir = file
         .parent()
         .filter(|d| !d.as_os_str().is_empty())
@@ -107,7 +114,7 @@ fn start_file(file: &Path) -> std::path::PathBuf {
         return dir.join("app.blast");
     }
     let loose = |p: &Path| {
-        std::fs::read_to_string(p).is_ok_and(|text| {
+        text(p).is_ok_and(|text| {
             text.lines().any(|line| {
                 let first = line.split_whitespace().next().unwrap_or("");
                 !line.starts_with([' ', '\t'])
