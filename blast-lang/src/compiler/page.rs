@@ -190,6 +190,16 @@ impl Compiler {
                 )
             })
             .collect();
+        // The same as text, without making a `Json` first.
+        let mut write = String::new();
+        for (i, (n, _)) in fields.iter().enumerate() {
+            let start = format!("{}\"{n}\":", if i == 0 { "{" } else { "," });
+            write.push_str(&format!(
+                "        out.push_str({start:?});\n        ::blast::json::JsonValue::write_json(&self.{}, out);\n",
+                ident(n)
+            ));
+        }
+        let end = if fields.is_empty() { "{}" } else { "}" };
         let from: Vec<String> = fields
             .iter()
             .map(|(n, _)| {
@@ -200,7 +210,7 @@ impl Compiler {
             })
             .collect();
         format!(
-            "impl ::blast::json::JsonValue for {name} {{\n    fn to_json(&self) -> ::blast::json::Json {{\n        ::blast::json::Json::object([{to}])\n    }}\n    fn from_json(json: &::blast::json::Json) -> Option<Self> {{\n        Some({name} {{ {from} }})\n    }}\n}}\n\n",
+            "impl ::blast::json::JsonValue for {name} {{\n    fn to_json(&self) -> ::blast::json::Json {{\n        ::blast::json::Json::object([{to}])\n    }}\n    fn write_json(&self, out: &mut String) {{\n{write}        out.push_str({end:?});\n    }}\n    fn from_json(json: &::blast::json::Json) -> Option<Self> {{\n        Some({name} {{ {from} }})\n    }}\n}}\n\n",
             name = def.name,
             to = to.join(", "),
             from = from.join(", "),

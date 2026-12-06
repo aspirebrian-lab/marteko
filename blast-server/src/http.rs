@@ -289,6 +289,7 @@ pub fn listen(
     }
     println!("Press Ctrl+C to stop.");
 
+    everyone_gets_a_turn();
     let respond = Arc::new(respond);
     let open = Arc::new(AtomicUsize::new(0));
     for stream in listener.incoming() {
@@ -309,6 +310,22 @@ pub fn listen(
         }
     }
     Ok(())
+}
+
+/// Windows lets a thread that just woke up go first. Every visitor has a thread
+/// here, so with many of them the busy ones would keep waking each other up, and
+/// someone else could wait for seconds. This turns that off for this program.
+fn everyone_gets_a_turn() {
+    #[cfg(windows)]
+    {
+        unsafe extern "system" {
+            fn GetCurrentProcess() -> *mut std::ffi::c_void;
+            fn SetProcessPriorityBoost(process: *mut std::ffi::c_void, disable: i32) -> i32;
+        }
+        // Safe: it only changes a setting of this program. When it does not
+        // work, the server still does.
+        unsafe { SetProcessPriorityBoost(GetCurrentProcess(), 1) };
+    }
 }
 
 /// Counts the open connections.

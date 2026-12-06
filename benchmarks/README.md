@@ -146,3 +146,43 @@ What this says:
   too, which may make it worse; that is not measured separately yet.
 - Not measured: a database, HTTPS, many connections that do nothing (BLAST
   stops at 1024), and Linux.
+
+## Second measurement: a turn for everyone, and JSON in one go, 7 December 2026
+
+Two changes in BLAST:
+
+- **Everyone gets a turn.** Windows lets a thread that just woke up go first. The
+  busy visitors kept waking each other up, and others waited until Windows
+  stepped in, after seconds. BLAST now turns that off for its own program.
+- **JSON is written straight from your types**, without a tree of values first.
+
+The measuring tool had the same problem with its own threads, so it turns it off
+too. That makes the first measurement too kind for BLAST with many visitors:
+a few busy ones did most of the asking. Compare BLAST with .NET inside one
+measurement, not between the two.
+
+Requests per second:
+
+| Task | 1 visitor: BLAST | .NET | 64 visitors: BLAST | .NET | 512 visitors: BLAST | .NET |
+| --- | --- | --- | --- | --- | --- | --- |
+| hello | 36,441 | 24,361 | 298,154 | 247,103 | 212,218 | 258,374 |
+| one item | 34,454 | 22,956 | 288,582 | 250,423 | 211,600 | 247,261 |
+| 100 items | 23,559 | 16,356 | 215,037 | 170,998 | 176,336 | 160,223 |
+| send | 32,822 | 21,015 | 294,170 | 258,080 | 202,188 | 232,826 |
+
+How long a visitor waits for `hello`, in milliseconds:
+
+| Visitors | | half of them | 99% | the longest |
+| --- | --- | --- | --- | --- |
+| 64 | BLAST | 0.2 | 0.6 | 4 |
+| 64 | .NET | 0.2 | 0.9 | 10 |
+| 512 | BLAST | 2.4 | 4.4 | 72 |
+| 512 | .NET | 1.4 | 13 | 52 |
+
+- **The wait of seconds is gone.** The longest of all tasks was 130 ms for BLAST
+  and 240 ms for .NET.
+- **`100 items` went from 0.65x to 1.3 to 1.4x** of .NET with 1 and 64 visitors.
+- **With 512 busy visitors, .NET is ahead on small answers** (BLAST does 0.82 to
+  0.87x). One thread per connection means that the computer switches between
+  hundreds of threads. Sharing a few threads is the way to fix that, and also to
+  go past 1024 connections.

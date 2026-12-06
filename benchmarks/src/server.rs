@@ -4,7 +4,7 @@
 //! Both are built with full optimisation and get the same requests, over
 //! connections that stay open. First it checks that they answer the same.
 
-use std::io::{Read, Write};
+use std::io::{ErrorKind, Read, Write};
 use std::net::{SocketAddr, TcpStream};
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
@@ -32,6 +32,7 @@ fn main() {
 }
 
 fn run() -> Result<(), String> {
+    everyone_gets_a_turn();
     let here = Path::new(env!("CARGO_MANIFEST_DIR"));
     let out = here.parent().unwrap().join("target/bench/server");
     println!("\n  Building both servers...");
@@ -98,6 +99,20 @@ fn run() -> Result<(), String> {
     }
     println!("\n  The best of {ROUNDS} rounds. The waiting time is in microseconds.\n");
     Ok(())
+}
+
+/// Windows lets a thread that just woke up go first, so a few visitors would do
+/// all the asking while others wait. See the same function in `blast-server`.
+fn everyone_gets_a_turn() {
+    #[cfg(windows)]
+    {
+        unsafe extern "system" {
+            fn GetCurrentProcess() -> *mut std::ffi::c_void;
+            fn SetProcessPriorityBoost(process: *mut std::ffi::c_void, disable: i32) -> i32;
+        }
+        // Safe: it only changes a setting of this program.
+        unsafe { SetProcessPriorityBoost(GetCurrentProcess(), 1) };
+    }
 }
 
 fn ms(d: Duration) -> f64 {
@@ -258,7 +273,13 @@ struct Visitor {
 impl Visitor {
     fn connect(port: u16) -> Result<Visitor, String> {
         let at = SocketAddr::from(([127, 0, 0, 1], port));
-        let stream = TcpStream::connect(at).map_err(|e| e.to_string())?;
+        // Windows sometimes picks a port for us that is not free yet after the
+        // round before. Then try another one.
+        let stream = (0..50)
+            .map(|_| TcpStream::connect(at))
+            .find(|s| !s.as_ref().is_err_and(|e| e.kind() == ErrorKind::AddrInUse))
+            .ok_or("no port is free for a visitor")?
+            .map_err(|e| e.to_string())?;
         stream.set_nodelay(true).map_err(|e| e.to_string())?;
         stream.set_read_timeout(Some(Duration::from_secs(10))).map_err(|e| e.to_string())?;
         Ok(Visitor { stream, buffer: vec![0; 64 * 1024], filled: 0 })

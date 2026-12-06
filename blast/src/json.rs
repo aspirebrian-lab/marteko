@@ -10,7 +10,7 @@
 //! assert_eq!(out.to_string(), r#"{"ok":true}"#);
 //! ```
 
-use std::fmt;
+use std::fmt::{self, Write};
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Json {
@@ -116,62 +116,85 @@ impl<T: Into<Json>> From<Vec<T>> for Json {
     }
 }
 
-impl fmt::Display for Json {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+impl Json {
+    /// Adds this value to `out`, as JSON text.
+    fn write(&self, out: &mut String) {
         match self {
-            Json::Null => f.write_str("null"),
-            Json::Bool(b) => write!(f, "{b}"),
-            Json::Number(n) => {
-                if n.is_finite() && n.fract() == 0.0 && n.abs() < 9.0e15 {
-                    write!(f, "{}", *n as i64)
-                } else if n.is_finite() {
-                    write!(f, "{n}")
-                } else {
-                    f.write_str("null")
-                }
-            }
-            Json::String(s) => write_string(f, s),
-            Json::Array(items) => {
-                f.write_str("[")?;
-                for (i, item) in items.iter().enumerate() {
-                    if i > 0 {
-                        f.write_str(",")?;
-                    }
-                    write!(f, "{item}")?;
-                }
-                f.write_str("]")
-            }
+            Json::Null => out.push_str("null"),
+            Json::Bool(b) => out.push_str(if *b { "true" } else { "false" }),
+            Json::Number(n) => write_number(*n, out),
+            Json::String(s) => write_string(s, out),
+            Json::Array(items) => write_list(items, out, Json::write),
             Json::Object(fields) => {
-                f.write_str("{")?;
+                out.push('{');
                 for (i, (k, v)) in fields.iter().enumerate() {
                     if i > 0 {
-                        f.write_str(",")?;
+                        out.push(',');
                     }
-                    write_string(f, k)?;
-                    write!(f, ":{v}")?;
+                    write_string(k, out);
+                    out.push(':');
+                    v.write(out);
                 }
-                f.write_str("}")
+                out.push('}');
             }
         }
     }
 }
 
-fn write_string(f: &mut fmt::Formatter<'_>, s: &str) -> fmt::Result {
-    f.write_str("\"")?;
-    for c in s.chars() {
-        match c {
-            '"' => f.write_str("\\\"")?,
-            '\\' => f.write_str("\\\\")?,
-            '\n' => f.write_str("\\n")?,
-            '\r' => f.write_str("\\r")?,
-            '\t' => f.write_str("\\t")?,
-            // `<` is escaped so JSON can be placed inside a <script> tag safely.
-            '<' => f.write_str("\\u003c")?,
-            c if (c as u32) < 0x20 => write!(f, "\\u{:04x}", c as u32)?,
-            c => write!(f, "{c}")?,
+impl fmt::Display for Json {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let mut out = String::new();
+        self.write(&mut out);
+        f.write_str(&out)
+    }
+}
+
+fn write_list<T>(items: &[T], out: &mut String, write: impl Fn(&T, &mut String)) {
+    out.push('[');
+    for (i, item) in items.iter().enumerate() {
+        if i > 0 {
+            out.push(',');
+        }
+        write(item, out);
+    }
+    out.push(']');
+}
+
+fn write_number(n: f64, out: &mut String) {
+    // Writing to a String never fails.
+    let _ = if n.fract() == 0.0 && n.abs() < 9.0e15 {
+        write!(out, "{}", n as i64)
+    } else if n.is_finite() {
+        write!(out, "{n}")
+    } else {
+        out.write_str("null")
+    };
+}
+
+fn write_string(s: &str, out: &mut String) {
+    out.push('"');
+    // Most text needs nothing special: copy it in pieces as long as possible.
+    let mut done = 0;
+    for (i, b) in s.bytes().enumerate() {
+        // `<` is escaped so JSON can be placed inside a <script> tag safely.
+        if b >= 0x20 && !matches!(b, b'"' | b'\\' | b'<') {
+            continue;
+        }
+        out.push_str(&s[done..i]);
+        done = i + 1;
+        match b {
+            b'"' => out.push_str("\\\""),
+            b'\\' => out.push_str("\\\\"),
+            b'\n' => out.push_str("\\n"),
+            b'\r' => out.push_str("\\r"),
+            b'\t' => out.push_str("\\t"),
+            _ => {
+                let _ = write!(out, "\\u{b:04x}");
+            }
         }
     }
-    f.write_str("\"")
+    out.push_str(&s[done..]);
+    out.push('"');
 }
 
 /// A type that converts to and from JSON. Implement it once for your own
@@ -198,8 +221,16 @@ pub trait JsonValue: Sized {
     fn to_json(&self) -> Json;
     fn from_json(json: &Json) -> Option<Self>;
 
+    /// Adds this value to `out`, as JSON text. Types can do that without
+    /// making a [`Json`] first; the text must be the same.
+    fn write_json(&self, out: &mut String) {
+        self.to_json().write(out);
+    }
+
     fn to_json_string(&self) -> String {
-        self.to_json().to_string()
+        let mut out = String::new();
+        self.write_json(&mut out);
+        out
     }
 
     fn from_json_str(text: &str) -> Option<Self> {
@@ -212,6 +243,9 @@ impl<T: JsonValue> JsonValue for Vec<T> {
     fn to_json(&self) -> Json {
         Json::Array(self.iter().map(JsonValue::to_json).collect())
     }
+    fn write_json(&self, out: &mut String) {
+        write_list(self, out, T::write_json);
+    }
     fn from_json(json: &Json) -> Option<Self> {
         match json {
             Json::Array(items) => items.iter().map(T::from_json).collect(),
@@ -223,6 +257,9 @@ impl<T: JsonValue> JsonValue for Vec<T> {
 impl JsonValue for Json {
     fn to_json(&self) -> Json {
         self.clone()
+    }
+    fn write_json(&self, out: &mut String) {
+        self.write(out);
     }
     fn from_json(json: &Json) -> Option<Self> {
         Some(json.clone())
@@ -274,6 +311,12 @@ impl<T: JsonValue> JsonValue for Option<T> {
             None => Json::Null,
         }
     }
+    fn write_json(&self, out: &mut String) {
+        match self {
+            Some(v) => v.write_json(out),
+            None => out.push_str("null"),
+        }
+    }
     fn from_json(json: &Json) -> Option<Self> {
         if json.is_null() {
             Some(None)
@@ -286,6 +329,9 @@ impl<T: JsonValue> JsonValue for Option<T> {
 impl JsonValue for String {
     fn to_json(&self) -> Json {
         Json::String(self.clone())
+    }
+    fn write_json(&self, out: &mut String) {
+        write_string(self, out);
     }
     fn from_json(json: &Json) -> Option<Self> {
         json.as_str().map(String::from)
@@ -512,6 +558,21 @@ mod tests {
         let value = parse(r#""\u00e9\ud83d\ude80\"""#).unwrap();
         assert_eq!(value.as_str(), Some("é🚀\""));
         assert_eq!(Json::from("</script>").to_string(), "\"\\u003c/script>\"");
+    }
+
+    #[test]
+    fn writing_without_a_tree() {
+        fn same<T: JsonValue>(value: T, text: &str) {
+            assert_eq!(value.to_json_string(), text);
+            assert_eq!(value.to_json().to_string(), text);
+        }
+        let text = "a\"b\\c\n\r\t\u{1}<é🚀".to_string();
+        same(text, "\"a\\\"b\\\\c\\n\\r\\t\\u0001\\u003cé🚀\"");
+        same(String::new(), r#""""#);
+        same(vec![Some(1i64), None, Some(-5)], "[1,null,-5]");
+        same(Vec::<bool>::new(), "[]");
+        same(vec![0.1, -0.0, 1e300 * 1e10, f64::NAN, 3.0], "[0.1,0,null,null,3]");
+        same(u64::MAX, "18446744073709552000");
     }
 
     #[test]
