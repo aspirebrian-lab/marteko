@@ -8,6 +8,8 @@
     { "include": "#declaration" },
     { "include": "#label" },
     { "include": "#handler" },
+    { "include": "#new-fields" },
+    { "include": "#field-of" },
     { "include": "#string" },
     { "include": "#number" },
     { "include": "#exit" },
@@ -20,6 +22,39 @@
     { "include": "#operator" }
   ],
   "repository": {
+    "new-fields": {
+      "comment": "`new Channel with id 1, name \"general\"`: the field names, apart from their values",
+      "begin": "\\b(new)\\s+([A-Z][A-Za-z0-9_]*)(?:\\s+(with)\\b)?",
+      "beginCaptures": {
+        "1": { "name": "keyword.other.blast" },
+        "2": { "name": "entity.name.type.blast" },
+        "3": { "name": "keyword.other.blast" }
+      },
+      "end": "$",
+      "patterns": [
+        { "include": "#new-fields" },
+        {
+          "match": "(?:(?<=with)|(?<=,))\\s*(?!new\\b)([a-z_][A-Za-z0-9_]*)\\b",
+          "captures": { "1": { "name": "variable.other.property.blast" } }
+        },
+        { "include": "#field-of" },
+        { "include": "#string" },
+        { "include": "#number" },
+        { "include": "#operator-word" },
+        { "include": "#keyword" },
+        { "include": "#constant" },
+        { "include": "#type" },
+        { "include": "#operator" }
+      ]
+    },
+    "field-of": {
+      "comment": "`name of channel`: the field name",
+      "match": "\\b(?!(?:count|first|last|round|down|up)\\b)([a-z_][A-Za-z0-9_]*)\\s+(of)\\b(?!\\s+[A-Z])",
+      "captures": {
+        "1": { "name": "variable.other.property.blast" },
+        "2": { "name": "keyword.other.blast" }
+      }
+    },
     "comment": {
       "match": "//.*$",
       "name": "comment.line.double-slash.blast"
@@ -74,6 +109,7 @@
           "contentName": "meta.embedded.expression.blast",
           "name": "meta.interpolation.blast",
           "patterns": [
+            { "include": "#field-of" },
             { "include": "#number" },
             { "include": "#operator-word" },
             { "include": "#keyword" },

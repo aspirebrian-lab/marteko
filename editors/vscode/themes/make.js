@@ -16,7 +16,7 @@ const c = {
   ink: hex(0.965, 0.006, 96), ink2: hex(0.78, 0.012, 265), ink3: hex(0.62, 0.014, 265),
   spark: hex(0.9, 0.19, 104), fire: hex(0.7, 0.19, 29), volt: hex(0.74, 0.14, 266),
   good: hex(0.76, 0.15, 152), violet: hex(0.74, 0.15, 305), cyan: hex(0.8, 0.1, 215),
-  amber: hex(0.82, 0.14, 75), pink: hex(0.76, 0.15, 355), teal: hex(0.78, 0.1, 185),
+  amber: hex(0.82, 0.14, 75), pink: hex(0.76, 0.15, 355), teal: hex(0.78, 0.1, 185), peach: hex(0.83, 0.09, 50),
 };
 const rule = (scope, foreground, fontStyle) => ({ scope, settings: fontStyle ? { foreground, fontStyle } : { foreground } });
 const theme = {
@@ -63,6 +63,7 @@ const theme = {
     rule(["keyword.other.label"], c.teal, "italic"),
     rule(["storage.modifier"], c.pink, "italic"),
     rule(["variable", "meta.definition.variable"], c.ink),
+    rule(["variable.other.property"], c.peach, "italic"),
     rule(["invalid"], c.fire),
   ],
 };

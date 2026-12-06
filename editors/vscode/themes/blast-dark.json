@@ -211,6 +211,15 @@
     },
     {
       "scope": [
+        "variable.other.property"
+      ],
+      "settings": {
+        "foreground": "#f8b793",
+        "fontStyle": "italic"
+      }
+    },
+    {
+      "scope": [
         "invalid"
       ],
       "settings": {
