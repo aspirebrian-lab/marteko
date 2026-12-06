@@ -43,6 +43,11 @@
         "title": "BLAST: Check this file"
       }
     ],
+    "configurationDefaults": {
+      "files.exclude": {
+        "**/.blast": true
+      }
+    },
     "configuration": {
       "title": "BLAST",
       "properties": {
