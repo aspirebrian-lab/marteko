@@ -3,91 +3,194 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="Every address of this server, what goes in and what comes out, ready to try.">
 <title>API</title>
 <link rel="icon" href="data:,">
 <style>
-  :root {
-    color-scheme: light dark;
-    --paper: light-dark(oklch(0.982 0.008 96), oklch(0.17 0.012 265));
-    --surface: light-dark(oklch(1 0 0), oklch(0.21 0.014 265));
-    --sunken: light-dark(oklch(0.952 0.01 96), oklch(0.145 0.012 265));
-    --ink: light-dark(oklch(0.19 0.022 265), oklch(0.965 0.006 96));
-    --ink-2: light-dark(oklch(0.42 0.02 265), oklch(0.78 0.012 265));
-    --line: color-mix(in oklch, var(--ink) 15%, transparent);
-    --edge: light-dark(oklch(0.19 0.022 265), oklch(0.07 0.01 265));
-    --spark: oklch(0.9 0.19 104);
-    --spark-ink: oklch(0.21 0.04 105);
-    --fire: light-dark(oklch(0.52 0.21 29), oklch(0.74 0.17 29));
-    --good: light-dark(oklch(0.46 0.12 152), oklch(0.78 0.15 152));
-    --volt: light-dark(oklch(0.48 0.2 266), oklch(0.78 0.12 266));
-    --sans: "Geist", ui-sans-serif, system-ui, "Segoe UI", sans-serif;
-    --mono: "Geist Mono", ui-monospace, "Cascadia Code", Menlo, monospace;
-  }
-  * { box-sizing: border-box; }
-  html { scroll-padding-top: 24px; }
-  body { margin: 0; background: var(--paper); color: var(--ink); font: 15px/1.55 var(--sans); }
-  a { color: inherit; }
-  code, pre, textarea, .mono { font-family: var(--mono); font-size: 13px; }
-  :focus-visible { outline: 3px solid var(--volt); outline-offset: 2px; }
-  .layout { display: grid; grid-template-columns: 290px minmax(0, 760px); gap: 56px; max-width: 1180px; margin: 0 auto; padding: 0 24px; }
-  nav { position: sticky; top: 0; align-self: start; max-height: 100vh; overflow: auto; padding: 40px 0; }
-  nav h2 { font-size: 13px; font-weight: 600; color: var(--ink-2); margin: 28px 0 6px; }
-  nav ul { list-style: none; margin: 0; padding: 0; }
-  nav a { display: flex; gap: 10px; align-items: baseline; padding: 5px 8px; margin-left: -8px; border-radius: 6px; text-decoration: none; overflow-wrap: anywhere; }
-  nav a:hover { background: var(--sunken); }
-  nav .verb { flex: none; width: 50px; }
-  main { padding: 40px 0 120px; }
-  h1 { font-size: 34px; line-height: 1.15; letter-spacing: -0.02em; margin: 0; text-wrap: balance; }
-  .lead { margin: 10px 0 0; color: var(--ink-2); max-width: 62ch; white-space: pre-line; }
-  main > h2 { font-size: 22px; letter-spacing: -0.01em; margin: 56px 0 0; }
-  .verb { font: 600 13px var(--mono); }
-  .load { color: var(--volt); }
-  .post { color: var(--good); }
-  .listen { color: var(--ink-2); }
-  section.answer, section.type { border-top: 1px solid var(--line); padding: 26px 0; margin-top: 26px; }
-  h3 { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; font: 600 16px var(--mono); margin: 0; overflow-wrap: anywhere; }
-  h3 .verb { font-size: 16px; }
-  .about { margin: 8px 0 0; max-width: 62ch; white-space: pre-line; }
-  dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 6px 18px; margin: 16px 0 0; }
-  dt { color: var(--ink-2); }
-  dd { margin: 0; }
-  .t { font-family: var(--mono); font-size: 13px; }
-  .t a { text-underline-offset: 3px; text-decoration-color: var(--line); }
-  .t a:hover { text-decoration-color: currentColor; }
-  .fields { width: 100%; border-collapse: collapse; margin-top: 14px; }
-  .fields td { padding: 7px 18px 7px 0; border-top: 1px solid var(--line); vertical-align: top; }
-  .fields tr:first-child td { border-top: 0; }
-  .fields td:last-child { width: 100%; color: var(--ink-2); white-space: pre-line; }
-  details { margin-top: 18px; }
-  summary { cursor: pointer; font-weight: 600; width: max-content; padding: 4px 0; }
-  form { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 18px; margin-top: 8px; display: grid; gap: 14px; justify-items: start; }
-  label { display: grid; gap: 5px; width: 100%; font-weight: 500; }
-  label .t { font-weight: 400; color: var(--ink-2); }
-  input, textarea { width: 100%; padding: 9px 11px; color: inherit; background: var(--paper); border: 1px solid color-mix(in oklch, var(--ink) 45%, transparent); border-radius: 6px; font: 14px var(--mono); }
-  textarea { min-height: 120px; resize: vertical; line-height: 1.5; }
-  button { font: 600 15px var(--sans); color: var(--spark-ink); background: var(--spark); border: 2px solid var(--edge); border-radius: 10px; padding: 7px 18px; box-shadow: 3px 3px 0 var(--edge); cursor: pointer; }
-  button:active { translate: 3px 3px; box-shadow: none; }
-  button:disabled { opacity: .6; cursor: progress; }
-  .reply { width: 100%; }
-  .reply p { margin: 0 0 6px; font-weight: 600; }
-  .ok p { color: var(--good); }
-  .bad p { color: var(--fire); }
-  pre { margin: 0; padding: 12px 14px; background: var(--sunken); border-radius: 6px; overflow: auto; max-height: 420px; line-height: 1.5; }
-  .foot { margin-top: 56px; color: var(--ink-2); }
-  @media (max-width: 860px) {
-    .layout { grid-template-columns: minmax(0, 1fr); gap: 0; padding: 0 16px; }
-    nav { position: static; max-height: none; padding: 24px 0 0; order: 2; display: none; }
-    main { padding-top: 28px; }
-    .fields td { padding-right: 12px; }
-    input, textarea { font-size: 16px; }
-  }
+/* Hallmark · shape: app screen · genre: modern-minimal · theme: brand (blast/assets/blast.css) · redesign: full
+ * paper: oklch(0.982 0.008 96) · accent: oklch(0.9 0.19 104) · display: Geist · body: Geist
+ * nav: index of addresses beside the bench, a menu on small screens · signature: the address is the form · states: loading, empty, busy, error, full, live
+ * axes: light/sans/yellow · posture: restrained · modes: light+dark · contrast: pass · finish-review: in-thread · 2 findings · 2 resolved · v2.0.0 */
+/* Hallmark · pre-emit critique: P4 H5 E4 S5 R4 V4 · weakest: E, long addresses broke the request bar; it now wraps at a slash */
+:root {
+  color-scheme: light dark;
+  --paper: light-dark(oklch(0.982 0.008 96), oklch(0.17 0.012 265));
+  --surface: light-dark(oklch(0.998 0.002 96), oklch(0.21 0.014 265));
+  --sunken: light-dark(oklch(0.952 0.01 96), oklch(0.145 0.012 265));
+  --ink: light-dark(oklch(0.19 0.022 265), oklch(0.965 0.006 96));
+  --ink-2: light-dark(oklch(0.42 0.02 265), oklch(0.78 0.012 265));
+  --line: light-dark(oklch(0.87 0.01 96), oklch(0.31 0.014 265));
+  --field: light-dark(oklch(0.56 0.016 265), oklch(0.6 0.014 265));
+  --edge: light-dark(oklch(0.19 0.022 265), oklch(0.07 0.01 265));
+  --frame: light-dark(oklch(0.19 0.022 265), oklch(0.6 0.014 265));
+  --spark: oklch(0.9 0.19 104);
+  --spark-ink: oklch(0.21 0.04 105);
+  --fire: light-dark(oklch(0.52 0.21 29), oklch(0.74 0.17 29));
+  --good: light-dark(oklch(0.46 0.12 152), oklch(0.78 0.15 152));
+  --volt: light-dark(oklch(0.48 0.2 266), oklch(0.78 0.12 266));
+  --sans: "Geist", ui-sans-serif, system-ui, "Segoe UI", sans-serif;
+  --mono: "Geist Mono", ui-monospace, "Cascadia Code", Menlo, monospace;
+  --text-s: 0.875rem;
+  --text-m: 1rem;
+  --text-l: 1.125rem;
+  --text-xl: 1.375rem;
+  --text-2xl: 1.75rem;
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-10: 40px;
+  --space-16: 64px;
+  --radius-s: 6px;
+  --radius: 10px;
+  --lift: 3px;
+  --fast: 110ms;
+  --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --gutter: 40px;
+  --index: 300px;
+}
+*, *::before, *::after { box-sizing: border-box; }
+html, body { overflow-x: clip; }
+html { scrollbar-color: var(--field) transparent; scrollbar-gutter: stable; }
+body { margin: 0; background: var(--paper); color: var(--ink); font: 400 var(--text-m)/1.5 var(--sans); caret-color: var(--ink); }
+::selection { background: var(--spark); color: var(--spark-ink); }
+:focus-visible { outline: 3px solid var(--volt); outline-offset: 2px; }
+[hidden] { display: none !important; }
+h1, h2, h3, p, ul, dl, dd, pre { margin: 0; padding: 0; }
+h1, h2, h3 { letter-spacing: -0.015em; line-height: 1.2; overflow-wrap: break-word; min-width: 0; text-wrap: balance; }
+p { text-wrap: pretty; }
+a { color: inherit; text-underline-offset: 3px; text-decoration-thickness: 1px; }
+code, pre, .mono { font-family: var(--mono); font-size: var(--text-s); }
+button, input, textarea { font: inherit; color: inherit; }
+
+/* The name above the index, what it is above the bench. */
+.top, .shell, .foot { display: grid; grid-template-columns: var(--index) minmax(0, 1fr); column-gap: var(--gutter); width: 100%; max-width: 1440px; margin-inline: auto; padding-inline: var(--gutter); }
+.top { align-items: baseline; padding-block: var(--space-6); }
+h1 { font-size: var(--text-xl); }
+.lead { color: var(--ink-2); max-width: 65ch; white-space: pre-line; }
+
+/* The index. */
+.index { position: sticky; top: 0; align-self: start; max-height: 100dvh; overflow-y: auto; margin-inline: calc(-1 * var(--space-3)); padding: var(--space-4) var(--space-3) var(--space-10); }
+.index h2 { margin: var(--space-8) 0 var(--space-2); font-size: var(--text-m); }
+.index h2:first-child { margin-top: 0; }
+.index ul { list-style: none; }
+.index a { display: grid; grid-template-columns: 52px minmax(0, 1fr) auto; column-gap: var(--space-2); align-items: baseline; margin-inline: calc(-1 * var(--space-3)); padding: var(--space-2) var(--space-3); border-radius: var(--radius-s); font-family: var(--mono); font-size: var(--text-s); line-height: 1.4; text-decoration: none; }
+.index a.plain { grid-template-columns: minmax(0, 1fr); }
+.index a:hover { background: var(--sunken); }
+.index a[aria-current] { background: var(--spark); color: var(--spark-ink); }
+.index a[aria-current] .verb { color: inherit; }
+.index .news { padding-inline: var(--space-2); border-radius: var(--radius-s); background: var(--ink); color: var(--paper); font-variant-numeric: tabular-nums; }
+.menu { display: none; }
+.verb { font-weight: 600; }
+.load { color: var(--volt); }
+.post { color: var(--good); }
+
+/* The bench: one answer at a time. */
+.bench { padding: var(--space-4) 0 var(--space-16); min-width: 0; }
+.bench h2 { font-size: var(--text-2xl); max-width: 32ch; }
+.bench h2:focus { outline: none; }
+.about { margin-top: var(--space-2); max-width: 65ch; color: var(--ink-2); white-space: pre-line; }
+
+/* The address is the form: what you fill in stands where it belongs. */
+.request { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: var(--space-4); margin-top: var(--space-6); padding: var(--space-3) var(--space-3) var(--space-3) var(--space-4); background: var(--surface); border: 2px solid var(--frame); border-radius: var(--radius); font-size: var(--text-l); }
+.request .verb, .address { font-family: var(--mono); }
+.address { display: flex; flex-wrap: wrap; align-items: center; row-gap: var(--space-1); min-width: 0; line-height: 36px; }
+.address span { overflow-wrap: anywhere; min-width: 0; }
+.address input { field-sizing: content; width: 12ch; min-width: 9ch; max-width: 100%; height: 36px; margin-inline: var(--space-1); padding: 0 var(--space-2); background: var(--paper); border: 1px solid var(--field); border-radius: var(--radius-s); }
+@supports (field-sizing: content) { .address input { width: auto; } }
+input::placeholder { color: var(--ink-2); opacity: 1; }
+input:hover, textarea:hover { border-color: var(--ink); }
+input:focus-visible, textarea:focus-visible { outline-offset: 0; }
+.address input:user-invalid { border-color: var(--fire); }
+
+.key { min-width: 88px; height: 40px; padding: 0 var(--space-4); font-size: var(--text-m); font-weight: 600; white-space: nowrap; color: var(--spark-ink); background: var(--spark); border: 2px solid var(--edge); border-radius: var(--radius); box-shadow: var(--lift) var(--lift) 0 var(--edge); cursor: pointer; transition: transform var(--fast) var(--ease), box-shadow var(--fast) var(--ease); }
+.key:hover { transform: translate(-1px, -1px); box-shadow: calc(var(--lift) + 1px) calc(var(--lift) + 1px) 0 var(--edge); }
+.key:active { transform: translate(var(--lift), var(--lift)); box-shadow: none; }
+.key:disabled { opacity: 0.55; cursor: not-allowed; transform: none; box-shadow: none; }
+
+/* What goes in and out on the left, what really came back on the right. */
+.work { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-areas: "give reply" "get reply"; grid-template-rows: auto 1fr; column-gap: var(--gutter); margin-top: var(--space-8); }
+.give { grid-area: give; display: grid; gap: var(--space-8); padding-bottom: var(--space-8); }
+.get { grid-area: get; }
+.work h3, .type h3 { display: flex; flex-wrap: wrap; column-gap: var(--space-3); align-items: baseline; font-size: var(--text-m); }
+.t { font: 400 var(--text-s)/1.5 var(--mono); letter-spacing: 0; }
+.t a { text-decoration-color: var(--field); }
+.t a:hover { text-decoration-color: currentColor; }
+.fields { width: 100%; margin-top: var(--space-3); border-collapse: collapse; }
+.fields td { padding: var(--space-2) var(--space-4) var(--space-2) 0; border-top: 1px solid var(--line); vertical-align: baseline; }
+.fields td:last-child { width: 100%; padding-right: 0; color: var(--ink-2); font-size: var(--text-s); white-space: pre-line; }
+.fields td:first-child { min-width: 112px; }
+.fields td:nth-child(2) { min-width: 80px; white-space: nowrap; }
+textarea { display: block; field-sizing: content; width: 100%; min-height: 112px; max-height: 60dvh; margin-top: var(--space-3); padding: var(--space-3) var(--space-4); resize: vertical; font: var(--text-s)/1.6 var(--mono); background: var(--surface); border: 1px solid var(--field); border-radius: var(--radius-s); }
+
+.reply { grid-area: reply; align-self: start; position: sticky; top: var(--space-4); display: grid; grid-template-rows: auto minmax(0, 1fr); min-height: 320px; max-height: calc(100dvh - 2 * var(--space-4)); background: var(--sunken); border-radius: var(--radius); overflow: hidden; }
+.reply p { padding: var(--space-3) var(--space-4); font-weight: 600; }
+.reply.empty p { color: var(--ink-2); font-weight: 400; }
+.reply.ok p { color: var(--good); }
+.reply.bad p { color: var(--fire); }
+.reply pre { padding: 0 var(--space-4) var(--space-4); overflow: auto; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
+.reply pre:focus-visible { outline-offset: -3px; }
+
+.type .fields { margin-top: var(--space-6); max-width: 820px; }
+.foot { padding-block: var(--space-6); color: var(--ink-2); font-size: var(--text-s); }
+.foot p { grid-column: 2; }
+
+.wait { display: grid; gap: var(--space-4); }
+.wait span { height: 64px; border-radius: var(--radius); background: var(--sunken); }
+.wait span:first-child { width: 40%; height: 32px; }
+.wait span:last-child { height: 320px; }
+
+@media (max-width: 75rem) {
+  :root { --gutter: 24px; --index: 264px; }
+}
+@media (max-width: 60rem) {
+  .top, .shell, .foot { grid-template-columns: minmax(0, 1fr); }
+  .top { row-gap: var(--space-1); padding-block: var(--space-4); }
+  .foot p { grid-column: 1; }
+  .menu { display: flex; justify-content: space-between; align-items: center; width: 100%; min-height: 44px; padding: 0 var(--space-4); background: var(--surface); border: 1px solid var(--field); border-radius: var(--radius-s); font-weight: 600; cursor: pointer; }
+  .menu:hover { border-color: var(--ink); }
+  .menu:active { background: var(--sunken); }
+  .menu::after { content: "Open"; font-weight: 400; color: var(--ink-2); }
+  .menu[aria-expanded="true"]::after { content: "Close"; }
+  .index { position: static; max-height: none; overflow: visible; padding-block: var(--space-4); }
+  .index a { padding-block: var(--space-3); }
+  .menu[aria-expanded="false"] + .index { display: none; }
+  .bench { padding-top: var(--space-6); }
+}
+@media (max-width: 48rem) {
+  :root { --gutter: 16px; --text-2xl: 1.5rem; }
+  .request { grid-template-columns: minmax(0, 1fr); gap: var(--space-2); padding: var(--space-3); font-size: var(--text-m); }
+  .key { height: 44px; margin-top: var(--space-1); }
+  .address input { height: 40px; }
+  .work { grid-template-columns: minmax(0, 1fr); grid-template-areas: "give" "reply" "get"; grid-template-rows: none; }
+  .reply { position: static; min-height: 96px; max-height: 70dvh; margin-bottom: var(--space-8); }
+  textarea { font-size: var(--text-m); }
+  .fields td:nth-child(2) { white-space: normal; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .key { transition: none; }
+  .key:hover, .key:active { transform: none; }
+}
 </style>
 </head>
 <body>
-<div class="layout">
-  <nav id="nav" aria-label="Contents"></nav>
-  <main id="main"><p>Loading the documentation…</p></main>
+<header class="top">
+  <h1 id="name">API</h1>
+  <p class="lead" id="lead"></p>
+</header>
+<div class="shell">
+  <div>
+    <button class="menu" id="menu" type="button" aria-expanded="false" aria-controls="nav">Answers and types</button>
+    <nav class="index" id="nav" aria-label="Contents"></nav>
+  </div>
+  <main class="bench" id="main">
+    <noscript><p>This page needs JavaScript. The same information is in <a href="/openapi.json">/openapi.json</a>.</p></noscript>
+    <div class="wait" role="status" aria-label="Loading the documentation"><span></span><span></span><span></span></div>
+  </main>
 </div>
+<footer class="foot"><p>Made by BLAST from your code. For other tools: <a href="/openapi.json">/openapi.json</a></p></footer>
 <script>
 "use strict";
 // Everything comes from /openapi.json, and is only ever put in as text.
@@ -105,22 +208,30 @@ function el(tag, props, ...children) {
   return node;
 }
 
-const main = document.getElementById("main");
-const nav = document.getElementById("nav");
+const byId = (id) => document.getElementById(id);
+const main = byId("main");
+const nav = byId("nav");
+const menu = byId("menu");
 let types = {};
+let server = "API";
 
 const refName = (schema) => schema.$ref?.split("/").pop();
 const whole = (schema) => (schema.anyOf ? schema.anyOf[0] : schema);
 
+/** The type inside `List of ...`. */
+function deepest(schema) {
+  let inner = whole(schema);
+  while (inner.items) inner = inner.items;
+  return inner;
+}
+
 /** A type as BLAST writes it, with a link to your own types. */
 function typeText(schema) {
   const inner = whole(schema);
-  let text = inner["x-blast"] || inner.type || "";
-  let deepest = inner;
-  while (deepest.items) deepest = deepest.items;
+  const text = inner["x-blast"] || inner.type || "";
   const out = el("span.t", null);
   if (schema.anyOf) out.append("optional ");
-  const name = refName(deepest);
+  const name = refName(deepest(schema));
   if (name) {
     out.append(text.slice(0, text.length - name.length), el("a", { href: `#type-${name}` }, name));
   } else {
@@ -129,7 +240,7 @@ function typeText(schema) {
   return out;
 }
 
-/** Something to start from in "Try it". */
+/** Something to start from. */
 function example(schema, seen = []) {
   const s = whole(schema);
   const name = refName(s);
@@ -156,162 +267,235 @@ const wrapping = (path) => path.split(/(?=\/)/).flatMap((part) => [el("wbr"), pa
 const wordOf = (method, op) =>
   method === "post" ? "post" : op.responses["200"]?.content["text/event-stream"] ? "listen" : "load";
 
-function tryIt(path, method, op) {
+/** The first sentence of a comment is the title, the others go below it. */
+function titleAndRest(text) {
+  const [, first, rest] = text.match(/^(.*?)[.]\s+(?=[A-Z"`])(.*)$/s) || [null, text, ""];
+  return [first.replace(/\s+/g, " ").replace(/[.]$/, ""), rest];
+}
+
+function heading(text, plain) {
+  if (!text) return [el("h2.mono", { tabindex: "-1" }, ...plain)];
+  const [title, rest] = titleAndRest(text);
+  return [el("h2", { tabindex: "-1" }, title), rest ? el("p.about", null, rest) : ""];
+}
+
+const row = (name, schema, about) => el("tr", null,
+  el("td", null, el("code", null, name)), el("td", null, typeText(schema)), el("td", null, about || ""));
+
+const table = (rows) => el("table.fields", null, el("tbody", null, ...rows));
+
+/** The fields of your own type, or nothing for a Text or a Number. */
+function fieldsOf(schema) {
+  const type = types[refName(deepest(schema))];
+  if (!type) return "";
+  return table(Object.entries(type.properties).map(([name, s]) => row(name, s, s.description)));
+}
+
+/** The address, with a box where something must be filled in. */
+function addressForm(path, parameters) {
+  const boxes = parameters.map((p) => ({
+    p,
+    box: el("input", { name: p.name, placeholder: p.name, "aria-label": `${p.name}, ${p.schema["x-blast"]}`, autocomplete: "off", spellcheck: "false", required: "" }),
+  }));
+  const boxOf = (name) => boxes.find(({ p }) => p.in === "path" && p.name === name)?.box;
+  const parts = path.split(/(\{[^}]+\}|(?=\/))/).filter(Boolean).map((part) =>
+    (part.startsWith("{") && boxOf(part.slice(1, -1))) || el("span", null, part));
+  boxes.filter(({ p }) => p.in !== "path").forEach(({ p, box }, i) =>
+    parts.push(el("span", null, `${i ? "&" : "?"}${p.name}=`), box));
+
+  function url() {
+    const query = new URLSearchParams();
+    let out = path;
+    for (const { p, box } of boxes) {
+      if (p.in === "path") out = out.replace(`{${p.name}}`, () => encodeURIComponent(box.value));
+      else query.set(p.name, box.value);
+    }
+    return [...query].length ? `${out}?${query}` : out;
+  }
+  return { parts, url };
+}
+
+function answerSection({ path, method, op, id, news }) {
+  const word = wordOf(method, op);
+  const live = word === "listen";
   const body = op.requestBody?.content["application/json"].schema;
-  const inputs = (op.parameters || []).map((p) => ({ p, box: el("input", { name: p.name, autocomplete: "off", required: "" }) }));
-  const sent = body && el("textarea", { spellcheck: "false" });
+  const good = Object.values(op.responses["200"]?.content || {})[0]?.schema;
+  const parameters = op.parameters || [];
+  const { parts, url } = addressForm(path, parameters);
+  const sent = body && el("textarea", { name: "body", spellcheck: "false", "aria-label": `What to send, ${whole(body)["x-blast"]}` });
   if (sent) sent.value = JSON.stringify(example(body), null, 2);
-  const reply = el("div.reply", { "aria-live": "polite" });
-  const live = wordOf(method, op) === "listen";
   const start = live ? "Listen" : "Send";
-  const button = el("button", { type: "submit" }, start);
+  const button = el("button.key", { type: "submit" }, start);
+  const title = el("p", { role: "status" }, live ? "Press Listen, and news shows up here." : "Press Send, and the answer shows up here.");
+  const reply = el("div.reply.empty", null, title);
   let stop = null;
 
+  function tell(state, text, content) {
+    reply.className = `reply ${state}`;
+    title.textContent = text;
+    reply.replaceChildren(title, content ? el("pre", { tabindex: "0", "aria-label": "What came back" }, content) : "");
+  }
+
   /** Shows what arrives, the newest on top, until you stop. */
-  async function listen(url) {
+  async function listen() {
     const leave = new AbortController();
     stop = () => leave.abort();
     button.textContent = "Stop";
-    const title = el("p", null, "Connecting");
-    const list = el("pre", { tabindex: "0" });
-    reply.className = "reply ok";
-    reply.replaceChildren(title);
+    tell("ok", "Connecting");
+    let count = 0;
     try {
-      const answer = await fetch(url, { signal: leave.signal });
+      const answer = await fetch(url(), { signal: leave.signal });
       if (!answer.ok) {
-        reply.className = "reply bad";
-        title.textContent = `${answer.status} ${answer.statusText}`;
-        list.textContent = await answer.text();
-        reply.append(list);
+        tell("bad", `${answer.status} ${answer.statusText}`, pretty(await answer.text()));
         return;
       }
       title.textContent = "Listening. News shows up here.";
+      news.hidden = false;
+      const list = el("pre", { tabindex: "0", "aria-label": "What came in" });
       const reader = answer.body.pipeThrough(new TextDecoderStream()).getReader();
-      let text = "", count = 0;
+      let text = "";
       for (;;) {
         const { done, value } = await reader.read();
         if (done) break;
-        const parts = (text + value).split("\n\n");
-        text = parts.pop();
-        for (const part of parts) {
-          if (!part.startsWith("data: ")) continue;
+        const events = (text + value).split("\n\n");
+        text = events.pop();
+        for (const event of events) {
+          if (!event.startsWith("data: ")) continue;
           if (!count) reply.append(list);
           count += 1;
           title.textContent = `Listening. ${count} received, the newest on top.`;
-          list.prepend(`${JSON.stringify(JSON.parse(part.slice(6)), null, 2)}\n`);
+          news.textContent = count;
+          news.setAttribute("aria-label", `listening, ${count} received`);
+          list.prepend(`${pretty(event.slice(6))}\n\n`);
           while (list.childNodes.length > 50) list.lastChild.remove();
         }
       }
       title.textContent = "The server closed the connection.";
     } catch {
-      title.textContent = leave.signal.aborted ? "Stopped." : "The connection is gone. Is the server still running?";
+      if (leave.signal.aborted) {
+        title.textContent = count ? `Stopped. ${count} received, the newest on top.` : "Stopped.";
+      } else {
+        reply.className = "reply bad";
+        title.textContent = "The connection is gone. Is the server still running?";
+      }
     } finally {
       stop = null;
+      news.hidden = true;
+      news.textContent = "0";
+      news.setAttribute("aria-label", "listening");
       button.textContent = start;
     }
   }
 
-  async function send(event) {
-    event.preventDefault();
-    if (stop) return stop();
-    let url = path;
-    const query = new URLSearchParams();
-    for (const { p, box } of inputs) {
-      if (p.in === "path") url = url.replace(`{${p.name}}`, encodeURIComponent(box.value));
-      else query.set(p.name, box.value);
-    }
-    if ([...query].length) url += `?${query}`;
-    if (live) return listen(url);
+  async function send() {
     button.disabled = true;
-    let title, text, ok = false;
     try {
       const options = { method: method.toUpperCase() };
       if (sent) Object.assign(options, { body: sent.value, headers: { "Content-Type": "application/json" } });
       const began = performance.now();
-      const answer = await fetch(url, options);
-      text = await answer.text();
-      ok = answer.ok;
-      title = `${answer.status} ${answer.statusText}, in ${Math.round(performance.now() - began)} ms`;
-      try { text = JSON.stringify(JSON.parse(text), null, 2); } catch { /* not JSON: show it as it is */ }
+      const answer = await fetch(url(), options);
+      const text = await answer.text();
+      const time = Math.round(performance.now() - began);
+      tell(answer.ok ? "ok" : "bad", `${answer.status} ${answer.statusText}, in ${time} ms`, pretty(text));
     } catch {
-      title = "The server did not answer";
-      text = "Is it still running? Start it again with `blast run`.";
+      tell("bad", "The server did not answer", "Is it still running? Start it again with `blast run`.");
     }
     button.disabled = false;
-    reply.className = `reply ${ok ? "ok" : "bad"}`;
-    reply.replaceChildren(el("p", null, title), text ? el("pre", { tabindex: "0" }, text) : "");
+    button.focus({ preventScroll: true });
+    reply.scrollIntoView({ block: "nearest" });
   }
 
-  return el("details", null,
-    el("summary", null, "Try it"),
-    el("form", { onsubmit: send },
-      ...inputs.map(({ p, box }) => el("label", null, el("span", null, p.name, " ", typeText(p.schema)), box)),
-      sent && el("label", null, el("span", null, "What to send ", typeText(body)), sent),
-      button, reply));
-}
-
-function answerSection(path, method, op, id) {
-  const word = wordOf(method, op);
-  const body = op.requestBody?.content["application/json"].schema;
-  const good = Object.values(op.responses["200"]?.content || {})[0]?.schema;
-  const rows = [];
-  for (const p of op.parameters || []) {
-    rows.push(el("dt", null, p.in === "path" ? "In the address" : "After the ?"),
-      el("dd", null, typeText(p.schema), " ", el("code", null, p.name)));
+  function submit(event) {
+    event.preventDefault();
+    if (stop) stop();
+    else if (live) listen();
+    else send();
   }
-  if (body) rows.push(el("dt", null, "You send"), el("dd", null, typeText(body)));
-  rows.push(el("dt", null, word === "listen" ? "You get, every time" : "You get"), el("dd", null, good ? typeText(good) : "nothing"));
-  return el("section.answer", { id },
-    el("h3", null, el(`span.verb.${word}`, null, word), el("span", null, ...wrapping(path))),
-    op.description && el("p.about", null, op.description),
-    el("dl", null, ...rows),
-    tryIt(path, method, op));
+
+  const give = [
+    parameters.length ? el("div", null,
+      el("h3", null, "You fill in"),
+      table(parameters.map((p) => row(p.name, p.schema, p.in === "path" ? "In the address" : "After the ?")))) : "",
+    body ? el("div", null, el("h3", null, "You send", typeText(body)), sent, fieldsOf(body)) : "",
+  ].filter(Boolean);
+
+  return el("section", { id },
+    ...heading(op.description, wrapping(path)),
+    el("form", { onsubmit: submit },
+      el("div.request", null, el(`span.verb.${word}`, null, word), el("div.address", null, ...parts), button),
+      el("div.work", null,
+        give.length ? el("div.give", null, ...give) : "",
+        reply,
+        el("div.get", null,
+          el("h3", null, live ? "You get, every time" : "You get", good ? typeText(good) : el("span.t", null, "nothing")),
+          good ? fieldsOf(good) : ""))));
 }
 
-function typeSection(name, type) {
-  return el("section.type", { id: `type-${name}` },
-    el("h3", null, name),
-    type.description && el("p.about", null, type.description),
-    el("table.fields", null, el("tbody", null,
-      ...Object.entries(type.properties).map(([field, schema]) => el("tr", null,
-        el("td", null, el("code", null, field)),
-        el("td", null, typeText(schema)),
-        el("td", null, schema.description || ""))))));
+/** JSON on more lines. Other text stays as it is. */
+function pretty(text) {
+  try { return JSON.stringify(JSON.parse(text), null, 2); } catch { return text; }
+}
+
+const typeSection = (name, type) => el("section.type", { id: `type-${name}` },
+  el("h2.mono", { tabindex: "-1" }, name),
+  type.description ? el("p.about", null, type.description) : "",
+  table(Object.entries(type.properties).map(([field, s]) => row(field, s, s.description))));
+
+/** Shows the part that the address of this page names; without one, the first. */
+function open(moved) {
+  const sections = [...main.children];
+  const wanted = decodeURIComponent(location.hash.slice(1));
+  const now = sections.find((s) => s.id === wanted) || sections[0];
+  if (!now) return;
+  for (const s of sections) s.hidden = s !== now;
+  for (const a of nav.querySelectorAll("a")) {
+    if (a.hash === `#${now.id}`) a.setAttribute("aria-current", "page");
+    else a.removeAttribute("aria-current");
+  }
+  const title = now.querySelector("h2");
+  document.title = `${title.textContent} | ${server} API`;
+  if (moved) {
+    menu.setAttribute("aria-expanded", "false");
+    title.focus({ preventScroll: true });
+    scrollTo(0, 0);
+  }
 }
 
 function show(api) {
   types = api.components.schemas;
-  document.title = `${api.info.title} API`;
+  server = api.info.title;
+  byId("name").textContent = server;
+  byId("lead").textContent = api.info.description || "";
   const answers = Object.entries(api.paths).flatMap(([path, methods]) =>
     Object.entries(methods).map(([method, op]) => ({ path, method, op })));
-  answers.forEach((a, i) => { a.id = `answer-${i + 1}`; });
+  answers.forEach((a, i) => {
+    a.id = `answer-${i + 1}`;
+    a.news = el("span.news", { "aria-label": "listening", hidden: "" }, "0");
+  });
 
+  const names = Object.keys(types);
   nav.replaceChildren(
     el("h2", null, "Answers"),
     el("ul", null, ...answers.map((a) => {
       const word = wordOf(a.method, a.op);
-      return el("li", null, el("a", { href: `#${a.id}` }, el(`span.verb.${word}`, null, word), el("span.mono", null, ...wrapping(a.path))));
-    })));
-  const names = Object.keys(types);
-  if (names.length) {
-    nav.append(el("h2", null, "Types"),
-      el("ul", null, ...names.map((n) => el("li", null, el("a.mono", { href: `#type-${n}` }, n)))));
-  }
-
-  main.replaceChildren(
-    el("h1", null, api.info.title),
-    api.info.description ? el("p.lead", null, api.info.description) : "",
-    ...answers.map((a) => answerSection(a.path, a.method, a.op, a.id)),
-    ...(names.length ? [el("h2", null, "Types")] : []),
-    ...names.map((n) => typeSection(n, types[n])),
-    el("p.foot", null, "Made by BLAST from your code. For other tools: ", el("a", { href: "/openapi.json" }, "/openapi.json")));
-  if (location.hash) document.getElementById(location.hash.slice(1))?.scrollIntoView();
+      return el("li", null, el("a", { href: `#${a.id}` }, el(`span.verb.${word}`, null, word), el("span", null, ...wrapping(a.path)), a.news));
+    })),
+    ...(names.length ? [
+      el("h2", null, "Types"),
+      el("ul", null, ...names.map((n) => el("li", null, el("a.plain", { href: `#type-${n}` }, n)))),
+    ] : []));
+  main.replaceChildren(...answers.map(answerSection), ...names.map((n) => typeSection(n, types[n])));
+  open(false);
+  addEventListener("hashchange", () => open(true));
 }
+
+menu.addEventListener("click", () =>
+  menu.setAttribute("aria-expanded", String(menu.getAttribute("aria-expanded") !== "true")));
 
 fetch("/openapi.json")
   .then((r) => r.json())
   .then(show)
-  .catch((e) => main.replaceChildren(el("p", null, `The documentation could not be loaded: ${e.message}`)));
+  .catch((e) => main.replaceChildren(el("p", { role: "alert" }, `The documentation could not be loaded: ${e.message}`)));
 </script>
 </body>
 </html>
