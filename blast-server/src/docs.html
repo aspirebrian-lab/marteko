@@ -6,6 +6,10 @@
 <meta name="description" content="Every address of this server, what goes in and what comes out, ready to try.">
 <title>API</title>
 <link rel="icon" href="data:,">
+<script>
+// Before the page is drawn, so it never starts in the wrong theme.
+try { document.documentElement.dataset.theme = localStorage.getItem("blast-theme") || ""; } catch { /* no storage: follow the computer */ }
+</script>
 <style>
 /* Hallmark · shape: app screen · genre: modern-minimal · theme: brand (blast/assets/blast.css) · redesign: full
  * paper: oklch(0.982 0.008 96) · accent: oklch(0.9 0.19 104) · display: Geist · body: Geist
@@ -51,6 +55,8 @@
   --gutter: 40px;
   --index: 300px;
 }
+:root[data-theme="light"] { color-scheme: light; }
+:root[data-theme="dark"] { color-scheme: dark; }
 *, *::before, *::after { box-sizing: border-box; }
 html, body { overflow-x: clip; }
 html { scrollbar-color: var(--field) transparent; scrollbar-gutter: stable; }
@@ -67,7 +73,10 @@ button, input, textarea { font: inherit; color: inherit; }
 
 /* The name above the index, what it is above the bench. */
 .top, .shell, .foot { display: grid; grid-template-columns: var(--index) minmax(0, 1fr); column-gap: var(--gutter); width: 100%; max-width: 1440px; margin-inline: auto; padding-inline: var(--gutter); }
-.top { align-items: baseline; padding-block: var(--space-6); }
+.top { grid-template-columns: var(--index) minmax(0, 1fr) auto; align-items: baseline; padding-block: var(--space-6); }
+.theme { height: 36px; padding: 0 var(--space-3); font-size: var(--text-s); font-weight: 600; white-space: nowrap; background: var(--surface); border: 1px solid var(--field); border-radius: var(--radius-s); cursor: pointer; }
+.theme:hover { border-color: var(--ink); }
+.theme:active { background: var(--sunken); }
 h1 { font-size: var(--text-xl); }
 .lead { color: var(--ink-2); max-width: 65ch; white-space: pre-line; }
 
@@ -147,7 +156,9 @@ textarea { display: block; field-sizing: content; width: 100%; min-height: 112px
 }
 @media (max-width: 60rem) {
   .top, .shell, .foot { grid-template-columns: minmax(0, 1fr); }
-  .top { row-gap: var(--space-1); padding-block: var(--space-4); }
+  .top { grid-template-columns: minmax(0, 1fr) auto; row-gap: var(--space-1); padding-block: var(--space-4); }
+  .lead { grid-column: 1 / -1; grid-row: 2; }
+  .theme { height: 44px; }
   .foot p { grid-column: 1; }
   .menu { display: flex; justify-content: space-between; align-items: center; width: 100%; min-height: 44px; padding: 0 var(--space-4); background: var(--surface); border: 1px solid var(--field); border-radius: var(--radius-s); font-weight: 600; cursor: pointer; }
   .menu:hover { border-color: var(--ink); }
@@ -179,6 +190,7 @@ textarea { display: block; field-sizing: content; width: 100%; min-height: 112px
 <header class="top">
   <h1 id="name">API</h1>
   <p class="lead" id="lead"></p>
+  <button class="theme" id="theme" type="button">Dark theme</button>
 </header>
 <div class="shell">
   <div>
@@ -488,6 +500,20 @@ function show(api) {
   open(false);
   addEventListener("hashchange", () => open(true));
 }
+
+// The button says what you get. Until you press it, the page follows the computer.
+const theme = byId("theme");
+const darkComputer = matchMedia("(prefers-color-scheme: dark)");
+const isDark = () => (document.documentElement.dataset.theme || (darkComputer.matches ? "dark" : "light")) === "dark";
+const nameTheme = () => { theme.textContent = isDark() ? "Light theme" : "Dark theme"; };
+theme.addEventListener("click", () => {
+  const next = isDark() ? "light" : "dark";
+  document.documentElement.dataset.theme = next;
+  try { localStorage.setItem("blast-theme", next); } catch { /* it then lasts until you reload */ }
+  nameTheme();
+});
+darkComputer.addEventListener("change", nameTheme);
+nameTheme();
 
 menu.addEventListener("click", () =>
   menu.setAttribute("aria-expanded", String(menu.getAttribute("aria-expanded") !== "true")));
