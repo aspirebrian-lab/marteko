@@ -7,6 +7,13 @@ name = "blast"
 version = "0.1.0"
 
 [[package]]
+name = "blast-bench"
+version = "0.1.0"
+dependencies = [
+ "blast-lang",
+]
+
+[[package]]
 name = "blast-cli"
 version = "0.1.0"
 dependencies = [

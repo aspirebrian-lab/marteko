@@ -10,8 +10,9 @@ use std::fmt::Write as _;
 use crate::error::{Error, closest};
 use crate::lexer::Token;
 use crate::parser::{
-    ClassDef, Cmp, Expr, ExprKind, Field, Function, MathOp, Program, Rounding, STATEMENT_WORDS,
-    Step, StepKind, Stmt, TextPart, TypeDef, TypeExpr,
+    CheckBranch, ChoiceDef, ClassDef, Cmp, Expr, ExprKind, Field, Function, Handler, MathOp,
+    Program,
+    Rounding, STATEMENT_WORDS, Step, StepKind, Stmt, TextPart, TypeDef, TypeExpr,
 };
 
 mod page;
@@ -87,6 +88,42 @@ const RUST_KEYWORDS: &[&str] = &[
     "virtual", "yield", "try", "gen",
 ];
 
+/// Names Rust already uses for its own types: a BLAST type with such a name
+/// would break the Rust that BLAST writes.
+const RUST_TYPE_NAMES: &[&str] = &[
+    "Option", "Some", "None", "Result", "Ok", "Err", "String", "Vec", "Box", "Self",
+];
+
+fn rust_name_error(name: &str, tok: &Token) -> Error {
+    tok_err(
+        tok,
+        format!("`{name}` is a name Rust uses underneath BLAST, so it cannot be a type or a case"),
+    )
+    .help("pick another name")
+}
+
+/// "a Circle", "an Owl".
+fn a(name: &str) -> String {
+    let an = name.starts_with(['A', 'E', 'I', 'O', 'U']);
+    format!("{} {name}", if an { "an" } else { "a" })
+}
+
+fn lower_first(w: &str) -> String {
+    let mut c = w.chars();
+    c.next()
+        .map(|f| f.to_lowercase().collect::<String>() + c.as_str())
+        .unwrap_or_default()
+}
+
+/// "a Circle, a Square or a Dot".
+fn one_of(names: &[&str]) -> String {
+    let all: Vec<String> = names.iter().map(|n| a(n)).collect();
+    match all.split_last() {
+        Some((last, rest)) if !rest.is_empty() => format!("{} or {last}", rest.join(", ")),
+        _ => all.join(""),
+    }
+}
+
 fn ident(name: &str) -> String {
     if RUST_KEYWORDS.contains(&name) {
         format!("r#{name}")
@@ -108,6 +145,9 @@ struct Var {
     owned: bool,
     /// Why it cannot be changed, when that is not the usual reason.
     readonly_why: Option<&'static str>,
+    /// Inside `is Circle` below `check`: the name as it was before, and how
+    /// many loops deep the `check` was.
+    narrowed: Option<(Box<Var>, usize)>,
 }
 
 impl Var {
@@ -119,6 +159,7 @@ impl Var {
             signal: false,
             owned: false,
             readonly_why: None,
+            narrowed: None,
         }
     }
 
@@ -155,7 +196,14 @@ struct FailHandler {
 
 #[derive(Default)]
 struct Compiler {
+    /// Every `type`, and every case of a `choice` that has fields.
     types: HashMap<String, Vec<(String, Type)>>,
+    /// Every `choice`, with its cases in order.
+    choices: HashMap<String, Vec<String>>,
+    /// The choice each case belongs to.
+    case_of: HashMap<String, String>,
+    /// How many loops (`for each`, `repeat`) we are inside.
+    loops: usize,
     classes: HashMap<String, ClassInfo>,
     functions: HashMap<String, Signature>,
     scopes: Vec<HashMap<String, Var>>,
@@ -230,6 +278,9 @@ pub fn compile(programs: &[(String, Program)]) -> Result<Compiled, Error> {
             .map(|d| (&d.name, &d.tok))
             .chain(p.classes.iter().map(|d| (&d.name, &d.tok)));
         for (name, tok) in names {
+            if RUST_TYPE_NAMES.contains(&name.as_str()) {
+                return Err(rust_name_error(name, tok).in_file(file));
+            }
             if BUILT_IN_TYPES.contains(&name.as_str())
                 || c.types.contains_key(name)
                 || c.classes.contains_key(name)
@@ -257,11 +308,26 @@ pub fn compile(programs: &[(String, Program)]) -> Result<Compiled, Error> {
         }
     }
     for (file, p) in programs {
+        for def in &p.choices {
+            c.learn_choice(def).map_err(|e| e.in_file(file))?;
+        }
+    }
+    for (file, p) in programs {
         for def in &p.types {
             let fields = c
                 .fields(&def.fields, "field")
                 .map_err(|e| e.in_file(file))?;
             c.types.insert(def.name.clone(), fields);
+        }
+        for def in &p.choices {
+            for case in &def.cases {
+                if !case.fields.is_empty() {
+                    let fields = c
+                        .fields(&case.fields, "field")
+                        .map_err(|e| e.in_file(file))?;
+                    c.types.insert(case.name.clone(), fields);
+                }
+            }
         }
         for def in &p.classes {
             let info = c.class_info(def).map_err(|e| e.in_file(file))?;
@@ -310,9 +376,37 @@ pub fn compile(programs: &[(String, Program)]) -> Result<Compiled, Error> {
         "#![allow(unused_mut, unused_variables, unused_parens, dead_code, unreachable_code, non_snake_case, unused_braces)]\n"
     )
     .unwrap();
+    // A value cannot hold itself directly: it would never end.
+    for (file, p) in programs {
+        let fields = p
+            .types
+            .iter()
+            .flat_map(|d| d.fields.iter().map(move |f| (&d.name, f)))
+            .chain(p.choices.iter().flat_map(|d| {
+                d.cases
+                    .iter()
+                    .flat_map(move |case| case.fields.iter().map(move |f| (&d.name, f)))
+            }));
+        for (owner, f) in fields {
+            let ty = c.resolve(&f.ty).map_err(|e| e.in_file(file))?;
+            if c.holds(&ty, owner, &mut HashSet::new()) {
+                return Err(tok_err(
+                    &f.tok,
+                    format!("a {owner} cannot hold a {owner} directly, because it would never end"),
+                )
+                .help(format!(
+                    "hold a `List of {owner}` instead; it can be empty"
+                ))
+                .in_file(file));
+            }
+        }
+    }
     for (_, p) in programs {
         for def in &p.types {
             out.push_str(&c.type_def(def));
+        }
+        for def in &p.choices {
+            out.push_str(&c.choice_def(def));
         }
     }
     for (file, p) in programs {
@@ -374,7 +468,8 @@ fn stmt_tok(stmt: &Stmt) -> &Token {
         | Stmt::Try { tok, .. }
         | Stmt::Fail { tok, .. }
         | Stmt::Post { tok, .. }
-        | Stmt::Reload { tok, .. } => tok,
+        | Stmt::Reload { tok, .. }
+        | Stmt::Check { tok, .. } => tok,
         Stmt::Call { expr, .. } => &expr.tok,
     }
 }
@@ -393,7 +488,15 @@ impl Compiler {
                 "Text" => Type::Text,
                 "Boolean" => Type::Boolean,
                 "Decimal" => Type::Decimal,
-                _ if self.types.contains_key(name) || self.classes.contains_key(name) => {
+                _ if self.case_of.contains_key(name) => {
+                    let choice = &self.case_of[name];
+                    return Err(tok_err(tok, format!("`{name}` is one case of {choice}, not a type of its own"))
+                        .help(format!("write `{choice}` here, like `{choice} {} = ...`; below `check`, `is {name}` tells you which case it is", lower_first(choice))));
+                }
+                _ if self.types.contains_key(name)
+                    || self.classes.contains_key(name)
+                    || self.choices.contains_key(name) =>
+                {
                     Type::Named(name.clone())
                 }
                 _ => {
@@ -402,6 +505,8 @@ impl Compiler {
                         .copied()
                         .chain(self.types.keys().map(String::as_str))
                         .chain(self.classes.keys().map(String::as_str))
+                        .chain(self.choices.keys().map(String::as_str))
+                        .filter(|n| !self.case_of.contains_key(*n))
                         .collect();
                     let e = tok_err(tok, format!("unknown type `{name}`"));
                     return Err(match closest(name, all) {
@@ -460,7 +565,7 @@ impl Compiler {
     fn worth_borrowing(&self, ty: &Type) -> bool {
         match ty {
             Type::Text | Type::List(_) => true,
-            Type::Named(n) => self.types.contains_key(n),
+            Type::Named(n) => self.types.contains_key(n) || self.choices.contains_key(n),
             _ => false,
         }
     }
@@ -514,6 +619,103 @@ impl Compiler {
             methods.insert(f.name.clone(), self.signature(f)?);
         }
         Ok(ClassInfo { fields, methods })
+    }
+
+    /// Learns a `choice` and its cases. Every case name is used once in the
+    /// whole project, so `Circle` always means the same thing.
+    fn learn_choice(&mut self, def: &ChoiceDef) -> Result<(), Error> {
+        if self.page_mode {
+            return Err(tok_err(&def.tok, "choice types work in programs, not yet on pages")
+                .help("use a `type` with a Text field for now; choice types on pages are planned"));
+        }
+        let names = std::iter::once((&def.name, &def.tok))
+            .chain(def.cases.iter().map(|c| (&c.name, &c.tok)));
+        for (name, tok) in names {
+            if RUST_TYPE_NAMES.contains(&name.as_str()) {
+                return Err(rust_name_error(name, tok));
+            }
+            let taken = if let Some(choice) = self.case_of.get(name) {
+                Some(format!("as a case of {choice}"))
+            } else if BUILT_IN_TYPES.contains(&name.as_str())
+                || self.types.contains_key(name)
+                || self.classes.contains_key(name)
+                || self.choices.contains_key(name)
+                || *name == def.name && def.cases.iter().any(|c| c.name == *name)
+            {
+                Some("as a type".to_string())
+            } else {
+                None
+            };
+            if let Some(how) = taken {
+                return Err(tok_err(tok, format!("`{name}` exists already, {how}")).help(
+                    "every type and case name is used once in the whole project, so it always means one thing; pick another name",
+                ));
+            }
+            if *name != def.name {
+                self.case_of.insert(name.clone(), def.name.clone());
+            }
+        }
+        self.choices.insert(
+            def.name.clone(),
+            def.cases.iter().map(|c| c.name.clone()).collect(),
+        );
+        Ok(())
+    }
+
+    /// Does a value of type `ty` hold a `target` directly (not in a list)?
+    fn holds(&self, ty: &Type, target: &str, seen: &mut HashSet<String>) -> bool {
+        match ty {
+            Type::Maybe(inner) => self.holds(inner, target, seen),
+            Type::Named(n) if n == target => true,
+            Type::Named(n) if seen.insert(n.clone()) => {
+                let fields_hold = |name: &str, seen: &mut HashSet<String>| {
+                    self.types
+                        .get(name)
+                        .is_some_and(|f| f.iter().any(|(_, t)| self.holds(t, target, seen)))
+                };
+                if let Some(cases) = self.choices.get(n) {
+                    cases.iter().any(|c| fields_hold(c, seen))
+                } else {
+                    fields_hold(n, seen)
+                }
+            }
+            _ => false,
+        }
+    }
+
+    /// A `choice` in Rust: a struct for each case with fields, and an enum.
+    fn choice_def(&self, def: &ChoiceDef) -> String {
+        let mut out = String::new();
+        let mut variants = String::new();
+        for case in &def.cases {
+            if case.fields.is_empty() {
+                writeln!(variants, "    {},", case.name).unwrap();
+                continue;
+            }
+            writeln!(variants, "    {0}({0}),", case.name).unwrap();
+            writeln!(out, "#[derive(Clone, Debug, PartialEq)]\nstruct {} {{", case.name).unwrap();
+            for (name, ty) in &self.types[&case.name] {
+                writeln!(out, "    {}: {},", ident(name), ty.rust()).unwrap();
+            }
+            out.push_str("}\n\n");
+        }
+        writeln!(
+            out,
+            "#[derive(Clone, Debug, PartialEq)]\nenum {} {{\n{variants}}}\n",
+            def.name
+        )
+        .unwrap();
+        out
+    }
+
+    /// The Rust pattern for one case: `Shape::Circle(bind)` or `Status::Online`.
+    fn case_pattern(&self, case: &str, bind: &str) -> String {
+        let choice = &self.case_of[case];
+        if self.types.contains_key(case) {
+            format!("{choice}::{case}({bind})")
+        } else {
+            format!("{choice}::{case}")
+        }
     }
 
     fn type_def(&self, def: &TypeDef) -> String {
@@ -881,6 +1083,21 @@ impl Compiler {
                 ))
             }
             Stmt::Set { target, value, .. } => {
+                if let ExprKind::Name(n) = &target.kind
+                    && let Some((before, loops)) = self.lookup(n).and_then(|v| v.narrowed.clone())
+                {
+                    // `set shape to ...` inside `is Circle`: from here on it can be any case again.
+                    if self.loops > loops {
+                        return Err(err(target, format!("`{n}` is being checked, so it cannot be replaced inside a loop here"))
+                            .help(format!("replace `{n}` outside the loop, or after the `check` block")));
+                    }
+                    let code = self.expect(value, &before.ty)?;
+                    if let Some(scope) = self.scopes.iter_mut().rev().find(|s| s.contains_key(n)) {
+                        scope.insert(n.clone(), *before);
+                    }
+                    let (path, _) = self.changeable(target)?;
+                    return Ok(format!("{pad}{path} = {code};\n"));
+                }
                 if let Some((sig, rest, ty)) = self.signal_target(target)? {
                     let code = self.expect(value, &ty)?;
                     return Ok(if rest.is_empty() {
@@ -1056,7 +1273,10 @@ impl Compiler {
                 } else {
                     Var::owned(declared, ident(name))
                 };
-                let inner = self.scoped(body, depth + 1, vec![(name.clone(), var)])?;
+                self.loops += 1;
+                let inner = self.scoped(body, depth + 1, vec![(name.clone(), var)]);
+                self.loops -= 1;
+                let inner = inner?;
                 let binding = if borrowed { "" } else { "mut " };
                 Ok(format!(
                     "{pad}for {binding}{} in {code} {{\n{inner}{pad}}}\n",
@@ -1119,39 +1339,18 @@ impl Compiler {
                 ..
             } => {
                 let times = self.expect(count, &Type::Number)?;
-                let Some((ty, name, name_tok)) = counter else {
-                    let inner = self.scoped(body, depth + 1, Vec::new())?;
-                    return Ok(format!(
-                        "{pad}for _ in 0..({times}).max(0) {{\n{inner}{pad}}}\n"
-                    ));
-                };
-                let declared = self.resolve(ty)?;
-                if declared != Type::Number {
-                    return Err(tok_err(
-                        name_tok,
-                        format!(
-                            "the counter of `repeat` is a Number, not a {}",
-                            declared.show()
-                        ),
-                    )
-                    .help(format!("write `repeat ... times with Number {name}`")));
-                }
-                if self.lookup(name).is_some() {
-                    return Err(tok_err(name_tok, format!("`{name}` exists already"))
-                        .help("pick another name for the counter"));
-                }
-                // The counter goes 1, 2, 3 ... up to the count, and belongs to the loop.
-                let mut var = Var::new(Type::Number, ident(name));
-                var.readonly = true;
-                var.readonly_why = Some(
-                    "it is the counter of `repeat`, and counts by itself; make your own Number if you need one that changes",
-                );
-                let inner = self.scoped(body, depth + 1, vec![(name.clone(), var)])?;
-                Ok(format!(
-                    "{pad}for {} in 1i64..=({times}) {{\n{inner}{pad}}}\n",
-                    ident(name)
-                ))
+                self.loops += 1;
+                let result = self.repeat(counter.as_ref(), body, &times, depth);
+                self.loops -= 1;
+                result
             }
+            Stmt::Check {
+                name,
+                name_tok,
+                branches,
+                otherwise,
+                tok,
+            } => self.check(name, name_tok, branches, otherwise.as_ref(), tok, depth),
             Stmt::Stop { tok } => {
                 if self.in_function.is_some() {
                     return Err(
@@ -1161,108 +1360,307 @@ impl Compiler {
                 }
                 Ok(format!("{pad}return;\n"))
             }
-            Stmt::Fail { message, tok } => {
-                if !self.can_fail {
-                    return Err(if self.in_function.is_some() {
-                        tok_err(tok, "this function cannot fail")
-                            .help("add a line `can fail` below `function`, next to `input:` and `returns:`")
-                    } else {
-                        tok_err(tok, "`fail` is for functions marked `can fail`")
-                            .help("to end the program, write `stop`")
-                    });
-                }
-                match message {
-                    Some(m) => {
-                        let code = self.expect(m, &Type::Text)?;
-                        Ok(format!("{pad}return Err({code});\n"))
-                    }
-                    None if self.in_handler > 0 => Ok(format!("{pad}return Err(error);\n")),
-                    None => Err(tok_err(
-                        tok,
-                        "a `fail` without a message only works inside `if it fails`",
-                    )
-                    .help("say what went wrong: `fail \"no chat with that id\"`")),
-                }
-            }
+            Stmt::Fail { message, tok } => self.fail(message.as_ref(), tok, depth),
             Stmt::Try {
                 body,
                 fails: (fails_tok, block),
                 tok,
-            } => {
-                let (code, used) = if diverges(block) {
-                    // The handler leaves, so names made in the try block stay usable below it.
-                    let handler = self.handler_code(block, depth + 2)?;
-                    self.moves_off += 1;
-                    let result = self.with_handler(handler, |c| c.block(body, depth));
-                    self.moves_off -= 1;
-                    let (code, used) = result?;
-                    (format!("{pad}// try\n{code}"), used)
-                } else {
-                    // The handler does not leave: skip the rest of the try block.
-                    self.next_label += 1;
-                    let label = format!("'try{}", self.next_label);
-                    let mut handler = self.handler_code(block, depth + 2)?;
-                    writeln!(handler, "{}break {label};", indent(depth + 2)).unwrap();
-                    let (code, used) =
-                        self.with_handler(handler, |c| c.scoped(body, depth + 1, Vec::new()))?;
-                    (format!("{pad}{label}: {{\n{code}{pad}}}\n"), used)
-                };
-                if !used {
-                    let _ = fails_tok;
-                    return Err(tok_err(tok, "nothing in this `try` block can fail")
-                        .help("remove `try` and its `if it fails` block"));
-                }
-                Ok(code)
+            } => self.try_block(body, fails_tok, block, tok, depth),
+            Stmt::Call { expr, fails } => self.call_statement(expr, fails.as_ref(), depth),
+        }
+    }
+
+    /// The block of `repeat`, with its counter if it has one.
+    fn repeat(
+        &mut self,
+        counter: Option<&(TypeExpr, String, Token)>,
+        body: &[Stmt],
+        times: &str,
+        depth: usize,
+    ) -> Result<String, Error> {
+        let pad = indent(depth);
+        let Some((ty, name, name_tok)) = counter else {
+            let inner = self.scoped(body, depth + 1, Vec::new())?;
+            return Ok(format!(
+                "{pad}for _ in 0..({times}).max(0) {{\n{inner}{pad}}}\n"
+            ));
+        };
+        let declared = self.resolve(ty)?;
+        if declared != Type::Number {
+            return Err(tok_err(
+                name_tok,
+                format!(
+                    "the counter of `repeat` is a Number, not a {}",
+                    declared.show()
+                ),
+            )
+            .help(format!("write `repeat ... times with Number {name}`")));
+        }
+        if self.lookup(name).is_some() {
+            return Err(tok_err(name_tok, format!("`{name}` exists already"))
+                .help("pick another name for the counter"));
+        }
+        // The counter goes 1, 2, 3 ... up to the count, and belongs to the loop.
+        let mut var = Var::new(Type::Number, ident(name));
+        var.readonly = true;
+        var.readonly_why = Some(
+            "it is the counter of `repeat`, and counts by itself; make your own Number if you need one that changes",
+        );
+        let inner = self.scoped(body, depth + 1, vec![(name.clone(), var)])?;
+        Ok(format!(
+            "{pad}for {} in 1i64..=({times}) {{\n{inner}{pad}}}\n",
+            ident(name)
+        ))
+    }
+
+    /// `fail`, with a message, or without one inside `if it fails`.
+    fn fail(&mut self, message: Option<&Expr>, tok: &Token, depth: usize) -> Result<String, Error> {
+        let pad = indent(depth);
+        if !self.can_fail {
+            return Err(if self.in_function.is_some() {
+                tok_err(tok, "this function cannot fail")
+                    .help("add a line `can fail` below `function`, next to `input:` and `returns:`")
+            } else {
+                tok_err(tok, "`fail` is for functions marked `can fail`")
+                    .help("to end the program, write `stop`")
+            });
+        }
+        match message {
+            Some(m) => {
+                let code = self.expect(m, &Type::Text)?;
+                Ok(format!("{pad}return Err({code});\n"))
             }
-            Stmt::Call { expr, fails } => {
-                let is_call = match &expr.kind {
-                    ExprKind::Call(..) | ExprKind::Method(..) => true,
-                    ExprKind::Name(n) => {
-                        self.lookup(n).is_none()
-                            && (self.functions.contains_key(n) || self.own_method(n).is_some())
-                    }
-                    ExprKind::Field(base, f) => {
-                        let (_, bty) = self.place_or_value(base)?;
-                        matches!(&bty, Type::Named(c) if self.classes.get(c).is_some_and(|ci| ci.methods.contains_key(f)))
-                    }
-                    _ => false,
-                };
-                if !is_call {
-                    if let ExprKind::Name(n) = &expr.kind {
-                        let e = err(expr, format!("unknown word `{n}`"));
-                        return Err(match closest(n, STATEMENT_WORDS.iter().copied()) {
-                            Some(s) => e.help(format!("did you mean `{s}`?")),
-                            None => e.help("a line starts with `print`, `if`, `for each`, `set`, `add`, `remove`, `return`, a type, or a function name"),
-                        });
-                    }
-                    return Err(err(
-                        expr,
-                        "this line only reads a value, and does nothing with it",
-                    )
-                    .help("store it with its type in front (`Text topic = ...`), or `print` it"));
+            None if self.in_handler > 0 => Ok(format!("{pad}return Err(error);\n")),
+            None => Err(tok_err(
+                tok,
+                "a `fail` without a message only works inside `if it fails`",
+            )
+            .help("say what went wrong: `fail \"no chat with that id\"`")),
+        }
+    }
+
+    /// `try` with its block, and the `if it fails` block below it.
+    fn try_block(
+        &mut self,
+        body: &[Stmt],
+        fails_tok: &Token,
+        block: &[Stmt],
+        tok: &Token,
+        depth: usize,
+    ) -> Result<String, Error> {
+        let pad = indent(depth);
+        let (code, used) = if diverges(block) {
+            // The handler leaves, so names made in the try block stay usable below it.
+            let handler = self.handler_code(block, depth + 2)?;
+            self.moves_off += 1;
+            let result = self.with_handler(handler, |c| c.block(body, depth));
+            self.moves_off -= 1;
+            let (code, used) = result?;
+            (format!("{pad}// try\n{code}"), used)
+        } else {
+            // The handler does not leave: skip the rest of the try block.
+            self.next_label += 1;
+            let label = format!("'try{}", self.next_label);
+            let mut handler = self.handler_code(block, depth + 2)?;
+            writeln!(handler, "{}break {label};", indent(depth + 2)).unwrap();
+            let (code, used) =
+                self.with_handler(handler, |c| c.scoped(body, depth + 1, Vec::new()))?;
+            (format!("{pad}{label}: {{\n{code}{pad}}}\n"), used)
+        };
+        if !used {
+            let _ = fails_tok;
+            return Err(tok_err(tok, "nothing in this `try` block can fail")
+                .help("remove `try` and its `if it fails` block"));
+        }
+        Ok(code)
+    }
+
+    /// A line that calls a function, and uses nothing it gives back.
+    fn call_statement(
+        &mut self,
+        expr: &Expr,
+        fails: Option<&Handler>,
+        depth: usize,
+    ) -> Result<String, Error> {
+        let pad = indent(depth);
+        let is_call = match &expr.kind {
+            ExprKind::Call(..) | ExprKind::Method(..) => true,
+            ExprKind::Name(n) => {
+                self.lookup(n).is_none()
+                    && (self.functions.contains_key(n) || self.own_method(n).is_some())
+            }
+            ExprKind::Field(base, f) => {
+                let (_, bty) = self.place_or_value(base)?;
+                matches!(&bty, Type::Named(c) if self.classes.get(c).is_some_and(|ci| ci.methods.contains_key(f)))
+            }
+            _ => false,
+        };
+        if !is_call {
+            if let ExprKind::Name(n) = &expr.kind {
+                let e = err(expr, format!("unknown word `{n}`"));
+                return Err(match closest(n, STATEMENT_WORDS.iter().copied()) {
+                    Some(s) => e.help(format!("did you mean `{s}`?")),
+                    None => e.help("a line starts with `print`, `if`, `for each`, `set`, `add`, `remove`, `return`, a type, or a function name"),
+                });
+            }
+            return Err(err(
+                expr,
+                "this line only reads a value, and does nothing with it",
+            )
+            .help("store it with its type in front (`Text topic = ...`), or `print` it"));
+        }
+        let (code, ty) = match fails {
+            None => self.expr(expr, None)?,
+            Some((fails_tok, block)) => {
+                let handler = self.handler_code(block, depth + 2)?;
+                let (result, used) = self.with_handler(handler, |c| c.expr(expr, None))?;
+                if !used {
+                    return Err(Error::new(fails_tok.line, fails_tok.col, 12, "this line cannot fail")
+                        .help("only a function marked `can fail` can fail; remove this `if it fails` block"));
                 }
-                let (code, ty) = match fails {
-                    None => self.expr(expr, None)?,
-                    Some((fails_tok, block)) => {
-                        let handler = self.handler_code(block, depth + 2)?;
-                        let (result, used) = self.with_handler(handler, |c| c.expr(expr, None))?;
-                        if !used {
-                            return Err(Error::new(fails_tok.line, fails_tok.col, 12, "this line cannot fail")
-                                .help("only a function marked `can fail` can fail; remove this `if it fails` block"));
-                        }
-                        result
-                    }
+                result
+            }
+        };
+        if ty != Type::Nothing {
+            return Err(err(
+                expr,
+                format!("this gives back a {} that is not used", ty.show()),
+            )
+            .help(format!("store it: `{} result = ...`", ty.show())));
+        }
+        Ok(format!("{pad}{code};\n"))
+    }
+
+    /// `check name`: a Rust `match` with a block per case. Every case must be
+    /// handled. Inside `is Circle`, `name` is a Circle, so its fields can be read.
+    fn check(
+        &mut self,
+        name: &str,
+        name_tok: &Token,
+        branches: &[CheckBranch],
+        otherwise: Option<&(Token, Vec<Stmt>)>,
+        tok: &Token,
+        depth: usize,
+    ) -> Result<String, Error> {
+        let pad = indent(depth);
+        let at = Expr {
+            kind: ExprKind::Name(name.to_string()),
+            tok: name_tok.clone(),
+        };
+        let Some(var) = self.lookup(name).cloned() else {
+            return Err(self.unknown_name(&at, name));
+        };
+        let choice = match &var.ty {
+            Type::Named(n) if self.choices.contains_key(n) => n.clone(),
+            Type::Named(n) if self.case_of.contains_key(n) => {
+                return Err(err(&at, format!("`{name}` is known to be {} here already", a(n)))
+                    .help("you are inside `is` below another `check`; use it as it is"));
+            }
+            ty => {
+                return Err(err(&at, format!("`check` is for choice types, and `{name}` is a {}", ty.show()))
+                    .help("to compare a value, use `if`"));
+            }
+        };
+        let cases = self.choices[&choice].clone();
+
+        // Every case once, and none forgotten.
+        let mut handled: Vec<&str> = Vec::new();
+        for b in branches {
+            for (case, ctok) in &b.cases {
+                let case_at = Expr {
+                    kind: ExprKind::Case(case.clone()),
+                    tok: ctok.clone(),
                 };
-                if ty != Type::Nothing {
-                    return Err(err(
-                        expr,
-                        format!("this gives back a {} that is not used", ty.show()),
-                    )
-                    .help(format!("store it: `{} result = ...`", ty.show())));
+                if !cases.contains(case) {
+                    return Err(self.not_a_case(&case_at, &choice, case));
                 }
-                Ok(format!("{pad}{code};\n"))
+                if handled.contains(&case.as_str()) {
+                    return Err(err(&case_at, format!("`{case}` is handled twice"))
+                        .help(format!("remove `{case}` from one of the `is` lines")));
+                }
+                handled.push(case);
             }
         }
+        let missing: Vec<&str> = cases
+            .iter()
+            .map(String::as_str)
+            .filter(|c| !handled.contains(c))
+            .collect();
+        match (otherwise, missing.is_empty()) {
+            (Some((otok, _)), true) => {
+                return Err(tok_err(otok, "every case is handled already, so `otherwise` never runs")
+                    .help("remove `otherwise` and its block"));
+            }
+            (None, false) => {
+                let lines: Vec<String> = missing.iter().map(|c| format!("`is {c}`")).collect();
+                return Err(tok_err(tok, format!("`{name}` can also be {}, and that is not handled", one_of(&missing)))
+                    .help(format!(
+                        "add {} below `check {name}`, or `otherwise` for every case not named",
+                        lines.join(" and ")
+                    )));
+            }
+            _ => {}
+        }
+
+        // How to look at the value: borrow it, borrow it to change it, or
+        // (when a block replaces it as a whole) take a copy of the case.
+        let all: Vec<Stmt> = branches
+            .iter()
+            .flat_map(|b| b.body.iter().cloned())
+            .chain(otherwise.iter().flat_map(|(_, b)| b.iter().cloned()))
+            .collect();
+        let in_class = var.path.starts_with("self.") && usage::has_calls(&all);
+        let copy = usage::replaced(&all, name) || in_class;
+        let change = !copy && usage::changed_names(&all).contains(name);
+        let subject = if change {
+            format!("&mut {}", var.path)
+        } else {
+            format!("&{}", var.path)
+        };
+
+        let mut out = format!("{pad}match {subject} {{\n");
+        for b in branches {
+            let narrow = match b.cases.as_slice() {
+                [(case, _)] if self.types.contains_key(case) => Some(case.clone()),
+                _ => None,
+            };
+            let Some(case) = narrow else {
+                let patterns: Vec<String> = b
+                    .cases
+                    .iter()
+                    .map(|(c, _)| self.case_pattern(c, "_"))
+                    .collect();
+                let inner = self.scoped(&b.body, depth + 2, Vec::new())?;
+                writeln!(out, "{pad}    {} => {{\n{inner}{pad}    }}", patterns.join(" | ")).unwrap();
+                continue;
+            };
+            self.next_item += 1;
+            let bind = format!("__case{}", self.next_item);
+            let mut narrowed = Var::new(Type::Named(case.clone()), bind.clone());
+            narrowed.readonly = var.readonly;
+            narrowed.readonly_why = var.readonly_why;
+            if copy {
+                narrowed.readonly = true;
+                narrowed.readonly_why = Some(
+                    "this block replaces it as a whole, so change it with `set ... to new ...` instead",
+                );
+            }
+            narrowed.narrowed = Some((Box::new(var.clone()), self.loops));
+            let mut inner = if copy {
+                format!("{pad}        let {bind} = {bind}.clone();\n")
+            } else {
+                String::new()
+            };
+            inner.push_str(&self.scoped(&b.body, depth + 2, vec![(name.to_string(), narrowed)])?);
+            let pattern = self.case_pattern(&case, &bind);
+            writeln!(out, "{pad}    {pattern} => {{\n{inner}{pad}    }}").unwrap();
+        }
+        if let Some((_, body)) = otherwise {
+            let inner = self.scoped(body, depth + 2, Vec::new())?;
+            writeln!(out, "{pad}    _ => {{\n{inner}{pad}    }}").unwrap();
+        }
+        writeln!(out, "{pad}}}").unwrap();
+        Ok(out)
     }
 
     /// The value of `Type name = value`, with a hint for queries.
@@ -1270,6 +1668,9 @@ impl Compiler {
         let (code, got) = self.expr(value, Some(declared))?;
         if *declared == Type::Decimal && got == Type::Number {
             return Ok(format!("({code} as f64)"));
+        }
+        if let Some(wide) = self.widen(&code, &got, declared) {
+            return Ok(wide);
         }
         if got != *declared {
             let e = err(
@@ -1328,6 +1729,9 @@ impl Compiler {
         if *want == Type::Decimal && got == Type::Number {
             // A whole number fits in a Decimal.
             return Ok(format!("({code} as f64)"));
+        }
+        if let Some(wide) = self.widen(&code, &got, want) {
+            return Ok(wide);
         }
         if got != *want {
             return Err(err(
@@ -1401,6 +1805,30 @@ impl Compiler {
         if self.classes.contains_key(type_name) {
             return Err(self.class_member_error(type_name, field, at));
         }
+        if let Some(cases) = self.choices.get(type_name) {
+            let names: Vec<&str> = cases.iter().map(String::as_str).collect();
+            let with_field = cases
+                .iter()
+                .find(|c| self.types.get(*c).is_some_and(|f| f.iter().any(|(n, _)| n == field)));
+            let name = match &at.kind {
+                ExprKind::Field(base, _) => usage::root_name(base).unwrap_or("it"),
+                _ => "it",
+            };
+            let e = err(
+                at,
+                format!(
+                    "{} can be {}, so it does not always have `{field}`",
+                    a(type_name),
+                    one_of(&names)
+                ),
+            );
+            return Err(match with_field {
+                Some(case) => e.help(format!(
+                    "write `check {name}`, and read `{field}` below `is {case}`"
+                )),
+                None => e.help(format!("no case of {type_name} has a field `{field}`")),
+            });
+        }
         let fields = &self.types[type_name];
         match fields.iter().find(|(n, _)| n == field) {
             Some((_, t)) => Ok(t.clone()),
@@ -1443,6 +1871,29 @@ impl Compiler {
         match closest(name, known) {
             Some(s) => e.help(format!("did you mean `{s}`?")),
             None => e.help("make it first, for example `Text name = \"Ada\"`"),
+        }
+    }
+
+    /// `case` is not one of the cases of `choice`.
+    fn not_a_case(&self, at: &Expr, choice: &str, case: &str) -> Error {
+        let cases = &self.choices[choice];
+        let e = err(at, format!("`{case}` is not a case of {choice}"));
+        match closest(case, cases.iter().map(String::as_str)) {
+            Some(s) => e.help(format!("did you mean `{s}`?")),
+            None => e.help(format!("the cases of {choice} are: {}", cases.join(", "))),
+        }
+    }
+
+    /// A narrowed value (a Circle, inside `is Circle`) where its choice is
+    /// wanted: wrap it back into the choice.
+    fn widen(&self, code: &str, got: &Type, want: &Type) -> Option<String> {
+        match (got, want) {
+            (Type::Named(case), Type::Named(choice))
+                if self.case_of.get(case) == Some(choice) =>
+            {
+                Some(format!("{choice}::{case}({code})"))
+            }
+            _ => None,
         }
     }
 
@@ -1590,7 +2041,7 @@ impl Compiler {
             let code = self.expect(arg, ty)?;
             codes.push(if !borrowed {
                 code
-            } else if let Some((path, _)) = self.borrowable(arg) {
+            } else if let Some((path, _)) = self.borrowable(arg).filter(|(_, t)| t == ty) {
                 format!("&{path}")
             } else {
                 format!("&{code}")
@@ -1854,6 +2305,16 @@ impl Compiler {
             ExprKind::First(_) | ExprKind::Last(_) | ExprKind::Find(..) => Err(err(expr, "this can find nothing, so it must be stored first")
                 .help("put it on its own line, like `Channel found = find in ...`, with an `if nothing` block below")),
             ExprKind::New(type_name, given) => {
+                if let Some(cases) = self.choices.get(type_name) {
+                    let example = cases.iter().find(|c| self.types.contains_key(*c)).unwrap_or(&cases[0]);
+                    let names: Vec<&str> = cases.iter().map(String::as_str).collect();
+                    return Err(err(expr, format!("{} is always one of its cases: {}", a(type_name), one_of(&names)))
+                        .help(format!("make one of them, like `new {example} with ...`")));
+                }
+                if self.case_of.contains_key(type_name) && !self.types.contains_key(type_name) {
+                    return Err(err(expr, format!("{} has no fields, so there is nothing to make", a(type_name)))
+                        .help(format!("write `{type_name}` without `new`")));
+                }
                 let fields: Vec<(String, Type)> = if let Some(f) = self.types.get(type_name) {
                     f.clone()
                 } else if let Some(c) = self.classes.get(type_name) {
@@ -1893,7 +2354,49 @@ impl Compiler {
                     return Err(err(expr, format!("a new {type_name} needs a value for: {}", missing.join(", ")))
                         .help(format!("add them after `with`, like `{} ...`", missing[0])));
                 }
-                Ok((format!("{type_name} {{ {} }}", parts.join(", ")), Type::Named(type_name.clone())))
+                let code = format!("{type_name} {{ {} }}", parts.join(", "));
+                if let Some(choice) = self.case_of.get(type_name) {
+                    // A case is always a value of its choice.
+                    return Ok((format!("{choice}::{type_name}({code})"), Type::Named(choice.clone())));
+                }
+                Ok((code, Type::Named(type_name.clone())))
+            }
+            ExprKind::Case(name) => {
+                if let Some(choice) = self.case_of.get(name) {
+                    if let Some(fields) = self.types.get(name) {
+                        let list: Vec<String> = fields.iter().map(|(n, _)| format!("{n} ...")).collect();
+                        return Err(err(expr, format!("{} needs values for its fields", a(name)))
+                            .help(format!("write `new {name} with {}`", list.join(", "))));
+                    }
+                    return Ok((format!("{choice}::{name}"), Type::Named(choice.clone())));
+                }
+                if self.types.contains_key(name) || self.classes.contains_key(name) || self.choices.contains_key(name) || BUILT_IN_TYPES.contains(&name.as_str()) {
+                    return Err(err(expr, format!("`{name}` is a type, not a value"))
+                        .help(format!("make one with `new {name} with ...`, or use a name that holds one")));
+                }
+                let plain: Vec<&str> = self.case_of.keys().filter(|c| !self.types.contains_key(*c)).map(String::as_str).collect();
+                let e = err(expr, format!("unknown case `{name}`"));
+                Err(match closest(name, plain) {
+                    Some(s) => e.help(format!("did you mean `{s}`?")),
+                    None => e.help("names start with a lowercase letter; a capital letter is for types and the cases of a `choice`"),
+                })
+            }
+            ExprKind::IsCase(value, case, negated) => {
+                let (code, ty) = self.place_or_value(value)?;
+                let not = if *negated { "!" } else { "" };
+                match &ty {
+                    Type::Named(n) if self.case_of.contains_key(n) => Err(err(value, format!("this is known to be {} here already", a(n)))
+                        .help("you are inside `is` below `check`; remove this question")),
+                    Type::Named(n) if self.choices.contains_key(n) => {
+                        if self.case_of.get(case) != Some(n) {
+                            return Err(self.not_a_case(expr, n, case));
+                        }
+                        let pattern = self.case_pattern(case, "_");
+                        Ok((format!("{not}matches!({code}, {pattern})"), Type::Boolean))
+                    }
+                    _ => Err(err(value, format!("`is a` asks which case of a choice something is, and this is a {}", ty.show()))
+                        .help("compare it with `is` instead")),
+                }
             }
             ExprKind::EmptyList => match want {
                 Some(t @ Type::List(item)) => Ok((format!("Vec::<{}>::new()", item.rust()), t.clone())),
@@ -2267,6 +2770,15 @@ fn diverges(stmts: &[Stmt]) -> bool {
             otherwise: Some(other),
             ..
         }) => branches.iter().all(|(_, b)| diverges(b)) && diverges(other),
+        // The compiler makes sure a `check` handles every case.
+        Some(Stmt::Check {
+            branches,
+            otherwise,
+            ..
+        }) => {
+            branches.iter().all(|b| diverges(&b.body))
+                && otherwise.as_ref().is_none_or(|(_, b)| diverges(b))
+        }
         _ => false,
     }
 }

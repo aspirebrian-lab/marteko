@@ -13,7 +13,8 @@ pub(super) fn visit_expr(expr: &Expr, f: &mut dyn FnMut(&Expr)) {
         | ExprKind::Decimal(_)
         | ExprKind::Bool(_)
         | ExprKind::Name(_)
-        | ExprKind::EmptyList => {}
+        | ExprKind::EmptyList
+        | ExprKind::Case(_) => {}
         ExprKind::Text(parts) => {
             for part in parts {
                 if let TextPart::Expr(e) = part {
@@ -29,6 +30,7 @@ pub(super) fn visit_expr(expr: &Expr, f: &mut dyn FnMut(&Expr)) {
         | ExprKind::Round(_, a)
         | ExprKind::IsEmpty(a, _)
         | ExprKind::HasNoItems(a)
+        | ExprKind::IsCase(a, _, _)
         | ExprKind::Not(a) => visit_expr(a, f),
         ExprKind::Find(a, b)
         | ExprKind::CountWhere(a, b)
@@ -163,9 +165,48 @@ pub(super) fn visit_stmts(
                     visit_stmts(block, on_stmt, on_expr);
                 }
             }
+            Stmt::Check {
+                name,
+                name_tok,
+                branches,
+                otherwise,
+                ..
+            } => {
+                // The checked name counts as a use.
+                visit_expr(
+                    &Expr {
+                        kind: ExprKind::Name(name.clone()),
+                        tok: name_tok.clone(),
+                    },
+                    on_expr,
+                );
+                for b in branches {
+                    visit_stmts(&b.body, on_stmt, on_expr);
+                }
+                if let Some((_, body)) = otherwise {
+                    visit_stmts(body, on_stmt, on_expr);
+                }
+            }
             Stmt::Stop { .. } | Stmt::Reload { .. } => {}
         }
     }
+}
+
+/// Is `name` replaced as a whole (`set name to ...`) somewhere in these statements?
+pub(super) fn replaced(stmts: &[Stmt], name: &str) -> bool {
+    let mut found = false;
+    visit_stmts(
+        stmts,
+        &mut |s| {
+            if let Stmt::Set { target, .. } = s
+                && matches!(&target.kind, ExprKind::Name(n) if n == name)
+            {
+                found = true;
+            }
+        },
+        &mut |_| {},
+    );
+    found
 }
 
 /// How often each name is mentioned.

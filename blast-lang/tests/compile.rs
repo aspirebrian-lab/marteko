@@ -605,3 +605,201 @@ print whole
     );
     assert!(error("print 3.").contains("`.` has no meaning"));
 }
+
+// ----------------------------------------------------------------------
+// Choice types (decision 18)
+// ----------------------------------------------------------------------
+
+const SHAPES: &str = "
+choice Shape
+    Circle
+        Decimal radius
+    Square
+        Decimal side
+    Dot
+";
+
+#[test]
+fn choice_types_and_check() {
+    let out = run(&format!(
+        "{SHAPES}
+function area
+input: Shape shape
+returns: Decimal
+    check shape
+        is Circle
+            return radius of shape * radius of shape * 3
+        is Square
+            return side of shape * side of shape
+        is Dot
+            return 0
+
+Shape round = new Circle with radius 2
+List of Shape shapes = list round, new Square with side 3, Dot
+for each Shape shape in shapes
+    Decimal size = area with shape
+    print size
+    check shape
+        is Circle
+            print \"circle with radius {{radius of shape}}\"
+        is Square or Dot
+            print \"not round\"
+    if shape is a Dot
+        print \"just a dot\"
+    if shape is not a Circle
+        print \"no circle\"
+Number circles = count of shapes where item is a Circle
+print circles
+"
+    ));
+    assert_eq!(
+        out,
+        "12\ncircle with radius 2\n9\nnot round\nno circle\n0\nnot round\njust a dot\nno circle\n1\n"
+    );
+}
+
+#[test]
+fn choices_without_fields_and_changes_in_a_check() {
+    let out = run(&format!(
+        "{SHAPES}
+choice Status
+    Online
+    Away
+    Offline
+
+Status me = Online
+if me is Online
+    print \"online\"
+set me to Away
+if me is not Online
+    print \"not online\"
+check me
+    is Online
+        print \"here\"
+    otherwise
+        print \"gone\"
+
+Shape shape = new Circle with radius 1
+check shape
+    is Circle
+        set radius of shape to 5
+        print radius of shape
+    is Square or Dot
+        stop
+check shape
+    is Circle
+        Decimal old = radius of shape
+        set shape to new Square with side old
+    otherwise
+        print \"no circle\"
+check shape
+    is Square
+        print \"square {{side of shape}}\"
+    otherwise
+        stop
+"
+    ));
+    assert_eq!(out, "online\nnot online\ngone\n5\nsquare 5\n");
+}
+
+#[test]
+fn choice_type_mistakes() {
+    let missing = error(&format!(
+        "{SHAPES}
+Shape s = Dot
+check s
+    is Circle
+        print 1
+    is Dot
+        print 2
+"
+    ));
+    assert!(missing.contains("`s` can also be a Square"), "{missing}");
+    assert!(missing.contains("is Square"), "{missing}");
+
+    let typo = error(&format!("{SHAPES}\nShape s = Dot\ncheck s\n    is Circel\n        print 1\n    otherwise\n        print 2\n"));
+    assert!(typo.contains("did you mean `Circle`?"), "{typo}");
+
+    let useless = error(&format!("{SHAPES}\nShape s = Dot\ncheck s\n    is Circle\n        print 1\n    is Square or Dot\n        print 2\n    otherwise\n        print 3\n"));
+    assert!(useless.contains("every case is handled already"), "{useless}");
+
+    let twice = error(&format!("{SHAPES}\nShape s = Dot\ncheck s\n    is Circle\n        print 1\n    is Circle or Square or Dot\n        print 2\n"));
+    assert!(twice.contains("`Circle` is handled twice"), "{twice}");
+
+    let as_type = error(&format!("{SHAPES}\nCircle c = new Circle with radius 1\n"));
+    assert!(as_type.contains("`Circle` is one case of Shape"), "{as_type}");
+    assert!(as_type.contains("Shape shape = ..."), "{as_type}");
+
+    let field = error(&format!("{SHAPES}\nShape s = Dot\nprint radius of s\n"));
+    assert!(field.contains("a Shape can be a Circle, a Square or a Dot"), "{field}");
+    assert!(field.contains("check s"), "{field}");
+
+    let new_dot = error(&format!("{SHAPES}\nShape s = new Dot\n"));
+    assert!(new_dot.contains("write `Dot` without `new`"), "{new_dot}");
+
+    let bare = error(&format!("{SHAPES}\nShape s = Circle\n"));
+    assert!(bare.contains("new Circle with radius"), "{bare}");
+
+    let new_choice = error(&format!("{SHAPES}\nShape s = new Shape\n"));
+    assert!(new_choice.contains("new Circle with"), "{new_choice}");
+
+    let not_choice = error("Number n = 1\ncheck n\n    is One\n        print 1\n");
+    assert!(not_choice.contains("`check` is for choice types"), "{not_choice}");
+
+    let not_name = error(&format!("{SHAPES}\ncheck new Circle with radius 1\n    is Circle\n        print 1\n    otherwise\n        print 2\n"));
+    assert!(not_name.contains("store it first"), "{not_name}");
+
+    let same_case = error(&format!("{SHAPES}\nchoice Mark\n    Dot\n    Cross\n"));
+    assert!(same_case.contains("`Dot` exists already"), "{same_case}");
+
+    let one_case = error("choice Only\n    One\n");
+    assert!(one_case.contains("at least two cases"), "{one_case}");
+
+    let endless = error("choice Tree\n    Leaf\n    Branch\n        Tree left\n");
+    assert!(endless.contains("cannot hold a Tree directly"), "{endless}");
+    assert!(endless.contains("List of Tree"), "{endless}");
+
+    let bad_line = error(&format!("{SHAPES}\nShape s = Dot\ncheck s\n    print 1\n"));
+    assert!(bad_line.contains("starts with `is`"), "{bad_line}");
+
+    let after_set = error(&format!(
+        "{SHAPES}\nShape s = new Circle with radius 1\ncheck s\n    is Circle\n        set s to Dot\n        print radius of s\n    otherwise\n        stop\n"
+    ));
+    assert!(after_set.contains("a Shape can be"), "{after_set}");
+
+    let in_loop = error(&format!(
+        "{SHAPES}\nShape s = new Circle with radius 1\ncheck s\n    is Circle\n        repeat 2 times\n            set s to Dot\n    otherwise\n        stop\n"
+    ));
+    assert!(in_loop.contains("inside a loop"), "{in_loop}");
+
+    let rust_name = error("choice Answer\n    Some\n    Nothing\n");
+    assert!(rust_name.contains("`Some`"), "{rust_name}");
+}
+
+#[test]
+fn a_checked_value_is_still_its_choice() {
+    let out = run(&format!(
+        "{SHAPES}
+function describe
+input: Shape shape
+returns: Text
+    check shape
+        is Circle
+            return \"circle of {{radius of shape}}\"
+        otherwise
+            return \"something else\"
+
+Shape s = new Circle with radius 1.5
+check s
+    is Circle
+        Text d = describe with s
+        print d
+        Shape copy = s
+        List of Shape both = list s, copy
+        print count of both
+    otherwise
+        stop
+"
+    ));
+    assert_eq!(out, "circle of 1.5\n2\n");
+}

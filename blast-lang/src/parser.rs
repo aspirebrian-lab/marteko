@@ -49,6 +49,29 @@ pub struct TypeDef {
     pub fields: Vec<Field>,
 }
 
+/// One case of a `choice`: a name, and its fields (maybe none).
+#[derive(Clone, Debug)]
+pub struct Case {
+    pub name: String,
+    pub tok: Token,
+    pub fields: Vec<Field>,
+}
+
+/// `choice Shape` with its cases: a value is exactly one of them.
+#[derive(Clone, Debug)]
+pub struct ChoiceDef {
+    pub name: String,
+    pub tok: Token,
+    pub cases: Vec<Case>,
+}
+
+/// One `is Circle` (or `is Square or Dot`) line below `check`, with its block.
+#[derive(Clone, Debug)]
+pub struct CheckBranch {
+    pub cases: Vec<(String, Token)>,
+    pub body: Vec<Stmt>,
+}
+
 #[derive(Clone, Debug)]
 pub struct Function {
     pub name: String,
@@ -81,6 +104,7 @@ pub struct ClassDef {
 #[derive(Clone, Debug, Default)]
 pub struct Program {
     pub types: Vec<TypeDef>,
+    pub choices: Vec<ChoiceDef>,
     pub classes: Vec<ClassDef>,
     pub functions: Vec<Function>,
     /// Code outside any function: the program itself, or the values a page keeps.
@@ -232,6 +256,14 @@ pub enum Stmt {
         name_tok: Token,
         tok: Token,
     },
+    /// `check shape` with an `is ...` block per case, and maybe `otherwise`.
+    Check {
+        name: String,
+        name_tok: Token,
+        branches: Vec<CheckBranch>,
+        otherwise: Option<(Token, Vec<Stmt>)>,
+        tok: Token,
+    },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -352,6 +384,10 @@ pub enum ExprKind {
     And(Box<Expr>, Box<Expr>),
     Or(Box<Expr>, Box<Expr>),
     Not(Box<Expr>),
+    /// A case without fields as a value: `Online`.
+    Case(String),
+    /// `shape is a Circle`; `true` for `is not a`.
+    IsCase(Box<Expr>, String, bool),
 }
 
 #[derive(Clone, Debug)]
@@ -373,8 +409,28 @@ const STOP_WORDS: &[&str] = &[
 
 /// Words that always mean something, so they can never be a name.
 const RESERVED: &[&str] = &[
-    "is", "and", "or", "not", "of", "to", "from", "where", "with", "contains", "in", "new", "list",
-    "find", "load", "true", "false", "nothing", "optional", "readonly",
+    "is",
+    "and",
+    "or",
+    "not",
+    "of",
+    "to",
+    "from",
+    "where",
+    "with",
+    "contains",
+    "in",
+    "new",
+    "list",
+    "find",
+    "load",
+    "true",
+    "false",
+    "nothing",
+    "optional",
+    "readonly",
+    "check",
+    "otherwise",
 ];
 
 /// What a line can start with, for "did you mean" suggestions.
@@ -389,6 +445,8 @@ pub const STATEMENT_WORDS: &[&str] = &[
     "return",
     "stop",
     "type",
+    "choice",
+    "check",
     "function",
     "class",
     "try",
@@ -427,6 +485,8 @@ pub fn parse(lines: &[Line]) -> Result<Program, Error> {
         let first = &line.tokens[0];
         if first.is("type") {
             program.types.push(parse_type_def(lines, &mut i)?);
+        } else if first.is("choice") {
+            program.choices.push(parse_choice(lines, &mut i)?);
         } else if first.is("function") {
             program.functions.push(parse_function(lines, &mut i)?);
         } else if first.is("class") {
@@ -566,6 +626,152 @@ fn parse_type_def(lines: &[Line], i: &mut usize) -> Result<TypeDef, Error> {
         *i += 1;
     }
     Ok(TypeDef { name, tok, fields })
+}
+
+/// `choice Shape`, its cases one step in, and the fields of a case one step further.
+fn parse_choice(lines: &[Line], i: &mut usize) -> Result<ChoiceDef, Error> {
+    let line = &lines[*i];
+    let mut c = Cursor::new(&line.tokens, line.number);
+    c.expect_word("choice")?;
+    let (name, tok) = c.type_name()?;
+    c.end()?;
+    *i += 1;
+    let end = child_block_range(lines, *i, line.indent);
+    let case_indent = lines.get(*i).map(|l| l.indent).unwrap_or(0);
+    let mut cases = Vec::new();
+    while *i < end {
+        let case_line = &lines[*i];
+        if case_line.indent != case_indent {
+            return Err(Error::new(
+                case_line.number,
+                1,
+                case_line.indent.max(1),
+                "this line is indented differently from the cases above it",
+            )
+            .help(format!(
+                "use {case_indent} spaces for a case, and put its fields one step further"
+            )));
+        }
+        let mut c = Cursor::new(&case_line.tokens, case_line.number);
+        let (case, case_tok) = c.type_name().map_err(|e| {
+            e.help("a case is a name with a capital letter, like `Circle`, on its own line")
+        })?;
+        c.end().map_err(|e| {
+            e.help("put the fields of a case below it, indented, one per line: `Decimal radius`")
+        })?;
+        *i += 1;
+        let fields_end = child_block_range(lines, *i, case_line.indent);
+        let mut fields = Vec::new();
+        while *i < fields_end {
+            let field_line = &lines[*i];
+            let mut c = Cursor::new(&field_line.tokens, field_line.number);
+            let optional = c.eat_word("optional");
+            let ty = c.type_expr()?;
+            let (fname, ftok) = c.name("a field name")?;
+            c.end()?;
+            fields.push(Field {
+                ty,
+                name: fname,
+                tok: ftok,
+                optional,
+            });
+            *i += 1;
+        }
+        cases.push(Case {
+            name: case,
+            tok: case_tok,
+            fields,
+        });
+    }
+    if cases.len() < 2 {
+        return Err(
+            tok_error(&tok, format!("choice {name} needs at least two cases")).help(
+                "list the cases below it, indented, one per line; for a single shape, use `type`",
+            ),
+        );
+    }
+    Ok(ChoiceDef { name, tok, cases })
+}
+
+/// `check name` and the `is ...` and `otherwise` blocks below it.
+fn parse_check(
+    lines: &[Line],
+    i: &mut usize,
+    line: &Line,
+    in_function: bool,
+) -> Result<Stmt, Error> {
+    let first = &line.tokens[0];
+    let mut c = Cursor::new(&line.tokens, line.number);
+    c.next();
+    let subject = c.value()?;
+    let store_first = "store it first, like `Shape shape = ...`, then write `check shape`";
+    c.end()
+        .map_err(|e| e.help(format!("`check` works on a name; {store_first}")))?;
+    let ExprKind::Name(name) = subject.kind else {
+        return Err(tok_error(&subject.tok, "`check` works on a name").help(store_first));
+    };
+    let end = child_block_range(lines, *i, line.indent);
+    if end == *i {
+        return Err(
+            tok_error(first, "`check` needs an `is` block for each case below it")
+                .help("write `is Circle` below it, indented, with what to do then below that"),
+        );
+    }
+    let indent = lines[*i].indent;
+    let mut branches = Vec::new();
+    let mut otherwise = None;
+    while *i < end {
+        let b = &lines[*i];
+        if b.indent != indent {
+            return Err(Error::new(
+                b.number,
+                1,
+                b.indent.max(1),
+                "this line is indented differently from the lines above it",
+            )
+            .help(format!(
+                "use {indent} spaces, like the other `is` lines of this `check`"
+            )));
+        }
+        let bfirst = &b.tokens[0];
+        if otherwise.is_some() {
+            return Err(
+                tok_error(bfirst, "`otherwise` must be the last block of a `check`")
+                    .help("move `otherwise` and its block to the end"),
+            );
+        }
+        let mut c = Cursor::new(&b.tokens, b.number);
+        *i += 1;
+        if c.eat_word("otherwise") {
+            c.end()?;
+            otherwise = Some((bfirst.clone(), parse_block(lines, i, b, in_function)?));
+            continue;
+        }
+        if !c.eat_word("is") {
+            return Err(tok_error(
+                bfirst,
+                "inside `check`, each line starts with `is` and a case",
+            )
+            .help("write `is Circle`, or `otherwise` for every case that is not named"));
+        }
+        let mut cases = vec![
+            c.type_name()
+                .map_err(|e| e.help("name a case: `is Circle`"))?,
+        ];
+        while c.eat_word("or") {
+            cases.push(c.type_name()?);
+        }
+        c.end()?;
+        let body = parse_block(lines, i, b, in_function)?;
+        branches.push(CheckBranch { cases, body });
+    }
+    Ok(Stmt::Check {
+        name,
+        name_tok: subject.tok,
+        branches,
+        otherwise,
+        tok: first.clone(),
+    })
 }
 
 fn parse_function(lines: &[Line], i: &mut usize) -> Result<Function, Error> {
@@ -1340,7 +1546,10 @@ fn parse_statement(lines: &[Line], i: &mut usize, in_function: bool) -> Result<S
             "a `class` cannot be inside another block",
         )
         .help("move this `class` to the left edge of the file")),
-        "type" | "function" => Err(Error::new(
+        "check" => parse_check(lines, i, line, in_function),
+        "otherwise" => Err(tok_error(first, "`otherwise` without a `check` above it")
+            .help("`otherwise` is the last block below `check`; after an `if`, write `else`")),
+        "type" | "choice" | "function" => Err(Error::new(
             line.number,
             first.col,
             first.len,
@@ -1690,6 +1899,17 @@ impl<'a> Cursor<'a> {
                 if self.eat_word("empty") {
                     return wrap(ExprKind::IsEmpty(Box::new(left.clone()), negated));
                 }
+                // `shape is a Circle`: `a` or `an`, then a case.
+                if self.peek().is_some_and(|t| t.is("a") || t.is("an"))
+                    && self.toks.get(self.pos + 1).is_some_and(|t| {
+                        t.word()
+                            .is_some_and(|w| w.starts_with(|c: char| c.is_uppercase()))
+                    })
+                {
+                    self.next();
+                    let (case, _) = self.type_name()?;
+                    return wrap(ExprKind::IsCase(Box::new(left.clone()), case, negated));
+                }
                 let op = if self.eat_word("more") {
                     self.expect_word("than")?;
                     Cmp::MoreThan
@@ -1865,9 +2085,13 @@ impl<'a> Cursor<'a> {
                             }
                             let value = self.value()?;
                             fields.push((fname, ftok, value));
-                            // `list new A with x 1, new A with x 2`: the comma belongs to the list.
-                            let next_is_new =
-                                self.toks.get(self.pos + 1).is_some_and(|t| t.is("new"));
+                            // `list new A with x 1, new A with x 2` or `..., Dot`: the comma
+                            // belongs to the list (field names start with a lowercase letter).
+                            let next_is_new = self.toks.get(self.pos + 1).is_some_and(|t| {
+                                t.is("new")
+                                    || t.word()
+                                        .is_some_and(|w| w.starts_with(|c: char| c.is_uppercase()))
+                            });
                             if next_is_new || !self.eat(&Tok::Comma) {
                                 break;
                             }
@@ -1944,6 +2168,7 @@ impl<'a> Cursor<'a> {
                     }
                     expr(ExprKind::Name(w.clone()))
                 }
+                _ if w.starts_with(|c: char| c.is_uppercase()) => expr(ExprKind::Case(w.clone())),
                 _ => Err(Error::new(
                     self.line,
                     tok.col,

@@ -56,6 +56,12 @@ Phase 2 (now): pages for the browser: `page`, `show`, `when`, `load`, `post`,
 `reload`, `listen to` for live events, `optional` fields, `with class "x" when ...`,
 and `+`, `-`, `*` for numbers. Next: more pages.
 
+Choice types: `choice Shape` with cases (`Circle` with fields, `Dot` without),
+and `check shape` with an `is Circle` block per case; the compiler refuses a
+`check` that forgets a case. Inside `is Circle`, `shape` is a Circle. Also
+`if shape is a Circle`. They become a Rust `enum` and `match` (programs only,
+not yet on pages).
+
 Speed: `repeat`, `Decimal`, `/` and `round of`; the compiler borrows and moves
 instead of copying. On the benchmarks in `benchmarks/`, BLAST is as fast as
 hand-written Rust (`cargo run -p blast-bench --release`).
