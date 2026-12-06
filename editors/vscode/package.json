@@ -48,7 +48,15 @@
         "**/.blast": true
       },
       "[blast]": {
-        "editor.inlineSuggest.enabled": false
+        "editor.inlineSuggest.enabled": false,
+        "editor.quickSuggestions": {
+          "other": "on",
+          "comments": "off",
+          "strings": "off"
+        },
+        "editor.suggestOnTriggerCharacters": true,
+        "editor.wordBasedSuggestions": "off",
+        "editor.snippetSuggestions": "top"
       }
     },
     "configuration": {

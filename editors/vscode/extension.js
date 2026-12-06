@@ -190,8 +190,10 @@ function complete(doc) {
         choice = null;
       }
       // `Text name`, `List of Channel channels`: a name with its type.
+      // Texts and comments are left out: "You chose" is not a name.
+      const code = line.replace(/"[^"]*"?/g, '""').replace(/\/\/.*$/, "");
       const named = /\b([A-Z]\w*)\s+([a-z_]\w*)\b/g;
-      while ((m = named.exec(line))) {
+      while ((m = named.exec(code))) {
         if (!WORDS.includes(m[2])) add(m[2], vscode.CompletionItemKind.Variable, m[1]);
       }
     }
