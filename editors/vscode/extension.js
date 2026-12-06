@@ -19,7 +19,7 @@ const WORDS = [
   "return", "stop", "repeat", "times", "try", "if it fails", "if nothing", "fail",
   "check", "is", "is not", "is a", "otherwise", "and", "or", "not", "new", "with",
   "of", "where", "sort by", "take", "skip", "select", "distinct", "find in",
-  "first of", "last of", "count of", "any in", "all in", "round of", "list",
+  "first of", "last of", "next id of", "count of", "any in", "all in", "round of", "list",
   "empty list", "contains", "starts with", "ends with", "has no items", "is empty",
   "is more than", "is less than", "is at least", "is at most", "true", "false",
   "nothing", "optional", "readonly", "type", "choice", "class", "function",

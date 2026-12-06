@@ -51,8 +51,8 @@ can fail
     if text of sent is empty
         // The page gets this text in `if it fails`
         fail "write something first"
-    Number next = count of messages + 1
-    Message message = new Message with id next, author author of sent, text text of sent, channel_id channel
+    // `next id of` is one more than the highest id in the list
+    Message message = new Message with id next id of messages, author author of sent, text text of sent, channel_id channel
     add message to messages
     return message
 

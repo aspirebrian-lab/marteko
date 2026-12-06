@@ -143,7 +143,7 @@
       "name": "keyword.operator.word.blast"
     },
     "keyword": {
-      "match": "\\b(print|set|to|add|remove|from|new|with|of|in|where|sort by|take|skip|select|distinct|group by|find|first|last|count|any|all|round down|round up|round|load|reload|post|listen to|list|empty list|a to z|z to a|newest first|oldest first|highest first|lowest first)\\b",
+      "match": "\\b(print|set|to|add|remove|from|new|with|of|in|where|sort by|take|skip|select|distinct|group by|find|first|last|next id of|count|any|all|round down|round up|round|load|reload|post|listen to|list|empty list|a to z|z to a|newest first|oldest first|highest first|lowest first)\\b",
       "name": "keyword.other.blast"
     },
     "modifier": {

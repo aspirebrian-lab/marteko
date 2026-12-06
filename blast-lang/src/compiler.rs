@@ -2508,6 +2508,20 @@ impl Compiler {
                     _ => Err(err(list, format!("`count of` needs a list or a text, and this is a {}", ty.show()))),
                 }
             }
+            ExprKind::NextId(list) => {
+                let (lcode, item) = self.list_of(list, "`next id of`")?;
+                let id = match &item {
+                    Type::Named(n, args) => self.fields_of(n, args).and_then(|f| {
+                        f.into_iter().find(|(n, t)| n == "id" && matches!(t, Type::Id | Type::Number))
+                    }),
+                    _ => None,
+                };
+                let Some((_, ty)) = id else {
+                    return Err(err(expr, format!("{} has no `Id id`, so there is no next one", a(&item.show())))
+                        .help("`next id of` works on a list of a `type` with the field `Id id`"));
+                };
+                Ok((format!("({lcode}.iter().map(|__x| __x.id).max().unwrap_or(0) + 1)"), ty))
+            }
             ExprKind::CountWhere(list, cond) => {
                 let (lcode, item) = self.list_of(list, "`count of ... where`")?;
                 let (v, c) = self.item_condition(&item, cond)?;

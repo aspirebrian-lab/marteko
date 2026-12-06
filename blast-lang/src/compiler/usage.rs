@@ -26,6 +26,7 @@ pub(super) fn visit_expr(expr: &Expr, f: &mut dyn FnMut(&Expr)) {
         | ExprKind::Count(a)
         | ExprKind::First(a)
         | ExprKind::Last(a)
+        | ExprKind::NextId(a)
         | ExprKind::Load(a)
         | ExprKind::Round(_, a)
         | ExprKind::IsEmpty(a, _)

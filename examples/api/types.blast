@@ -7,7 +7,7 @@ type Channel
 
 // Something a person said in a channel
 type Message
-    Number id
+    Id id
     Text author
     Text text
     Id channel_id

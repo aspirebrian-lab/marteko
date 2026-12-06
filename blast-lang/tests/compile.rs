@@ -50,6 +50,17 @@ fn run_files(files: &[(&str, &str)]) -> String {
     run_rust(&rust, &all)
 }
 
+#[test]
+fn next_id() {
+    let start = "type Item\n    Id id\n    Text name\nList of Item items = empty list\n";
+    let out = run(&format!(
+        "{start}add new Item with id next id of items, name \"a\" to items\nadd new Item with id 7, name \"b\" to items\nId next = next id of items\nprint next\nfor each Item item in items\n    print id of item\n"
+    ));
+    assert_eq!(out.lines().collect::<Vec<_>>(), ["8", "1", "7"]);
+    assert!(error("List of Text names = empty list\nprint next id of names").contains("a Text has no `Id id`"));
+    assert!(error(&format!("{start}Item one = new Item with id 1, name \"a\"\nprint next id of one")).contains("needs a list"));
+}
+
 /// Compiles and expects an error; returns "message | help".
 fn error(source: &str) -> String {
     match blast_lang::compile(source, "test.blast") {

@@ -416,6 +416,8 @@ pub enum ExprKind {
     Count(Box<Expr>),
     First(Box<Expr>),
     Last(Box<Expr>),
+    /// `next id of messages`: one more than the highest `id` in the list.
+    NextId(Box<Expr>),
     New(String, Vec<(String, Token, Expr)>),
     EmptyList,
     List(Vec<Expr>),
@@ -2232,6 +2234,14 @@ impl<'a> Cursor<'a> {
                         }
                     }
                     Ok(e)
+                }
+                "next" if self.peek().is_some_and(|t| t.is("id"))
+                    && self.toks.get(self.pos + 1).is_some_and(|t| t.is("of")) =>
+                {
+                    self.next();
+                    self.next();
+                    let list = Box::new(self.value()?);
+                    expr(ExprKind::NextId(list))
                 }
                 "count" | "first" | "last" if self.peek().is_some_and(|t| t.is("of")) => {
                     self.next();
