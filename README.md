@@ -16,6 +16,7 @@ practise with.
 | `chat-shared/` | Rust types for that API, usable from an app |
 | `examples/hello/` | A BLAST program: types, lists, queries, `can fail`, a class |
 | `examples/chat/` | A BLAST page app: the chat frontend, against `chat-server` |
+| `editors/vscode/` | The VS Code extension: colours, errors while you type, completion. Install with `install.cmd` |
 | `docs/GUIDE.md` | Everything BLAST can do, with examples |
 
 ```powershell

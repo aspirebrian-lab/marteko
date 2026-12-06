@@ -28,7 +28,7 @@ Usage:
   blast build         Build an optimised version into dist/
 
   blast run <file>    Check a .blast program, turn it into Rust and run it
-  blast check <file>  Only check a .blast program
+  blast check <file>  Only check a .blast program (add --json for editors)
   blast rust <file>   Show the Rust code BLAST makes from a .blast program
   blast help          Show this help
 
@@ -46,6 +46,15 @@ fn main() -> ExitCode {
         }
         Some("dev") => dev::run(),
         Some("build") => build::run(),
+        Some("check") if args.iter().any(|a| a == "--json") => {
+            match args.iter().skip(1).find(|a| !a.starts_with("--")) {
+                Some(file) => {
+                    lang::check_json(file);
+                    Ok(())
+                }
+                None => Err("Which file? For example: blast check --json hello.blast".into()),
+            }
+        }
         Some(cmd @ ("run" | "check" | "rust")) => match args.get(1) {
             Some(file) => match cmd {
                 "run" => lang::run(file),

@@ -1,0 +1,62 @@
+{
+  "name": "blast-lang",
+  "displayName": "BLAST",
+  "description": "The BLAST language: colours, errors while you type, completion and snippets.",
+  "version": "0.1.0",
+  "publisher": "blast",
+  "license": "MIT",
+  "engines": {
+    "vscode": "^1.80.0"
+  },
+  "categories": ["Programming Languages", "Snippets", "Linters"],
+  "main": "./extension.js",
+  "activationEvents": ["onLanguage:blast"],
+  "contributes": {
+    "languages": [
+      {
+        "id": "blast",
+        "aliases": ["BLAST", "blast"],
+        "extensions": [".blast"],
+        "configuration": "./language-configuration.json"
+      }
+    ],
+    "grammars": [
+      {
+        "language": "blast",
+        "scopeName": "source.blast",
+        "path": "./syntaxes/blast.tmLanguage.json"
+      }
+    ],
+    "snippets": [
+      {
+        "language": "blast",
+        "path": "./snippets/blast.json"
+      }
+    ],
+    "commands": [
+      {
+        "command": "blast.run",
+        "title": "BLAST: Run this program"
+      },
+      {
+        "command": "blast.check",
+        "title": "BLAST: Check this file"
+      }
+    ],
+    "configuration": {
+      "title": "BLAST",
+      "properties": {
+        "blast.path": {
+          "type": "string",
+          "default": "blast",
+          "description": "The `blast` command. Leave it as `blast` after `cargo install --path blast-cli`."
+        },
+        "blast.checkOnType": {
+          "type": "boolean",
+          "default": true,
+          "description": "Check while you type (a short moment after you stop), not only when you save."
+        }
+      }
+    }
+  }
+}

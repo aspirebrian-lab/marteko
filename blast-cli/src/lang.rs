@@ -64,6 +64,92 @@ pub fn check(path: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// `blast check --json file.blast`: the checks for an editor. Prints one line
+/// of JSON: `{"ok":true}`, or the error with its file, place, message and help.
+/// `file` can be any `.blast` file of a program or app: the start file is
+/// found by itself, so a class file is checked together with its program.
+pub fn check_json(path: &str) {
+    let start = start_file(Path::new(path));
+    let result = read_files(&start).and_then(|files| {
+        blast_lang::compile_app(&files)
+            .map(|_| ())
+            .map_err(|e| {
+                let file = e.file.clone().unwrap_or_else(|| files[0].0.clone());
+                format!(
+                    "{{\"ok\":false,\"file\":{},\"line\":{},\"col\":{},\"len\":{},\"message\":{},\"help\":{}}}",
+                    json_text(&file),
+                    e.line,
+                    e.col,
+                    e.len,
+                    json_text(&e.message),
+                    e.help.as_deref().map(json_text).unwrap_or_else(|| "null".into())
+                )
+            })
+    });
+    match result {
+        Ok(()) => println!("{{\"ok\":true}}"),
+        Err(json) if json.starts_with('{') => println!("{json}"),
+        Err(message) => println!(
+            "{{\"ok\":false,\"file\":null,\"line\":1,\"col\":1,\"len\":1,\"message\":{},\"help\":null}}",
+            json_text(&message)
+        ),
+    }
+}
+
+/// The start file of the program or app that `file` belongs to: `app.blast`
+/// next to `Blast.toml`, else the file with code outside a function.
+fn start_file(file: &Path) -> std::path::PathBuf {
+    let dir = file
+        .parent()
+        .filter(|d| !d.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
+    if dir.join("Blast.toml").exists() && dir.join("app.blast").exists() {
+        return dir.join("app.blast");
+    }
+    let loose = |p: &Path| {
+        std::fs::read_to_string(p).is_ok_and(|text| {
+            text.lines().any(|line| {
+                let first = line.split_whitespace().next().unwrap_or("");
+                !line.starts_with([' ', '\t'])
+                    && !first.is_empty()
+                    && !first.starts_with("//")
+                    && ![
+                        "type", "choice", "class", "function", "input:", "keep:", "returns:",
+                        "can", "page", "show", "listen",
+                    ]
+                    .contains(&first)
+            })
+        })
+    };
+    if loose(file) {
+        return file.to_path_buf();
+    }
+    std::fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .filter_map(|e| e.ok().map(|e| e.path()))
+        .find(|p| p.extension().is_some_and(|x| x == "blast") && loose(p))
+        .unwrap_or_else(|| file.to_path_buf())
+}
+
+/// A text as a JSON string.
+fn json_text(s: &str) -> String {
+    let mut out = String::from("\"");
+    for c in s.chars() {
+        match c {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            c if (c as u32) < 0x20 => out.push_str(&format!("\\u{:04x}", c as u32)),
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+    out
+}
+
 /// `blast rust hello.blast`: shows the Rust code BLAST makes.
 pub fn rust(path: &str) -> Result<(), String> {
     print!("{}", compile(path)?);

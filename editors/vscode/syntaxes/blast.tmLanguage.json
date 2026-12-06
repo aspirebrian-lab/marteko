@@ -1,0 +1,126 @@
+{
+  "$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
+  "name": "BLAST",
+  "scopeName": "source.blast",
+  "fileTypes": ["blast"],
+  "patterns": [
+    { "include": "#comment" },
+    { "include": "#declaration" },
+    { "include": "#label" },
+    { "include": "#handler" },
+    { "include": "#string" },
+    { "include": "#number" },
+    { "include": "#control" },
+    { "include": "#operator-word" },
+    { "include": "#keyword" },
+    { "include": "#modifier" },
+    { "include": "#constant" },
+    { "include": "#type" },
+    { "include": "#operator" }
+  ],
+  "repository": {
+    "comment": {
+      "match": "//.*$",
+      "name": "comment.line.double-slash.blast"
+    },
+    "declaration": {
+      "patterns": [
+        {
+          "match": "^\\s*(type|choice|class|page)\\s+([A-Z][A-Za-z0-9_]*)",
+          "captures": {
+            "1": { "name": "keyword.declaration.blast" },
+            "2": { "name": "entity.name.type.blast" }
+          }
+        },
+        {
+          "match": "^\\s*(function)\\s+([a-z_][A-Za-z0-9_]*)",
+          "captures": {
+            "1": { "name": "keyword.declaration.function.blast" },
+            "2": { "name": "entity.name.function.blast" }
+          }
+        },
+        {
+          "match": "^\\s*(show)\\s*$",
+          "captures": { "1": { "name": "keyword.declaration.blast" } }
+        }
+      ]
+    },
+    "label": {
+      "match": "^\\s*(input|keep|returns)(:)|^\\s*(can fail)\\s*$",
+      "captures": {
+        "1": { "name": "keyword.other.label.blast" },
+        "2": { "name": "punctuation.separator.blast" },
+        "3": { "name": "keyword.other.label.blast" }
+      }
+    },
+    "handler": {
+      "match": "\\b(if)\\s+(nothing|it fails|it works)\\b",
+      "captures": {
+        "1": { "name": "keyword.control.blast" },
+        "2": { "name": "keyword.control.handler.blast" }
+      }
+    },
+    "string": {
+      "begin": "\"",
+      "end": "\"",
+      "name": "string.quoted.double.blast",
+      "patterns": [
+        {
+          "begin": "\\{",
+          "end": "\\}",
+          "beginCaptures": { "0": { "name": "punctuation.section.interpolation.begin.blast" } },
+          "endCaptures": { "0": { "name": "punctuation.section.interpolation.end.blast" } },
+          "contentName": "meta.embedded.expression.blast",
+          "name": "meta.interpolation.blast",
+          "patterns": [
+            { "include": "#number" },
+            { "include": "#operator-word" },
+            { "include": "#keyword" },
+            { "include": "#type" },
+            { "include": "#operator" }
+          ]
+        }
+      ]
+    },
+    "number": {
+      "match": "\\b[0-9]+(\\.[0-9]+)?\\b",
+      "name": "constant.numeric.blast"
+    },
+    "control": {
+      "match": "\\b(if|else|for each|repeat|times|return|stop|try|fail|check|is a|is an|is not a|is not an|otherwise|when)\\b",
+      "name": "keyword.control.blast"
+    },
+    "operator-word": {
+      "match": "\\b(is not|is more than|is less than|is at least|is at most|is empty|is|and|or|not|contains|starts with|ends with|has no items)\\b",
+      "name": "keyword.operator.word.blast"
+    },
+    "keyword": {
+      "match": "\\b(print|set|to|add|remove|from|new|with|of|in|where|sort by|take|skip|select|distinct|group by|find|first|last|count|any|all|round down|round up|round|load|reload|post|listen to|list|empty list|a to z|z to a|newest first|oldest first|highest first|lowest first)\\b",
+      "name": "keyword.other.blast"
+    },
+    "modifier": {
+      "match": "\\b(readonly|optional)\\b",
+      "name": "storage.modifier.blast"
+    },
+    "constant": {
+      "match": "\\b(true|false|nothing|item|error)\\b",
+      "name": "constant.language.blast"
+    },
+    "type": {
+      "patterns": [
+        {
+          "match": "\\b(Number|Decimal|Id|Text|Boolean|List)\\b",
+          "name": "support.type.builtin.blast"
+        },
+        {
+          "match": "\\b[A-Z][A-Za-z0-9_]*\\b",
+          "name": "entity.name.type.blast"
+        }
+      ]
+    },
+    "operator": {
+      "match": "[+\\-*/=]",
+      "name": "keyword.operator.blast"
+    }
+  }
+}

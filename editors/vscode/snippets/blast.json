@@ -1,0 +1,67 @@
+{
+  "type": {
+    "prefix": "type",
+    "description": "Your own data, with fields",
+    "body": ["type ${1:Name}", "    ${2:Text} ${3:name}", "$0"]
+  },
+  "choice": {
+    "prefix": "choice",
+    "description": "A value that is exactly one of a few cases",
+    "body": ["choice ${1:Shape}", "    ${2:Circle}", "        ${3:Decimal} ${4:radius}", "    ${5:Dot}", "$0"]
+  },
+  "check": {
+    "prefix": "check",
+    "description": "Handle every case of a choice",
+    "body": ["check ${1:shape}", "    is ${2:Circle}", "        ${3}", "    is ${4:Dot}", "        ${5}", "$0"]
+  },
+  "function": {
+    "prefix": "function",
+    "description": "A function with inputs and a result",
+    "body": ["function ${1:name}", "input: ${2:Text} ${3:value}", "returns: ${4:Text}", "    ${0:return value}"]
+  },
+  "class": {
+    "prefix": "class",
+    "description": "Data plus behaviour, in its own file",
+    "body": ["class ${1:Name}", "input: ${2:Text} ${3:value}", "keep: ${3:value}", "", "function ${4:name}", "    $0"]
+  },
+  "for each": {
+    "prefix": "for each",
+    "description": "Do something for every item of a list",
+    "body": ["for each ${1:Channel} ${2:channel} in ${3:channels}", "    $0"]
+  },
+  "if": {
+    "prefix": "if",
+    "description": "Do something when a condition holds",
+    "body": ["if ${1:count} is ${2:0}", "    $0"]
+  },
+  "if else": {
+    "prefix": "ifelse",
+    "description": "if with else",
+    "body": ["if ${1:count} is ${2:0}", "    ${3}", "else", "    $0"]
+  },
+  "find": {
+    "prefix": "find",
+    "description": "Find an item, and say what happens when there is none",
+    "body": ["${1:Channel} ${2:found} = find in ${3:channels} where ${4:name} is ${5:\"general\"}", "    if nothing", "        ${6:stop}", "$0"]
+  },
+  "query": {
+    "prefix": "from",
+    "description": "A query block, one step per line",
+    "body": ["List of ${1:Text} ${2:names} =", "    from ${3:channels}", "    where ${4:id} is more than ${5:1}", "    sort by ${6:name}, a to z", "    select ${7:name}", "$0"]
+  },
+  "try": {
+    "prefix": "try",
+    "description": "Calls that can fail, handled together",
+    "body": ["try", "    $1", "if it fails", "    print \"Oops: {error}\"", "$0"]
+  },
+  "repeat": {
+    "prefix": "repeat",
+    "description": "Repeat a block, with a counter from 1",
+    "body": ["repeat ${1:10} times with Number ${2:round}", "    $0"]
+  },
+  "page": {
+    "prefix": "page",
+    "description": "A page for the browser",
+    "body": ["page ${1:Home}", "", "Text ${2:name} = \"\"", "", "show", "    heading \"${3:Hello}\"", "    $0"]
+  }
+}
