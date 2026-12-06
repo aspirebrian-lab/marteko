@@ -62,6 +62,16 @@ function setting(name) {
   return vscode.workspace.getConfiguration("blast").get(name);
 }
 
+/// The `blast` command: the setting, or where `cargo install` puts it when
+/// VS Code's PATH does not have that folder (yet).
+function blastCommand() {
+  const configured = setting("path");
+  if (configured !== "blast") return configured;
+  const exe = process.platform === "win32" ? "blast.exe" : "blast";
+  const cargo = path.join(process.env.CARGO_HOME || path.join(os.homedir(), ".cargo"), "bin", exe);
+  return fs.existsSync(cargo) ? cargo : "blast";
+}
+
 // ---------------------------------------------------------------- errors
 
 /// Checks the program `doc` belongs to, and shows the error (if any).
@@ -87,7 +97,7 @@ function check(doc, tellWhenFine = false) {
     return;
   }
   const file = path.join(copy, path.basename(doc.uri.fsPath));
-  cp.execFile(setting("path"), ["check", "--json", file], { timeout: 15000 }, (err, stdout) => {
+  cp.execFile(blastCommand(), ["check", "--json", file], { timeout: 15000 }, (err, stdout) => {
     fs.rmSync(copy, { recursive: true, force: true });
     if (err && err.code === "ENOENT") {
       if (!warnedMissing) {
@@ -219,7 +229,7 @@ async function runProgram() {
     vscode.window.terminals.find((t) => t.name === "BLAST") ||
     vscode.window.createTerminal("BLAST");
   terminal.show();
-  const blast = setting("path");
+  const blast = blastCommand();
   // A path with spaces needs PowerShell's `&`; the plain command works in every shell.
   const command = /\s/.test(blast) ? `& "${blast}"` : blast;
   terminal.sendText(`${command} run "${doc.uri.fsPath}"`);
