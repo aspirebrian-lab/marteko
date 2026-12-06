@@ -3,16 +3,26 @@
 A readable language that compiles to Rust, and a fast frontend framework. With
 a component library, a design system and a command line tool. No dependencies.
 
-This folder holds the framework, plus a small chat backend to practise with.
+This repository holds the language, the framework, the tools, and examples to
+practise with.
 
 | Folder | What |
 | --- | --- |
 | `blast/` | The framework: reactivity, rendering, components, the browser bridge |
 | `blast-cli/` | The `blast` command: `new`, `dev`, `build`, `run` |
 | `blast-lang/` | The BLAST language: a compiler from `.blast` files to Rust |
+| `benchmarks/` | BLAST against hand-written Rust and C. See `benchmarks/README.md` |
 | `chat-server/` | A chat backend (JSON API + live events). See `chat-server/API.md` |
 | `chat-shared/` | Rust types for that API, usable from an app |
+| `examples/hello/` | A BLAST program: types, lists, queries, `can fail`, a class |
+| `examples/chat/` | A BLAST page app: the chat frontend, against `chat-server` |
 | `docs/GUIDE.md` | Everything BLAST can do, with examples |
+
+```powershell
+blast run examples\hello\hello.blast                        # a program
+cargo run -p chat-server                                     # the backend, on :8080
+cd examples\chat; blast dev                                  # the chat, on :3000
+```
 
 ## Install the command line tool (once)
 

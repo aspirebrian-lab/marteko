@@ -1,0 +1,8 @@
+# Settings for `blast dev` and `blast build`.
+
+# The port of the development server: http://localhost:3000
+port = 3000
+
+# Requests to /api/... are passed on to your backend, so the app and the API
+# share one address (no CORS trouble). Empty it if you have no backend.
+api_proxy = "http://127.0.0.1:8080"

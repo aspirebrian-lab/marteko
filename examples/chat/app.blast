@@ -1,0 +1,65 @@
+// chat: a BLAST app.
+//
+// `blast dev` turns this file into an app for the browser, and reloads the
+// page every time you save.
+
+page Home
+
+// What the page keeps. Change one, and the screen follows by itself.
+Text name = ""
+
+List of Channel channels = load "/api/channels"
+Id selected = 1
+MessagePage history = load "/api/channels/{selected}/messages"
+
+Text draft = ""
+Text problem = ""
+
+listen to "/api/events" with ServerEvent event
+    if type of event is "message"
+        Message arrived = message of event
+            if nothing
+                stop
+        if channel_id of arrived is selected
+            add arrived to messages of history
+
+// What is on the screen: the channels on the left, the open channel on the right.
+show
+    section with class "chat"
+        nav with class "rail", aria_label "Channels"
+            title "chat"
+            list with class "channels"
+                for each Channel channel in channels
+                    item
+                        button "#{name of channel}" with class "channel", class "active" when id of channel is selected
+                            when clicked
+                                set selected to id of channel
+            label "Your name" with class "you-label", for "you"
+            input name with id "you", placeholder "Who is talking?", autocomplete "nickname"
+        section with class "room"
+            for each Channel channel in channels
+                if id of channel is selected
+                    header with class "room-head"
+                        heading "#{name of channel}"
+                        paragraph topic of channel with class "topic"
+            if messages of history has no items
+                paragraph "Nothing here yet. Write the first message below." with class "empty"
+            else
+                list with class "messages"
+                    for each Message message in messages of history
+                        item
+                            bold author of message
+                            text text of message
+            if problem is not empty
+                paragraph problem with class "problem", role "alert"
+            form with class "composer"
+                when sent
+                    post new NewMessage with author name, text draft to "/api/channels/{selected}/messages"
+                        if it works
+                            set draft to ""
+                            set problem to ""
+                        if it fails
+                            set problem to error
+                input draft with placeholder "Message", aria_label "Message", autocomplete "off"
+                button "Send" with style primary
+                    disabled when draft is empty

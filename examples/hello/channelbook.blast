@@ -1,0 +1,21 @@
+class ChannelBook
+input: List of Channel channels, Text owner
+keep: channels, readonly owner
+
+function open
+input: Id id, Text name, Text topic
+    Channel channel = new Channel with id id, name name, topic topic
+    add channel to channels
+
+function size
+returns: Number
+    return count of channels
+
+function named
+input: Text wanted
+returns: Channel
+can fail
+    Channel channel = find in channels where name is wanted
+        if nothing
+            fail "{owner} has no channel called {wanted}"
+    return channel

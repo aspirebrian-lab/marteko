@@ -1,0 +1,46 @@
+/* The chat's design tokens: every colour and font goes through these. */
+:root {
+  color-scheme: light;
+  --space-3xs: 2px; --space-2xs: 4px; --space-xs: 8px; --space-sm: 12px; --space-md: 16px; --space-lg: 24px; --space-xl: 32px; --space-2xl: 48px;
+  --text-xs: 0.75rem; --text-sm: 0.875rem; --text-md: 0.9375rem; --text-lg: 1.125rem; --text-xl: 1.25rem;
+  --dur-micro: 120ms;
+
+  --font-body: "Geist", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-display: var(--font-body);
+
+  --color-paper: oklch(99.2% 0.002 260);
+  --color-paper-2: oklch(97.4% 0.004 260);
+  --color-paper-3: oklch(100% 0 0);
+  --color-ink: oklch(21% 0.012 260);
+  --color-ink-2: oklch(38% 0.012 260);
+  --color-muted: oklch(54% 0.012 260);
+  --color-rule: oklch(91.5% 0.006 260);
+  --color-hover: oklch(94.5% 0.006 260);
+  --color-accent: oklch(52% 0.19 262);
+  --color-accent-soft: oklch(94.5% 0.03 262);
+  --color-accent-ink: oklch(99% 0 0);
+  --color-focus: oklch(52% 0.19 262);
+  --color-error: oklch(53% 0.19 27);
+
+  --radius: 10px;
+  --radius-s: 8px;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --color-paper: oklch(17.5% 0.008 260);
+    --color-paper-2: oklch(20% 0.009 260);
+    --color-paper-3: oklch(22.5% 0.01 260);
+    --color-ink: oklch(95% 0.004 260);
+    --color-ink-2: oklch(82% 0.008 260);
+    --color-muted: oklch(65% 0.01 260);
+    --color-rule: oklch(28% 0.01 260);
+    --color-hover: oklch(25% 0.01 260);
+    --color-accent: oklch(70% 0.15 262);
+    --color-accent-soft: oklch(30% 0.07 262);
+    --color-accent-ink: oklch(17.5% 0.008 260);
+    --color-focus: oklch(70% 0.15 262);
+    --color-error: oklch(70% 0.17 27);
+  }
+}

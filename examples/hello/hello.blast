@@ -1,0 +1,65 @@
+type Channel
+    Id id
+    Text name
+    Text topic
+
+Channel channel1 = new Channel with id 1, name "channel1", topic "topic1"
+Channel channel2 = new Channel with id 2, name "channel2", topic "topic2"
+Channel channel3 = new Channel with id 3, name "channel3", topic "topic3"
+
+List of Channel channels = empty list
+add channel1, channel2, channel3 to channels
+
+for each Channel channel in channels
+    if in channel name is "channel1"
+        print "hihi"
+    print in channel name
+
+Channel found = find in channels where name is "channel2"
+    if nothing
+        print "not found"
+        stop
+print "Found {name of found}, about {topic of found}"
+
+// Queries: one step per line, like LINQ
+List of Text names =
+    from channels
+    where id is more than 1
+    sort by name, z to a
+    select name
+for each Text name in names
+    print "#{name}"
+
+Number withTopic = count of channels where topic starts with "topic"
+print "{withTopic} channels have a topic"
+if all in channels where name starts with "channel"
+    print "every name starts with channel"
+
+// A function that can fail says so, and the caller must handle it
+function channelNamed
+input: List of Channel options, Text wanted
+returns: Channel
+can fail
+    Channel channel = find in options where name is wanted
+        if nothing
+            fail "there is no channel called {wanted}"
+    return channel
+
+Channel second = channelNamed with channels, "channel2"
+    if it fails
+        print error
+        stop
+print "Second: {name of second}"
+
+// A class lives in its own file: channelbook.blast
+ChannelBook book = new ChannelBook with channels channels, owner "Brian"
+in book open with 4, "random", "anything goes"
+print "The book has {in book size} channels"
+
+try
+    Channel random = in book named with "random"
+    print "Opened #{name of random}: {topic of random}"
+    Channel secret = in book named with "secret"
+    print "Found {name of secret}"
+if it fails
+    print "Oops: {error}"

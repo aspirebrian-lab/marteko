@@ -1,0 +1,17 @@
+type Message
+    Id id
+    Text author
+    Text text
+    Id channel_id
+    
+type MessagePage
+    List of Message messages
+
+type NewMessage
+    Text author
+    Text text
+
+type ServerEvent
+    Text type
+    optional Message message
+    optional Channel channel
