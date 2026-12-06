@@ -1,0 +1,4 @@
+target/
+chat-server/data/
+*.wasm
+.blast/

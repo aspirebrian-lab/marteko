@@ -1,0 +1,13 @@
+[package]
+name = "blast"
+description = "BLAST: a fast, readable frontend framework for Rust."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+# No dependencies on purpose: BLAST talks to the browser through its own
+# tiny bridge (see `src/platform/wasm.rs` and `assets/blast.js`).
+[dependencies]
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(blast_check_wasm)'] }

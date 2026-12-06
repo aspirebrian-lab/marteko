@@ -1,0 +1,176 @@
+# BLAST
+
+A readable language that compiles to Rust, and a fast frontend framework. With
+a component library, a design system and a command line tool. No dependencies.
+
+This folder holds the framework, plus a small chat backend to practise with.
+
+| Folder | What |
+| --- | --- |
+| `blast/` | The framework: reactivity, rendering, components, the browser bridge |
+| `blast-cli/` | The `blast` command: `new`, `dev`, `build`, `run` |
+| `blast-lang/` | The BLAST language: a compiler from `.blast` files to Rust |
+| `chat-server/` | A chat backend (JSON API + live events). See `chat-server/API.md` |
+| `chat-shared/` | Rust types for that API, usable from an app |
+| `docs/GUIDE.md` | Everything BLAST can do, with examples |
+
+## Install the command line tool (once)
+
+From this folder:
+
+```powershell
+cargo install --path blast-cli
+```
+
+`blast` is now available in every terminal. Run it again after updating BLAST.
+
+## The BLAST language
+
+A language that reads like sentences and compiles to Rust. Its design, with
+every decision, is in the document "Ontwerp van de BLAST-taal".
+
+```
+type Channel
+    Id id
+    Text name
+
+List of Channel channels = list new Channel with id 1, name "general"
+for each Channel channel in channels
+    print "#{name of channel}"
+```
+
+| Command | What it does |
+| --- | --- |
+| `blast run hello.blast` | Check, turn into Rust, and run (with every other `.blast` file in the folder) |
+| `blast check hello.blast` | Only check |
+| `blast rust hello.blast` | Show the Rust code BLAST makes |
+
+Phase 1 (done): types, functions, `if`, `for each`, lists, `find` with
+`if nothing`, texts with `{ }`, `print`, query blocks (`from`, `where`,
+`sort by`, `take`, `skip`, `select`, `distinct`), `count of ... where`,
+`any in`, `all in`, `can fail` with `if it fails`, `try` and `fail`, and
+classes with `input:` and `keep:`. A class goes in its own `.blast` file; only
+the start file has loose code.
+
+Phase 2 (now): pages for the browser: `page`, `show`, `when`, `load`, `post`,
+`reload`, `listen to` for live events, `optional` fields, `with class "x" when ...`,
+and `+`, `-`, `*` for numbers. Next: more pages.
+
+Speed: `repeat`, `Decimal`, `/` and `round of`; the compiler borrows and moves
+instead of copying. On the benchmarks in `benchmarks/`, BLAST is as fast as
+hand-written Rust (`cargo run -p blast-bench --release`).
+
+## Create an app
+
+Go to the folder where your projects live, **not** inside this one:
+
+```powershell
+cd $HOME\projects
+blast new my-app
+cd my-app
+blast dev
+```
+
+Open <http://localhost:3000>. Edit `app.blast` and save: the app is rebuilt and
+the page reloads by itself. Errors appear in the browser too.
+
+A new app looks like this:
+
+```
+my-app/
+  app.blast           your page
+  Blast.toml          port, and where /api requests go
+  public/index.html   the page around the app; everything in public/ is served as is
+  public/styles.css
+  .blast/             the Rust that BLAST makes from your files (do not edit)
+```
+
+| Command | What it does |
+| --- | --- |
+| `blast dev` | Build, serve on port 3000, rebuild and reload on every save |
+| `blast build` | Optimised build into `dist/`, ready for any web server |
+
+Prefer to write the app in Rust? `blast new my-app --rust`.
+
+### A page in BLAST
+
+```
+page Home
+
+Number clicks = 0
+List of Channel channels = load "/api/channels"
+
+show
+    title "Channels"
+    for each Channel channel in channels
+        item name of channel
+    button "Click me" with style primary
+        when clicked
+            set clicks to clicks + 1
+    paragraph "Clicked {clicks} times"
+```
+
+Everything a page keeps is live: change it, and exactly that part of the screen
+follows. `load` fills a value from the server and loads again when a value in
+its address changes; `post value to "/api/..."` sends something, with
+`if it works` and `if it fails` below it; `reload` loads again.
+
+## Talking to a backend
+
+`blast dev` passes every request to `/api/...` on to your backend
+(`api_proxy` in `Blast.toml`, by default `http://127.0.0.1:8080`). The app and
+the API then share one address, like the proxy in Angular or Vite.
+
+To use the chat backend in this folder:
+
+```powershell
+cargo run -p chat-server        # in a second terminal, from this folder
+```
+
+## A first taste
+
+```rust
+use blast::prelude::*;
+use blast::ui::*;
+
+pub fn app() -> View {
+    let count = signal(0);
+    let double = memo(move || count.get() * 2);
+
+    div().class("counter").child((
+        p().child(("Clicked ", count, " times (double: ", double, ")")),
+        Button::new("Click me").primary().on_click(move |_| count.update(|n| *n += 1)),
+    ))
+    .into()
+}
+
+blast::main!(app);
+```
+
+More in `docs/GUIDE.md`.
+
+## How BLAST is fast
+
+- **Fine-grained reactivity, no virtual DOM.** A component runs once. Each
+  part that can change gets its own small effect, so a change updates exactly
+  one text node, attribute or list row.
+- **One crossing per event.** DOM changes are written into a command buffer and
+  handed to JavaScript in one call per event.
+- **Smart lists.** `each` reuses rows by key and moves as few as possible.
+- **Nothing that is not visible.** `VirtualList`, lazy dialogs and tabs, `show`.
+- **No leaks.** Everything belongs to an owner and is cleaned up with it,
+  including timers, live streams and pending requests.
+
+## The design system
+
+Ink on paper, one acid-yellow spark (`--bl-spark`), and controls with a hard
+shadow that press in when clicked. Modern CSS: cascade layers, `oklch`,
+`light-dark()`, `field-sizing`, `@starting-style`, the native `<dialog>`.
+Your own CSS always wins over BLAST's, without `!important`.
+
+## Known limits (0.1)
+
+- Elements are builders (`div().class(...)`), not an HTML-like `view!` macro yet.
+- Web only; desktop and mobile renderers are future work.
+- `blast dev` reloads the page; it does not keep state across reloads.
+- `VirtualList` needs a fixed row height.

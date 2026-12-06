@@ -1,0 +1,78 @@
+page Chat
+
+type Channel
+    Id id
+    Text name
+    Text topic
+
+type Message
+    Id id
+    Id channel_id
+    Text author
+    Text text
+
+type ServerEvent
+    Text type
+    optional Message message
+    optional Channel channel
+
+type NewMessage
+    Text author
+    Text text
+
+Number clicks = 0
+Text draft = ""
+Text problem = ""
+Id selected = 1
+List of Channel channels = load "/api/channels"
+List of Message messages = load "/api/channels/{selected}/messages"
+
+listen to "/api/events" with ServerEvent event
+    if type of event is "message"
+        Message arrived = message of event
+            if nothing
+                stop
+        if channel_id of arrived is selected
+            add arrived to messages
+    if type of event is "channel"
+        Channel made = channel of event
+            if nothing
+                stop
+        add made to channels
+
+function send
+input: Text words
+    post new NewMessage with author "Brian", text words to "/api/channels/{selected}/messages"
+        if it works
+            set draft to ""
+            reload messages
+        if it fails
+            set problem to error
+
+show
+    title "Chat"
+    paragraph "Clicked {clicks} times"
+    button "Click me" with style primary
+        when clicked
+            set clicks to clicks + 1
+    list with class "channels"
+        for each Channel channel in channels
+            item name of channel with data_name name of channel, class "active" when id of channel is selected
+                when clicked
+                    set selected to id of channel
+    if messages has no items
+        paragraph "No messages yet"
+    else
+        list
+            for each Message message in messages
+                item
+                    bold author of message
+                    text text of message
+    if problem is not empty
+        paragraph problem with class "problem"
+    form
+        when sent
+            send with draft
+        input draft with placeholder "Message"
+        button "Send"
+            disabled when draft is empty

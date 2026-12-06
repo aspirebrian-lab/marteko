@@ -1,0 +1,14 @@
+// Pure calculation: recursive Fibonacci. About 30 million function calls.
+function fib
+input: Number n
+returns: Number
+    if n is less than 2
+        return n
+    Number a = n - 1
+    Number b = n - 2
+    Number x = fib with a
+    Number y = fib with b
+    return x + y
+
+Number result = fib with 38
+print result

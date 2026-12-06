@@ -1,0 +1,2272 @@
+//! The compiler: checks the program with strict rules and writes Rust.
+//!
+//! Checking and writing Rust happen in one walk over the tree. Every
+//! expression returns its Rust code and its BLAST type. Whenever something
+//! does not add up, the walk stops with an error that says how to fix it.
+
+use std::collections::{HashMap, HashSet};
+use std::fmt::Write as _;
+
+use crate::error::{Error, closest};
+use crate::lexer::Token;
+use crate::parser::{
+    ClassDef, Cmp, Expr, ExprKind, Field, Function, MathOp, Program, Rounding, STATEMENT_WORDS,
+    Step, StepKind, Stmt, TextPart, TypeDef, TypeExpr,
+};
+
+mod page;
+mod usage;
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Type {
+    Number,
+    /// A number with a decimal point (a 64-bit float).
+    Decimal,
+    Id,
+    Text,
+    Boolean,
+    List(Box<Type>),
+    /// A `type` or a `class`.
+    Named(String),
+    /// What a function without `returns:` gives back.
+    Nothing,
+    /// An `optional` field: it can be missing.
+    Maybe(Box<Type>),
+}
+
+impl Type {
+    pub fn show(&self) -> String {
+        match self {
+            Type::Number => "Number".into(),
+            Type::Id => "Id".into(),
+            Type::Text => "Text".into(),
+            Type::Boolean => "Boolean".into(),
+            Type::Decimal => "Decimal".into(),
+            Type::List(t) => format!("List of {}", t.show()),
+            Type::Named(n) => n.clone(),
+            Type::Nothing => "nothing".into(),
+            Type::Maybe(t) => format!("optional {}", t.show()),
+        }
+    }
+
+    fn rust(&self) -> String {
+        match self {
+            Type::Number => "i64".into(),
+            Type::Id => "u64".into(),
+            Type::Text => "String".into(),
+            Type::Boolean => "bool".into(),
+            Type::Decimal => "f64".into(),
+            Type::List(t) => format!("Vec<{}>", t.rust()),
+            Type::Named(n) => n.clone(),
+            Type::Nothing => "()".into(),
+            Type::Maybe(t) => format!("Option<{}>", t.rust()),
+        }
+    }
+
+    fn printable(&self) -> bool {
+        matches!(
+            self,
+            Type::Number | Type::Id | Type::Text | Type::Boolean | Type::Decimal
+        )
+    }
+
+    /// Number or Decimal: something you can calculate with.
+    fn numeric(&self) -> bool {
+        matches!(self, Type::Number | Type::Decimal)
+    }
+}
+
+const BUILT_IN_TYPES: &[&str] = &["Number", "Decimal", "Id", "Text", "Boolean", "List"];
+
+/// Rust words that cannot be used as names as they are.
+const RUST_KEYWORDS: &[&str] = &[
+    "as", "async", "await", "break", "const", "continue", "dyn", "else", "enum", "extern", "false",
+    "fn", "for", "if", "impl", "in", "let", "loop", "match", "mod", "move", "mut", "pub", "ref",
+    "return", "static", "struct", "trait", "true", "type", "unsafe", "use", "where", "while",
+    "abstract", "become", "box", "do", "final", "macro", "override", "priv", "typeof", "unsized",
+    "virtual", "yield", "try", "gen",
+];
+
+fn ident(name: &str) -> String {
+    if RUST_KEYWORDS.contains(&name) {
+        format!("r#{name}")
+    } else {
+        name.to_string()
+    }
+}
+
+#[derive(Clone)]
+struct Var {
+    ty: Type,
+    /// The Rust expression that reaches it (`channel`, `self.channels`, `__item1.name`).
+    path: String,
+    /// Kept with `keep: readonly ...`, or captured by a `when` block: it cannot be changed.
+    readonly: bool,
+    /// Something a page keeps: a signal. Reading it makes the screen follow it.
+    signal: bool,
+    /// A local value this code owns, so its last use can move it instead of copying.
+    owned: bool,
+    /// Why it cannot be changed, when that is not the usual reason.
+    readonly_why: Option<&'static str>,
+}
+
+impl Var {
+    fn new(ty: Type, path: impl Into<String>) -> Var {
+        Var {
+            ty,
+            path: path.into(),
+            readonly: false,
+            signal: false,
+            owned: false,
+            readonly_why: None,
+        }
+    }
+
+    /// A local name with its own value.
+    fn owned(ty: Type, path: impl Into<String>) -> Var {
+        Var {
+            owned: true,
+            ..Var::new(ty, path)
+        }
+    }
+}
+
+#[derive(Clone)]
+struct Signature {
+    params: Vec<(String, Type)>,
+    /// Per input: borrowed (`&T`) because the function never changes it.
+    by_ref: Vec<bool>,
+    returns: Type,
+    can_fail: bool,
+}
+
+/// What the compiler knows about a `class`.
+struct ClassInfo {
+    /// The kept inputs: name, type, readonly.
+    fields: Vec<(String, Type, bool)>,
+    methods: HashMap<String, Signature>,
+}
+
+/// The code of an `if it fails` block that is waiting for a call that can fail.
+struct FailHandler {
+    code: String,
+    used: bool,
+}
+
+#[derive(Default)]
+struct Compiler {
+    types: HashMap<String, Vec<(String, Type)>>,
+    classes: HashMap<String, ClassInfo>,
+    functions: HashMap<String, Signature>,
+    scopes: Vec<HashMap<String, Var>>,
+    /// `Some(return type)` inside a function, `None` in the main program.
+    in_function: Option<Type>,
+    /// The function being compiled is marked `can fail`.
+    can_fail: bool,
+    /// The class whose function is being compiled.
+    class: Option<String>,
+    /// The `if it fails` block that handles calls on this line or in this `try`.
+    handler: Option<FailHandler>,
+    /// How many `if it fails` blocks we are inside (a bare `fail` needs one).
+    in_handler: usize,
+    /// How many `where` conditions (Rust closures) we are inside.
+    closures: usize,
+    /// Counters for unique Rust names.
+    next_item: usize,
+    next_label: usize,
+    /// Compiling an app with a page (for the browser), not a program.
+    page_mode: bool,
+    /// Compiling the page itself: what it keeps, its functions, `show`.
+    in_page: bool,
+    /// The functions in the page file.
+    page_functions: HashMap<String, Signature>,
+    /// What the page keeps, in order.
+    state: Vec<(String, Type)>,
+    /// What the page keeps that was made with `load`.
+    loaded: Vec<String>,
+    /// Set when an expression reads something the page keeps.
+    reads_signal: bool,
+    /// Names whose last use is in the line being compiled: they are moved.
+    movable: HashSet<String>,
+    /// Above 0, nothing is moved (inside a `try` block, whose names live on below it).
+    moves_off: usize,
+}
+
+/// The Rust code BLAST made, and whether it is a page app.
+pub struct Compiled {
+    pub rust: String,
+    pub page: bool,
+}
+
+/// Compiles a program into the text of a Rust `main.rs`. Every program is
+/// `(file name, tree)`; the first one is the start file.
+pub fn compile(programs: &[(String, Program)]) -> Result<Compiled, Error> {
+    let start = &programs[0].0;
+    let mut c = Compiler {
+        page_mode: page::check_files(programs)?,
+        ..Compiler::default()
+    };
+
+    // Only the start file may have loose code.
+    for (file, p) in &programs[1..] {
+        if let Some(stmt) = p.main.first() {
+            let t = stmt_tok(stmt);
+            return Err(Error::new(
+                t.line,
+                t.col,
+                t.len,
+                "only one file can contain code outside a function",
+            )
+            .help(format!("move this into a function, or into {start}"))
+            .in_file(file));
+        }
+    }
+
+    // First learn every type, class and function, so the order does not matter.
+    for (file, p) in programs {
+        let names = p
+            .types
+            .iter()
+            .map(|d| (&d.name, &d.tok))
+            .chain(p.classes.iter().map(|d| (&d.name, &d.tok)));
+        for (name, tok) in names {
+            if BUILT_IN_TYPES.contains(&name.as_str())
+                || c.types.contains_key(name)
+                || c.classes.contains_key(name)
+            {
+                return Err(Error::new(
+                    tok.line,
+                    tok.col,
+                    tok.len,
+                    format!("the type `{name}` exists already"),
+                )
+                .help("pick another name")
+                .in_file(file));
+            }
+            if p.classes.iter().any(|d| &d.name == name) {
+                c.classes.insert(
+                    name.clone(),
+                    ClassInfo {
+                        fields: Vec::new(),
+                        methods: HashMap::new(),
+                    },
+                );
+            } else {
+                c.types.insert(name.clone(), Vec::new());
+            }
+        }
+    }
+    for (file, p) in programs {
+        for def in &p.types {
+            let fields = c
+                .fields(&def.fields, "field")
+                .map_err(|e| e.in_file(file))?;
+            c.types.insert(def.name.clone(), fields);
+        }
+        for def in &p.classes {
+            let info = c.class_info(def).map_err(|e| e.in_file(file))?;
+            c.classes.insert(def.name.clone(), info);
+        }
+        for f in &p.functions {
+            if c.page_mode && file == start {
+                // The functions of a page file belong to the page.
+                if c.page_functions.contains_key(&f.name) {
+                    return Err(tok_err(
+                        &f.tok,
+                        format!("the function `{}` exists already", f.name),
+                    )
+                    .help("pick another name")
+                    .in_file(file));
+                }
+                let sig = c.signature(f).map_err(|e| e.in_file(file))?;
+                c.page_functions.insert(f.name.clone(), sig);
+                continue;
+            }
+            if c.functions.contains_key(&f.name) {
+                return Err(Error::new(
+                    f.tok.line,
+                    f.tok.col,
+                    f.tok.len,
+                    format!("the function `{}` exists already", f.name),
+                )
+                .help("pick another name")
+                .in_file(file));
+            }
+            let sig = c.signature(f).map_err(|e| e.in_file(file))?;
+            c.functions.insert(f.name.clone(), sig);
+        }
+    }
+
+    let mut out = String::new();
+    let files: Vec<&str> = programs.iter().map(|(f, _)| f.as_str()).collect();
+    writeln!(
+        out,
+        "// Generated by BLAST from {}. Do not edit: change the .blast files instead.",
+        files.join(", ")
+    )
+    .unwrap();
+    writeln!(
+        out,
+        "#![allow(unused_mut, unused_variables, unused_parens, dead_code, unreachable_code, non_snake_case, unused_braces)]\n"
+    )
+    .unwrap();
+    for (_, p) in programs {
+        for def in &p.types {
+            out.push_str(&c.type_def(def));
+        }
+    }
+    for (file, p) in programs {
+        for def in &p.classes {
+            out.push_str(&c.class_def(def).map_err(|e| e.in_file(file))?);
+        }
+        if c.page_mode && file == start {
+            continue;
+        }
+        for f in &p.functions {
+            out.push_str(&c.function(f, None).map_err(|e| e.in_file(file))?);
+        }
+    }
+    if c.page_mode {
+        out.push_str(&c.page(&programs[0].1).map_err(|e| e.in_file(start))?);
+        return Ok(Compiled {
+            rust: out,
+            page: true,
+        });
+    }
+    c.in_function = None;
+    c.can_fail = false;
+    c.class = None;
+    c.scopes = vec![HashMap::new()];
+    let body = c
+        .block(&programs[0].1.main, 1)
+        .map_err(|e| e.in_file(start))?;
+    writeln!(out, "fn main() {{\n{body}}}").unwrap();
+    Ok(Compiled {
+        rust: out,
+        page: false,
+    })
+}
+
+fn err(expr: &Expr, message: impl Into<String>) -> Error {
+    Error::new(expr.tok.line, expr.tok.col, expr.tok.len, message)
+}
+
+fn tok_err(tok: &Token, message: impl Into<String>) -> Error {
+    Error::new(tok.line, tok.col, tok.len, message)
+}
+
+fn indent(depth: usize) -> String {
+    "    ".repeat(depth)
+}
+
+fn stmt_tok(stmt: &Stmt) -> &Token {
+    match stmt {
+        Stmt::Let { tok, .. }
+        | Stmt::Set { tok, .. }
+        | Stmt::Add { tok, .. }
+        | Stmt::Remove { tok, .. }
+        | Stmt::Print { tok, .. }
+        | Stmt::If { tok, .. }
+        | Stmt::ForEach { tok, .. }
+        | Stmt::Return { tok, .. }
+        | Stmt::Stop { tok }
+        | Stmt::Repeat { tok, .. }
+        | Stmt::Try { tok, .. }
+        | Stmt::Fail { tok, .. }
+        | Stmt::Post { tok, .. }
+        | Stmt::Reload { tok, .. } => tok,
+        Stmt::Call { expr, .. } => &expr.tok,
+    }
+}
+
+impl Compiler {
+    // ------------------------------------------------------------------
+    // Types and classes
+    // ------------------------------------------------------------------
+
+    fn resolve(&self, t: &TypeExpr) -> Result<Type, Error> {
+        match t {
+            TypeExpr::List(inner, _) => Ok(Type::List(Box::new(self.resolve(inner)?))),
+            TypeExpr::Named(name, tok) => Ok(match name.as_str() {
+                "Number" => Type::Number,
+                "Id" => Type::Id,
+                "Text" => Type::Text,
+                "Boolean" => Type::Boolean,
+                "Decimal" => Type::Decimal,
+                _ if self.types.contains_key(name) || self.classes.contains_key(name) => {
+                    Type::Named(name.clone())
+                }
+                _ => {
+                    let all: Vec<&str> = BUILT_IN_TYPES
+                        .iter()
+                        .copied()
+                        .chain(self.types.keys().map(String::as_str))
+                        .chain(self.classes.keys().map(String::as_str))
+                        .collect();
+                    let e = tok_err(tok, format!("unknown type `{name}`"));
+                    return Err(match closest(name, all) {
+                        Some(s) => e.help(format!("did you mean `{s}`?")),
+                        None => e.help("the built-in types are Number, Id, Text, Boolean and List of ...; or describe your own with `type` or `class`"),
+                    });
+                }
+            }),
+        }
+    }
+
+    fn fields(&self, fields: &[Field], what: &str) -> Result<Vec<(String, Type)>, Error> {
+        let mut out: Vec<(String, Type)> = Vec::new();
+        for f in fields {
+            if out.iter().any(|(n, _)| *n == f.name) {
+                return Err(tok_err(
+                    &f.tok,
+                    format!("there is already a {what} called `{}`", f.name),
+                ));
+            }
+            let ty = self.resolve(&f.ty)?;
+            out.push((
+                f.name.clone(),
+                if f.optional {
+                    Type::Maybe(Box::new(ty))
+                } else {
+                    ty
+                },
+            ));
+        }
+        Ok(out)
+    }
+
+    fn signature(&self, f: &Function) -> Result<Signature, Error> {
+        let params = self.fields(&f.params, "input")?;
+        // An input the function never changes is borrowed: the caller keeps
+        // its value and nothing is copied.
+        let changed = usage::changed_names(&f.body);
+        let by_ref = params
+            .iter()
+            .map(|(name, ty)| self.worth_borrowing(ty) && !changed.contains(name))
+            .collect();
+        Ok(Signature {
+            params,
+            by_ref,
+            returns: match &f.returns {
+                Some(t) => self.resolve(t)?,
+                None => Type::Nothing,
+            },
+            can_fail: f.can_fail,
+        })
+    }
+
+    /// Texts, lists and data are worth borrowing; numbers are cheaper to copy,
+    /// and a class is changed by its own functions.
+    fn worth_borrowing(&self, ty: &Type) -> bool {
+        match ty {
+            Type::Text | Type::List(_) => true,
+            Type::Named(n) => self.types.contains_key(n),
+            _ => false,
+        }
+    }
+
+    /// Checks `input:` and `keep:` of a class and learns its functions.
+    fn class_info(&self, def: &ClassDef) -> Result<ClassInfo, Error> {
+        let inputs = self.fields(&def.inputs, "input")?;
+        let mut fields = Vec::new();
+        for k in &def.keep {
+            let Some((_, ty)) = inputs.iter().find(|(n, _)| *n == k.name) else {
+                return Err(tok_err(
+                    &k.tok,
+                    format!("`{}` is not an input of {}", k.name, def.name),
+                )
+                .help("`keep:` keeps inputs; add it to `input:` first, with its type"));
+            };
+            if fields
+                .iter()
+                .any(|(n, _, _): &(String, Type, bool)| *n == k.name)
+            {
+                return Err(tok_err(&k.tok, format!("`{}` is kept twice", k.name)));
+            }
+            fields.push((k.name.clone(), ty.clone(), k.readonly));
+        }
+        for (f, (name, _)) in def.inputs.iter().zip(&inputs) {
+            if !fields.iter().any(|(n, _, _)| n == name) {
+                return Err(
+                    tok_err(&f.tok, format!("the input `{name}` is never kept")).help(format!(
+                        "add it to `keep:`, so the functions of {} can use it; or remove it",
+                        def.name
+                    )),
+                );
+            }
+        }
+        let mut methods = HashMap::new();
+        for f in &def.methods {
+            if methods.contains_key(&f.name) {
+                return Err(tok_err(
+                    &f.tok,
+                    format!("{} already has a function `{}`", def.name, f.name),
+                )
+                .help("pick another name"));
+            }
+            if fields.iter().any(|(n, _, _)| *n == f.name) {
+                return Err(tok_err(
+                    &f.tok,
+                    format!("{} keeps something called `{}` already", def.name, f.name),
+                )
+                .help("give the function another name"));
+            }
+            methods.insert(f.name.clone(), self.signature(f)?);
+        }
+        Ok(ClassInfo { fields, methods })
+    }
+
+    fn type_def(&self, def: &TypeDef) -> String {
+        let derive = if self.page_mode {
+            "Clone, Debug, PartialEq, Default"
+        } else {
+            "Clone, Debug, PartialEq"
+        };
+        let mut out = format!("#[derive({derive})]\nstruct {} {{\n", def.name);
+        for (name, ty) in &self.types[&def.name] {
+            writeln!(out, "    {}: {},", ident(name), ty.rust()).unwrap();
+        }
+        out.push_str("}\n\n");
+        if self.page_mode {
+            out.push_str(&self.json_impl(def));
+        }
+        out
+    }
+
+    fn class_def(&mut self, def: &ClassDef) -> Result<String, Error> {
+        let mut out = format!(
+            "#[derive(Clone, Debug, PartialEq)]\nstruct {} {{\n",
+            def.name
+        );
+        for (name, ty, _) in &self.classes[&def.name].fields {
+            writeln!(out, "    {}: {},", ident(name), ty.rust()).unwrap();
+        }
+        writeln!(out, "}}\n\nimpl {} {{", def.name).unwrap();
+        for f in &def.methods {
+            let code = self.function(f, Some(&def.name))?;
+            for line in code.lines() {
+                if line.is_empty() {
+                    out.push('\n');
+                } else {
+                    writeln!(out, "    {line}").unwrap();
+                }
+            }
+        }
+        out.push_str("}\n\n");
+        Ok(out)
+    }
+
+    // ------------------------------------------------------------------
+    // Functions and blocks
+    // ------------------------------------------------------------------
+
+    fn function(&mut self, f: &Function, class: Option<&str>) -> Result<String, Error> {
+        let sig = match class {
+            Some(c) => self.classes[c].methods[&f.name].clone(),
+            None if self.in_page => self.page_functions[&f.name].clone(),
+            None => self.functions[&f.name].clone(),
+        };
+        self.in_function = Some(sig.returns.clone());
+        self.can_fail = sig.can_fail;
+        self.class = class.map(str::to_string);
+        self.scopes = vec![HashMap::new()];
+        if let Some(c) = class {
+            for (name, ty, readonly) in &self.classes[c].fields {
+                let mut var = Var::new(ty.clone(), format!("self.{}", ident(name)));
+                var.readonly = *readonly;
+                self.scopes[0].insert(name.clone(), var);
+            }
+        }
+        if self.in_page {
+            self.scopes[0] = self.page_scope();
+        }
+        for (p, (name, ty)) in f.params.iter().zip(&sig.params) {
+            if self.lookup(name).is_some() {
+                let owner = class.unwrap_or("the page");
+                return Err(tok_err(
+                    &p.tok,
+                    format!("{owner} keeps something called `{name}` already"),
+                )
+                .help("give this input another name"));
+            }
+            self.scopes[0].insert(name.clone(), Var::new(ty.clone(), ident(name)));
+        }
+        let mut body = self.block(&f.body, 1)?;
+        if sig.returns != Type::Nothing && !diverges(&f.body) {
+            return Err(tok_err(
+                &f.tok,
+                format!(
+                    "`{}` does not always return a {}",
+                    f.name,
+                    sig.returns.show()
+                ),
+            )
+            .help("end the function with `return ...`, also at the end of every `if` and `else`"));
+        }
+        if sig.can_fail && sig.returns == Type::Nothing {
+            body.push_str("    Ok(())\n");
+        }
+        let mut args: Vec<String> = sig
+            .params
+            .iter()
+            .zip(&sig.by_ref)
+            .map(|((n, t), by_ref)| {
+                if *by_ref {
+                    format!("{}: &{}", ident(n), t.rust())
+                } else {
+                    format!("mut {}: {}", ident(n), t.rust())
+                }
+            })
+            .collect();
+        if class.is_some() {
+            args.insert(0, "&mut self".into());
+        }
+        if self.in_page {
+            args.insert(0, "self".into());
+            body.insert_str(0, "    let page = self;\n");
+        }
+        let ret = match (&sig.returns, sig.can_fail) {
+            (t, true) => format!(" -> Result<{}, String>", t.rust()),
+            (Type::Nothing, false) => String::new(),
+            (t, false) => format!(" -> {}", t.rust()),
+        };
+        Ok(format!(
+            "fn {}({}){ret} {{\n{body}}}\n\n",
+            ident(&f.name),
+            args.join(", ")
+        ))
+    }
+
+    fn block(&mut self, stmts: &[Stmt], depth: usize) -> Result<String, Error> {
+        let mut out = String::new();
+        let before: HashSet<String> = self.scopes.last().unwrap().keys().cloned().collect();
+        for (i, stmt) in stmts.iter().enumerate() {
+            // A name made in this block, used once in this line and never
+            // after it, is moved here instead of copied.
+            let movable: HashSet<String> = if self.moves_off > 0 {
+                HashSet::new()
+            } else {
+                let later = usage::name_counts(&stmts[i + 1..]);
+                let here = usage::name_counts(std::slice::from_ref(stmt));
+                self.scopes
+                    .last()
+                    .unwrap()
+                    .iter()
+                    .filter(|(n, v)| {
+                        v.owned
+                            && !before.contains(*n)
+                            && !later.contains_key(*n)
+                            && here.get(*n) == Some(&1)
+                    })
+                    .map(|(n, _)| n.clone())
+                    .collect()
+            };
+            if self.inline_number(stmt, &stmts[i + 1..])? {
+                continue;
+            }
+            let old = std::mem::replace(&mut self.movable, movable);
+            let code = self.statement(stmt, depth);
+            self.movable = old;
+            out.push_str(&code?);
+        }
+        Ok(out)
+    }
+
+    /// `Number b = n - 2`, used once later and with nothing in it changing:
+    /// the calculation is put where `b` is used instead. Then it is not kept
+    /// across a function call in between, which makes recursion faster.
+    fn inline_number(&mut self, stmt: &Stmt, rest: &[Stmt]) -> Result<bool, Error> {
+        let Stmt::Let {
+            ty,
+            name,
+            tok,
+            value,
+            nothing: None,
+            fails: None,
+        } = stmt
+        else {
+            return Ok(false);
+        };
+        let declared = self.resolve(ty)?;
+        if !matches!(
+            declared,
+            Type::Number | Type::Id | Type::Boolean | Type::Decimal
+        ) || self.lookup(name).is_some()
+        {
+            return Ok(false);
+        }
+        let mut reads = Vec::new();
+        if !self.pure_number(value, &mut reads) {
+            return Ok(false);
+        }
+        let changed = usage::changed_names(rest);
+        if usage::name_counts(rest).get(name) != Some(&1)
+            || changed.contains(name)
+            || reads.iter().any(|r| changed.contains(r))
+        {
+            return Ok(false);
+        }
+        let code = self.let_value(value, &declared, name)?;
+        self.declare(name, tok, Var::new(declared, format!("({code})")))?;
+        Ok(true)
+    }
+
+    /// Only numbers, `+ - *` and local numbers that nothing else depends on.
+    fn pure_number(&self, expr: &Expr, reads: &mut Vec<String>) -> bool {
+        match &expr.kind {
+            ExprKind::Number(_) | ExprKind::Decimal(_) | ExprKind::Bool(_) => true,
+            ExprKind::Name(n) => {
+                reads.push(n.clone());
+                self.lookup(n).is_some_and(|v| {
+                    !v.signal
+                        && matches!(
+                            v.ty,
+                            Type::Number | Type::Id | Type::Boolean | Type::Decimal
+                        )
+                })
+            }
+            ExprKind::Math(_, a, b) => self.pure_number(a, reads) && self.pure_number(b, reads),
+            _ => false,
+        }
+    }
+
+    fn scoped(
+        &mut self,
+        stmts: &[Stmt],
+        depth: usize,
+        vars: Vec<(String, Var)>,
+    ) -> Result<String, Error> {
+        self.scopes.push(vars.into_iter().collect());
+        let result = self.block(stmts, depth);
+        self.scopes.pop();
+        result
+    }
+
+    fn lookup(&self, name: &str) -> Option<&Var> {
+        self.scopes.iter().rev().find_map(|s| s.get(name))
+    }
+
+    fn declare(&mut self, name: &str, tok: &Token, var: Var) -> Result<(), Error> {
+        if self.lookup(name).is_some() {
+            return Err(
+                tok_err(tok, format!("`{name}` exists already")).help(format!(
+                    "to change it, write `set {name} to ...`; or pick another name"
+                )),
+            );
+        }
+        self.scopes
+            .last_mut()
+            .unwrap()
+            .insert(name.to_string(), var);
+        Ok(())
+    }
+
+    /// The word that leaves the current code: `return` in a function, `stop` in the program.
+    fn leave_word(&self) -> &'static str {
+        if self.in_function.is_some() {
+            "return"
+        } else {
+            "stop"
+        }
+    }
+
+    /// Compiles an `if it fails` block; inside it, `error` is the message.
+    fn handler_code(&mut self, block: &[Stmt], depth: usize) -> Result<String, Error> {
+        self.in_handler += 1;
+        let result = self.scoped(
+            block,
+            depth,
+            vec![("error".to_string(), Var::new(Type::Text, "error"))],
+        );
+        self.in_handler -= 1;
+        result
+    }
+
+    /// Runs `compile` with `handler` handling the calls that can fail.
+    /// Returns the code, and whether a call actually used the handler.
+    fn with_handler<T>(
+        &mut self,
+        code: String,
+        compile: impl FnOnce(&mut Self) -> Result<T, Error>,
+    ) -> Result<(T, bool), Error> {
+        let old = self.handler.replace(FailHandler { code, used: false });
+        let result = compile(self);
+        let handler = std::mem::replace(&mut self.handler, old).unwrap();
+        Ok((result?, handler.used))
+    }
+
+    fn statement(&mut self, stmt: &Stmt, depth: usize) -> Result<String, Error> {
+        let pad = indent(depth);
+        match stmt {
+            Stmt::Let {
+                ty,
+                name,
+                tok,
+                value,
+                nothing,
+                fails,
+            } => {
+                let declared = self.resolve(ty)?;
+                let maybe = matches!(
+                    value.kind,
+                    ExprKind::Find(..) | ExprKind::First(_) | ExprKind::Last(_)
+                ) || self.is_optional(value);
+                let code = if maybe {
+                    if let Some((t, _)) = fails {
+                        return Err(Error::new(
+                            t.line,
+                            t.col,
+                            12,
+                            "this line cannot fail, but it can find nothing",
+                        )
+                        .help("write `if nothing` instead of `if it fails`"));
+                    }
+                    let (option, item) = self.maybe(value)?;
+                    if item != declared {
+                        return Err(err(
+                            value,
+                            format!(
+                                "this gives a {}, but `{name}` is a {}",
+                                item.show(),
+                                declared.show()
+                            ),
+                        ));
+                    }
+                    let Some((nothing_tok, block)) = nothing else {
+                        let what = match value.kind {
+                            ExprKind::Find(..) => "`find` can find nothing",
+                            ExprKind::First(_) => "`first of` can find nothing",
+                            ExprKind::Last(_) => "`last of` can find nothing",
+                            _ => "this field is optional, so it can be missing",
+                        };
+                        return Err(err(value, format!("{what}, and that is not handled"))
+                            .help("add an `if nothing` block below this line, indented, saying what to do then"));
+                    };
+                    if !diverges(block) {
+                        return Err(Error::new(nothing_tok.line, nothing_tok.col, 10, format!("after this block, `{name}` would have no value"))
+                            .help(format!("end the `if nothing` block with `{}`, so the code below only runs when something was found", self.leave_word())));
+                    }
+                    let inner = self.scoped(block, depth + 2, Vec::new())?;
+                    format!(
+                        "match {option} {{\n{pad}    Some(found) => found,\n{pad}    None => {{\n{inner}{pad}    }}\n{pad}}}"
+                    )
+                } else {
+                    if let Some((nothing_tok, _)) = nothing {
+                        return Err(Error::new(nothing_tok.line, nothing_tok.col, 10, "this can never be nothing")
+                            .help("`if nothing` is only for `find`, `first of`, `last of` and optional fields; remove this block"));
+                    }
+                    match fails {
+                        None => self.let_value(value, &declared, name)?,
+                        Some((fails_tok, block)) => {
+                            if !diverges(block) {
+                                return Err(Error::new(fails_tok.line, fails_tok.col, 12, format!("after this block, `{name}` would have no value"))
+                                    .help(format!("end the `if it fails` block with `{}` or `fail`, so the code below only runs when it worked", self.leave_word())));
+                            }
+                            let handler = self.handler_code(block, depth + 2)?;
+                            let (code, used) = self
+                                .with_handler(handler, |c| c.let_value(value, &declared, name))?;
+                            if !used {
+                                return Err(Error::new(fails_tok.line, fails_tok.col, 12, "this line cannot fail")
+                                    .help("only a function marked `can fail` can fail; remove this `if it fails` block"));
+                            }
+                            code
+                        }
+                    }
+                };
+                self.declare(name, tok, Var::owned(declared.clone(), ident(name)))?;
+                Ok(format!(
+                    "{pad}let mut {}: {} = {code};\n",
+                    ident(name),
+                    declared.rust()
+                ))
+            }
+            Stmt::Set { target, value, .. } => {
+                if let Some((sig, rest, ty)) = self.signal_target(target)? {
+                    let code = self.expect(value, &ty)?;
+                    return Ok(if rest.is_empty() {
+                        format!("{pad}{sig}.set({code});\n")
+                    } else {
+                        format!(
+                            "{pad}{{ let __new = {code}; {sig}.update(|__s| __s{rest} = __new); }}\n"
+                        )
+                    });
+                }
+                let (path, ty) = self.changeable(target)?;
+                let code = self.expect(value, &ty)?;
+                Ok(format!("{pad}{path} = {code};\n"))
+            }
+            Stmt::Add { items, list, .. } => {
+                if let Some((sig, rest, ty)) = self.signal_target(list)? {
+                    let Type::List(item_ty) = ty else {
+                        return Err(err(
+                            list,
+                            format!("you can only add to a list, and this is a {}", ty.show()),
+                        ));
+                    };
+                    let mut out = String::new();
+                    for item in items {
+                        let code = self.expect(item, &item_ty)?;
+                        writeln!(out, "{pad}{{ let __new = {code}; {sig}.update(|__s| __s{rest}.push(__new)); }}").unwrap();
+                    }
+                    return Ok(out);
+                }
+                let (path, ty) = self.changeable(list)?;
+                let Type::List(item_ty) = ty else {
+                    return Err(err(
+                        list,
+                        format!("you can only add to a list, and this is a {}", ty.show()),
+                    ));
+                };
+                let mut out = String::new();
+                for item in items {
+                    let code = self.expect(item, &item_ty)?;
+                    writeln!(out, "{pad}{path}.push({code});").unwrap();
+                }
+                Ok(out)
+            }
+            Stmt::Remove { item, list, .. } => {
+                if let Some((sig, rest, ty)) = self.signal_target(list)? {
+                    let Type::List(item_ty) = ty else {
+                        return Err(err(
+                            list,
+                            format!(
+                                "you can only remove from a list, and this is a {}",
+                                ty.show()
+                            ),
+                        ));
+                    };
+                    let code = self.expect(item, &item_ty)?;
+                    return Ok(format!(
+                        "{pad}{{ let __gone = {code}; {sig}.update(|__s| __s{rest}.retain(|x| *x != __gone)); }}\n"
+                    ));
+                }
+                let (path, ty) = self.changeable(list)?;
+                let Type::List(item_ty) = ty else {
+                    return Err(err(
+                        list,
+                        format!(
+                            "you can only remove from a list, and this is a {}",
+                            ty.show()
+                        ),
+                    ));
+                };
+                let code = self.expect(item, &item_ty)?;
+                Ok(format!(
+                    "{pad}{{ let gone = {code}; {path}.retain(|x| *x != gone); }}\n"
+                ))
+            }
+            Stmt::Print { value, .. } => {
+                let (code, ty) = self.expr(value, None)?;
+                if !ty.printable() {
+                    return Err(err(
+                        value,
+                        format!("a {} cannot be printed as a whole", ty.show()),
+                    )
+                    .help(match ty {
+                        Type::Named(_) => {
+                            "print one of its fields, like `print name of channel`".to_string()
+                        }
+                        Type::List(_) => {
+                            "print its items one by one with `for each`, or `print count of ...`"
+                                .to_string()
+                        }
+                        _ => "print a value instead".to_string(),
+                    }));
+                }
+                if self.page_mode {
+                    // In the browser, `print` writes to the console (F12).
+                    return Ok(format!(
+                        "{pad}::blast::browser::log(&format!(\"{{}}\", {code}));\n"
+                    ));
+                }
+                Ok(format!("{pad}println!(\"{{}}\", {code});\n"))
+            }
+            Stmt::If {
+                branches,
+                otherwise,
+                ..
+            } => {
+                let mut out = String::new();
+                for (i, (cond, body)) in branches.iter().enumerate() {
+                    let code = self.condition(cond)?;
+                    let inner = self.scoped(body, depth + 1, Vec::new())?;
+                    let keyword = if i == 0 {
+                        format!("{pad}if")
+                    } else {
+                        " else if".to_string()
+                    };
+                    write!(out, "{keyword} {code} {{\n{inner}{pad}}}").unwrap();
+                }
+                if let Some(body) = otherwise {
+                    let inner = self.scoped(body, depth + 1, Vec::new())?;
+                    write!(out, " else {{\n{inner}{pad}}}").unwrap();
+                }
+                out.push('\n');
+                Ok(out)
+            }
+            Stmt::ForEach {
+                ty,
+                name,
+                name_tok,
+                list,
+                body,
+                ..
+            } => {
+                let declared = self.resolve(ty)?;
+                // Borrow the list when the loop changes neither the list nor
+                // the item: then nothing is copied.
+                let changed = usage::changed_names(body);
+                let borrow = match self.borrowable(list) {
+                    Some((path, ty)) => {
+                        let root = usage::root_name(list).unwrap_or("");
+                        let in_class = path.starts_with("self.") && usage::has_calls(body);
+                        (!changed.contains(root) && !changed.contains(name) && !in_class)
+                            .then_some((format!("{path}.iter()"), ty))
+                    }
+                    None => None,
+                };
+                let borrowed = borrow.is_some();
+                let (code, list_ty) = match borrow {
+                    Some(b) => b,
+                    None => self.expr(list, None)?,
+                };
+                let Type::List(item) = list_ty else {
+                    return Err(err(
+                        list,
+                        format!("`for each` needs a list, and this is a {}", list_ty.show()),
+                    ));
+                };
+                if *item != declared {
+                    return Err(tok_err(
+                        name_tok,
+                        format!(
+                            "the items in this list are {}, not {}",
+                            item.show(),
+                            declared.show()
+                        ),
+                    )
+                    .help(format!("write `for each {} {name} in ...`", item.show())));
+                }
+                if self.lookup(name).is_some() {
+                    return Err(tok_err(name_tok, format!("`{name}` exists already"))
+                        .help("pick another name for the items"));
+                }
+                let var = if borrowed {
+                    Var::new(declared, ident(name))
+                } else {
+                    Var::owned(declared, ident(name))
+                };
+                let inner = self.scoped(body, depth + 1, vec![(name.clone(), var)])?;
+                let binding = if borrowed { "" } else { "mut " };
+                Ok(format!(
+                    "{pad}for {binding}{} in {code} {{\n{inner}{pad}}}\n",
+                    ident(name)
+                ))
+            }
+            Stmt::Return { value, tok } => {
+                let can_fail = self.can_fail;
+                let wrap = move |code: &str| {
+                    if can_fail {
+                        format!("Ok({code})")
+                    } else {
+                        code.to_string()
+                    }
+                };
+                match (&self.in_function, value) {
+                    (None, _) => Err(tok_err(tok, "`return` is only for functions")
+                        .help("to end the program, write `stop`")),
+                    (Some(Type::Nothing), None) => {
+                        let code = if self.can_fail { " Ok(())" } else { "" };
+                        Ok(format!("{pad}return{code};\n"))
+                    }
+                    (Some(Type::Nothing), Some(v)) => Err(err(v, "this function returns nothing")
+                        .help("add `returns: <Type>` below `function`, or remove the value")),
+                    (Some(t), None) => Err(tok_err(
+                        tok,
+                        format!("this function must return a {}", t.show()),
+                    )
+                    .help("write `return <value>`")),
+                    (Some(t), Some(v)) => {
+                        let t = t.clone();
+                        let code = self.expect(v, &t)?;
+                        Ok(format!("{pad}return {};\n", wrap(&code)))
+                    }
+                }
+            }
+            Stmt::Post {
+                value,
+                url,
+                tok,
+                works,
+                fails,
+            } => self.post(value, url, tok, works.as_ref(), fails.as_ref(), depth),
+            Stmt::Reload {
+                name,
+                name_tok,
+                tok,
+            } => {
+                if !self.loaded.contains(name) || !self.lookup(name).is_some_and(|v| v.signal) {
+                    let _ = tok;
+                    return Err(tok_err(name_tok, format!("`{name}` was not made with `load`"))
+                        .help("`reload` loads something again that the page keeps with `load \"/api/...\"`"));
+                }
+                Ok(format!("{pad}page.__reload_{name}.update(|n| *n += 1);\n"))
+            }
+            Stmt::Repeat {
+                count,
+                counter,
+                body,
+                ..
+            } => {
+                let times = self.expect(count, &Type::Number)?;
+                let Some((ty, name, name_tok)) = counter else {
+                    let inner = self.scoped(body, depth + 1, Vec::new())?;
+                    return Ok(format!(
+                        "{pad}for _ in 0..({times}).max(0) {{\n{inner}{pad}}}\n"
+                    ));
+                };
+                let declared = self.resolve(ty)?;
+                if declared != Type::Number {
+                    return Err(tok_err(
+                        name_tok,
+                        format!(
+                            "the counter of `repeat` is a Number, not a {}",
+                            declared.show()
+                        ),
+                    )
+                    .help(format!("write `repeat ... times with Number {name}`")));
+                }
+                if self.lookup(name).is_some() {
+                    return Err(tok_err(name_tok, format!("`{name}` exists already"))
+                        .help("pick another name for the counter"));
+                }
+                // The counter goes 1, 2, 3 ... up to the count, and belongs to the loop.
+                let mut var = Var::new(Type::Number, ident(name));
+                var.readonly = true;
+                var.readonly_why = Some(
+                    "it is the counter of `repeat`, and counts by itself; make your own Number if you need one that changes",
+                );
+                let inner = self.scoped(body, depth + 1, vec![(name.clone(), var)])?;
+                Ok(format!(
+                    "{pad}for {} in 1i64..=({times}) {{\n{inner}{pad}}}\n",
+                    ident(name)
+                ))
+            }
+            Stmt::Stop { tok } => {
+                if self.in_function.is_some() {
+                    return Err(
+                        tok_err(tok, "`stop` ends the program, but this is a function")
+                            .help("write `return` to leave the function"),
+                    );
+                }
+                Ok(format!("{pad}return;\n"))
+            }
+            Stmt::Fail { message, tok } => {
+                if !self.can_fail {
+                    return Err(if self.in_function.is_some() {
+                        tok_err(tok, "this function cannot fail")
+                            .help("add a line `can fail` below `function`, next to `input:` and `returns:`")
+                    } else {
+                        tok_err(tok, "`fail` is for functions marked `can fail`")
+                            .help("to end the program, write `stop`")
+                    });
+                }
+                match message {
+                    Some(m) => {
+                        let code = self.expect(m, &Type::Text)?;
+                        Ok(format!("{pad}return Err({code});\n"))
+                    }
+                    None if self.in_handler > 0 => Ok(format!("{pad}return Err(error);\n")),
+                    None => Err(tok_err(
+                        tok,
+                        "a `fail` without a message only works inside `if it fails`",
+                    )
+                    .help("say what went wrong: `fail \"no chat with that id\"`")),
+                }
+            }
+            Stmt::Try {
+                body,
+                fails: (fails_tok, block),
+                tok,
+            } => {
+                let (code, used) = if diverges(block) {
+                    // The handler leaves, so names made in the try block stay usable below it.
+                    let handler = self.handler_code(block, depth + 2)?;
+                    self.moves_off += 1;
+                    let result = self.with_handler(handler, |c| c.block(body, depth));
+                    self.moves_off -= 1;
+                    let (code, used) = result?;
+                    (format!("{pad}// try\n{code}"), used)
+                } else {
+                    // The handler does not leave: skip the rest of the try block.
+                    self.next_label += 1;
+                    let label = format!("'try{}", self.next_label);
+                    let mut handler = self.handler_code(block, depth + 2)?;
+                    writeln!(handler, "{}break {label};", indent(depth + 2)).unwrap();
+                    let (code, used) =
+                        self.with_handler(handler, |c| c.scoped(body, depth + 1, Vec::new()))?;
+                    (format!("{pad}{label}: {{\n{code}{pad}}}\n"), used)
+                };
+                if !used {
+                    let _ = fails_tok;
+                    return Err(tok_err(tok, "nothing in this `try` block can fail")
+                        .help("remove `try` and its `if it fails` block"));
+                }
+                Ok(code)
+            }
+            Stmt::Call { expr, fails } => {
+                let is_call = match &expr.kind {
+                    ExprKind::Call(..) | ExprKind::Method(..) => true,
+                    ExprKind::Name(n) => {
+                        self.lookup(n).is_none()
+                            && (self.functions.contains_key(n) || self.own_method(n).is_some())
+                    }
+                    ExprKind::Field(base, f) => {
+                        let (_, bty) = self.place_or_value(base)?;
+                        matches!(&bty, Type::Named(c) if self.classes.get(c).is_some_and(|ci| ci.methods.contains_key(f)))
+                    }
+                    _ => false,
+                };
+                if !is_call {
+                    if let ExprKind::Name(n) = &expr.kind {
+                        let e = err(expr, format!("unknown word `{n}`"));
+                        return Err(match closest(n, STATEMENT_WORDS.iter().copied()) {
+                            Some(s) => e.help(format!("did you mean `{s}`?")),
+                            None => e.help("a line starts with `print`, `if`, `for each`, `set`, `add`, `remove`, `return`, a type, or a function name"),
+                        });
+                    }
+                    return Err(err(
+                        expr,
+                        "this line only reads a value, and does nothing with it",
+                    )
+                    .help("store it with its type in front (`Text topic = ...`), or `print` it"));
+                }
+                let (code, ty) = match fails {
+                    None => self.expr(expr, None)?,
+                    Some((fails_tok, block)) => {
+                        let handler = self.handler_code(block, depth + 2)?;
+                        let (result, used) = self.with_handler(handler, |c| c.expr(expr, None))?;
+                        if !used {
+                            return Err(Error::new(fails_tok.line, fails_tok.col, 12, "this line cannot fail")
+                                .help("only a function marked `can fail` can fail; remove this `if it fails` block"));
+                        }
+                        result
+                    }
+                };
+                if ty != Type::Nothing {
+                    return Err(err(
+                        expr,
+                        format!("this gives back a {} that is not used", ty.show()),
+                    )
+                    .help(format!("store it: `{} result = ...`", ty.show())));
+                }
+                Ok(format!("{pad}{code};\n"))
+            }
+        }
+    }
+
+    /// The value of `Type name = value`, with a hint for queries.
+    fn let_value(&mut self, value: &Expr, declared: &Type, name: &str) -> Result<String, Error> {
+        let (code, got) = self.expr(value, Some(declared))?;
+        if *declared == Type::Decimal && got == Type::Number {
+            return Ok(format!("({code} as f64)"));
+        }
+        if got != *declared {
+            let e = err(
+                value,
+                format!(
+                    "expected a {}, but this is a {}",
+                    declared.show(),
+                    got.show()
+                ),
+            );
+            return Err(match (&value.kind, declared) {
+                (ExprKind::Query(..), Type::List(_)) => e.help(format!(
+                    "add a `select` step, so each item becomes what `{name}` holds"
+                )),
+                (_, Type::Number) if got == Type::Decimal => e.help(format!(
+                    "make `{name}` a Decimal, or turn it into a whole number with `round of`, `round down of` or `round up of`"
+                )),
+                _ => e,
+            });
+        }
+        Ok(code)
+    }
+
+    // ------------------------------------------------------------------
+    // Expressions
+    // ------------------------------------------------------------------
+
+    /// Is this an optional field, which can be missing?
+    fn is_optional(&mut self, expr: &Expr) -> bool {
+        matches!(expr.kind, ExprKind::Field(..))
+            && matches!(self.expr(expr, None), Ok((_, Type::Maybe(_))))
+    }
+
+    /// Compiles `expr` and checks that it is a `want`.
+    fn expect(&mut self, expr: &Expr, want: &Type) -> Result<String, Error> {
+        let (code, got) = self.expr(expr, Some(want))?;
+        if let Type::Maybe(inner) = want
+            && **inner == got
+        {
+            // A value where an optional field expects one: it is there.
+            return Ok(format!("Some({code})"));
+        }
+        if let Type::Maybe(inner) = &got {
+            return Err(err(
+                expr,
+                format!(
+                    "this is optional, so it can be missing, and a {} is needed here",
+                    want.show()
+                ),
+            )
+            .help(format!(
+                "store it first, with an `if nothing` block below: `{} value = ...`",
+                inner.show()
+            )));
+        }
+        if *want == Type::Decimal && got == Type::Number {
+            // A whole number fits in a Decimal.
+            return Ok(format!("({code} as f64)"));
+        }
+        if got != *want {
+            return Err(err(
+                expr,
+                format!("expected a {}, but this is a {}", want.show(), got.show()),
+            ));
+        }
+        Ok(code)
+    }
+
+    fn condition(&mut self, expr: &Expr) -> Result<String, Error> {
+        let (code, ty) = self.expr(expr, Some(&Type::Boolean))?;
+        if ty != Type::Boolean {
+            return Err(err(
+                expr,
+                format!("this needs a yes/no question, and this is a {}", ty.show()),
+            )
+            .help("compare it, for example `count is 0` or `name is \"Ada\"`"));
+        }
+        Ok(code)
+    }
+
+    /// A place you can read without copying: a name, or a field of one.
+    fn place(&mut self, expr: &Expr) -> Result<(String, Type), Error> {
+        match &expr.kind {
+            ExprKind::Name(n) => match self.lookup(n) {
+                Some(v) if v.signal => {
+                    let out = (format!("{}.get()", v.path), v.ty.clone());
+                    self.reads_signal = true;
+                    Ok(out)
+                }
+                Some(v) => Ok((v.path.clone(), v.ty.clone())),
+                None => Err(self.unknown_name(expr, n)),
+            },
+            ExprKind::Field(base, field) => {
+                let (path, ty) = self.place(base)?;
+                let fty = self.field_type(&ty, field, expr)?;
+                Ok((format!("{path}.{}", ident(field)), fty))
+            }
+            _ => Err(err(expr, "this cannot be changed")
+                .help("you can change a name, or a field: `set name of channel to \"news\"`")),
+        }
+    }
+
+    /// A place you can change with `set`, `add` or `remove`.
+    fn changeable(&mut self, expr: &Expr) -> Result<(String, Type), Error> {
+        let mut root = expr;
+        while let ExprKind::Field(base, _) = &root.kind {
+            root = base;
+        }
+        if let ExprKind::Name(n) = &root.kind
+            && self.lookup(n).is_some_and(|v| v.readonly)
+        {
+            if let Some(why) = self.lookup(n).and_then(|v| v.readonly_why) {
+                return Err(err(root, format!("`{n}` cannot be changed")).help(why));
+            }
+            return Err(match &self.class {
+                Some(class) => err(root, format!("`{n}` is readonly, so it cannot be changed"))
+                    .help(format!("it is kept with `readonly` in class {class}; remove `readonly` there if it should change")),
+                None => err(root, format!("`{n}` cannot be changed here"))
+                    .help("a `when` block can change what the page keeps; store a changed copy in something the page keeps"),
+            });
+        }
+        self.place(expr)
+    }
+
+    fn field_type(&self, ty: &Type, field: &str, at: &Expr) -> Result<Type, Error> {
+        let Type::Named(type_name) = ty else {
+            return Err(err(at, format!("a {} has no fields", ty.show())));
+        };
+        if self.classes.contains_key(type_name) {
+            return Err(self.class_member_error(type_name, field, at));
+        }
+        let fields = &self.types[type_name];
+        match fields.iter().find(|(n, _)| n == field) {
+            Some((_, t)) => Ok(t.clone()),
+            None => {
+                let e = err(at, format!("a {type_name} has no field `{field}`"));
+                let names: Vec<&str> = fields.iter().map(|(n, _)| n.as_str()).collect();
+                Err(match closest(field, names.iter().copied()) {
+                    Some(s) => e.help(format!("did you mean `{s}`?")),
+                    None => e.help(format!("its fields are: {}", names.join(", "))),
+                })
+            }
+        }
+    }
+
+    /// `field` is not a function of class `class`: say why.
+    fn class_member_error(&self, class: &str, field: &str, at: &Expr) -> Error {
+        let info = &self.classes[class];
+        if info.fields.iter().any(|(n, _, _)| n == field) {
+            return err(at, format!("what a {class} keeps is private")).help(format!(
+                "add a function to {class} that returns `{field}`, and use that"
+            ));
+        }
+        let e = err(at, format!("{class} has no function `{field}`"));
+        let names: Vec<&str> = info.methods.keys().map(String::as_str).collect();
+        match closest(field, names.iter().copied()) {
+            Some(s) => e.help(format!("did you mean `{s}`?")),
+            None if names.is_empty() => e.help(format!("{class} has no functions yet")),
+            None => e.help(format!("its functions are: {}", names.join(", "))),
+        }
+    }
+
+    fn unknown_name(&self, expr: &Expr, name: &str) -> Error {
+        let mut known: Vec<&str> = self
+            .scopes
+            .iter()
+            .flat_map(|s| s.keys().map(String::as_str))
+            .collect();
+        known.extend(self.functions.keys().map(String::as_str));
+        let e = err(expr, format!("unknown name `{name}`"));
+        match closest(name, known) {
+            Some(s) => e.help(format!("did you mean `{s}`?")),
+            None => e.help("make it first, for example `Text name = \"Ada\"`"),
+        }
+    }
+
+    /// A function of the class we are in.
+    fn own_method(&self, name: &str) -> Option<Signature> {
+        let class = self.class.as_ref()?;
+        self.classes[class].methods.get(name).cloned()
+    }
+
+    /// Opens the scope of a `where`: the fields of each item can be used by name,
+    /// and `item` is the item itself. Returns the Rust name of the item.
+    fn enter_item(&mut self, item: &Type) -> String {
+        self.next_item += 1;
+        let v = format!("__item{}", self.next_item);
+        let mut vars = HashMap::new();
+        if let Type::Named(type_name) = item
+            && let Some(fields) = self.types.get(type_name)
+        {
+            for (fname, fty) in fields {
+                vars.insert(
+                    fname.clone(),
+                    Var::new(fty.clone(), format!("{v}.{}", ident(fname))),
+                );
+            }
+        }
+        vars.insert(
+            "item".to_string(),
+            Var::new(item.clone(), format!("(*{v})")),
+        );
+        self.scopes.push(vars);
+        self.closures += 1;
+        v
+    }
+
+    fn leave_item(&mut self) {
+        self.scopes.pop();
+        self.closures -= 1;
+    }
+
+    /// A condition about each item of `item` type: the Rust closure argument and body.
+    fn item_condition(&mut self, item: &Type, cond: &Expr) -> Result<(String, String), Error> {
+        let v = self.enter_item(item);
+        let code = self.condition(cond);
+        self.leave_item();
+        Ok((v, code?))
+    }
+
+    /// A list for `find`, `any`, `count of ... where`: its code and item type.
+    fn list_of(&mut self, list: &Expr, what: &str) -> Result<(String, Type), Error> {
+        let (code, ty) = self.place_or_value(list)?;
+        match ty {
+            Type::List(item) => Ok((code, *item)),
+            _ => Err(err(
+                list,
+                format!("{what} needs a list, and this is a {}", ty.show()),
+            )),
+        }
+    }
+
+    /// `find`, `first of`, `last of`: Rust code for an `Option`, and the item type.
+    fn maybe(&mut self, expr: &Expr) -> Result<(String, Type), Error> {
+        match &expr.kind {
+            ExprKind::Find(list, cond) => {
+                let (lcode, item) = self.list_of(list, "`find`")?;
+                let (v, c) = self.item_condition(&item, cond)?;
+                Ok((format!("{lcode}.iter().find(|{v}| {c}).cloned()"), item))
+            }
+            ExprKind::First(list) | ExprKind::Last(list) => {
+                let (lcode, item) = self.list_of(list, "this")?;
+                let which = if matches!(expr.kind, ExprKind::First(_)) {
+                    "first"
+                } else {
+                    "last"
+                };
+                Ok((format!("{lcode}.{which}().cloned()"), item))
+            }
+            _ => match self.expr(expr, None)? {
+                (code, Type::Maybe(inner)) => Ok((code, *inner)),
+                _ => unreachable!("only optional fields get here"),
+            },
+        }
+    }
+
+    /// For reading without copying: a place if possible, otherwise a value.
+    fn place_or_value(&mut self, expr: &Expr) -> Result<(String, Type), Error> {
+        match &expr.kind {
+            ExprKind::Name(n) if self.lookup(n).is_some() => self.place(expr),
+            ExprKind::Field(..) => self.place(expr).or_else(|_| self.expr(expr, None)),
+            _ => self.expr(expr, None),
+        }
+    }
+
+    /// A Rust path that reads `expr` without copying it: a name, or a field of
+    /// one. Not for what a page keeps (a signal) or what a class keeps.
+    fn borrowable(&mut self, expr: &Expr) -> Option<(String, Type)> {
+        match &expr.kind {
+            ExprKind::Name(n) => {
+                let v = self.lookup(n)?;
+                (!v.signal).then(|| (v.path.clone(), v.ty.clone()))
+            }
+            ExprKind::Field(base, field) => {
+                let (path, ty) = self.borrowable(base)?;
+                if matches!(&ty, Type::Named(c) if self.classes.contains_key(c)) {
+                    return None;
+                }
+                let fty = self.field_type(&ty, field, expr).ok()?;
+                Some((format!("{path}.{}", ident(field)), fty))
+            }
+            _ => None,
+        }
+    }
+
+    /// Checks the inputs of a call and compiles them. A borrowed input gets a
+    /// reference instead of a copy.
+    fn arguments(
+        &mut self,
+        expr: &Expr,
+        name: &str,
+        params: &[(String, Type)],
+        by_ref: &[bool],
+        args: &[Expr],
+    ) -> Result<Vec<String>, Error> {
+        if args.len() != params.len() {
+            let list: Vec<String> = params
+                .iter()
+                .map(|(n, t)| format!("{} {n}", t.show()))
+                .collect();
+            let fix = if params.is_empty() {
+                "its inputs are: none, so leave out `with ...`".to_string()
+            } else {
+                format!("its inputs are: {}", list.join(", "))
+            };
+            return Err(err(
+                expr,
+                format!(
+                    "`{name}` needs {} input(s), but gets {}",
+                    params.len(),
+                    args.len()
+                ),
+            )
+            .help(fix));
+        }
+        let mut codes = Vec::new();
+        for ((arg, (_, ty)), borrowed) in args.iter().zip(params).zip(by_ref) {
+            let code = self.expect(arg, ty)?;
+            codes.push(if !borrowed {
+                code
+            } else if let Some((path, _)) = self.borrowable(arg) {
+                format!("&{path}")
+            } else {
+                format!("&{code}")
+            });
+        }
+        Ok(codes)
+    }
+
+    /// A call that may fail: handle it with the `if it fails` block, pass the
+    /// failure on in a `can fail` function, or refuse.
+    fn fallible(&mut self, call: String, name: &str, at: &Expr) -> Result<String, Error> {
+        if self.closures > 0 {
+            return Err(err(
+                at,
+                format!("`{name}` can fail, so it cannot be used inside `where`"),
+            )
+            .help("call it on its own line first, handle a failure there, and use the result"));
+        }
+        if let Some(h) = &mut self.handler {
+            h.used = true;
+            return Ok(format!(
+                "match {call} {{ Ok(__value) => __value, Err(error) => {{\n{}}} }}",
+                h.code
+            ));
+        }
+        if self.can_fail {
+            return Ok(format!("{call}?"));
+        }
+        let mark = if self.in_function.is_some() {
+            "; or mark this function `can fail` to pass the failure on"
+        } else {
+            ""
+        };
+        Err(err(at, format!("`{name}` can fail, and that is not handled")).help(format!(
+            "add an `if it fails` block below this line, indented, or put it in a `try` block{mark}"
+        )))
+    }
+
+    /// `in book open with ...`: a function of a class, on `base`.
+    fn method_call(
+        &mut self,
+        expr: &Expr,
+        base: &str,
+        class: &str,
+        name: &str,
+        args: &[Expr],
+    ) -> Result<(String, Type), Error> {
+        let Some(sig) = self.classes[class].methods.get(name).cloned() else {
+            return Err(self.class_member_error(class, name, expr));
+        };
+        if self.closures > 0 {
+            return Err(
+                err(expr, "functions of a class cannot be used inside `where`").help(format!(
+                    "call `{name}` on its own line first, and use the result"
+                )),
+            );
+        }
+        let codes = self.arguments(expr, name, &sig.params, &sig.by_ref, args)?;
+        let call = format!("{base}.{}({})", ident(name), codes.join(", "));
+        let code = if sig.can_fail {
+            self.fallible(call, name, expr)?
+        } else {
+            call
+        };
+        Ok((code, sig.returns))
+    }
+
+    /// A function by name: of the class we are in, or of the program.
+    fn function_call(
+        &mut self,
+        expr: &Expr,
+        name: &str,
+        args: &[Expr],
+    ) -> Result<(String, Type), Error> {
+        if self.own_method(name).is_some() {
+            let class = self.class.clone().unwrap();
+            return self.method_call(expr, "self", &class, name, args);
+        }
+        if self.in_page
+            && let Some(sig) = self.page_functions.get(name).cloned()
+        {
+            let codes = self.arguments(expr, name, &sig.params, &sig.by_ref, args)?;
+            let call = format!("page.{}({})", ident(name), codes.join(", "));
+            let code = if sig.can_fail {
+                self.fallible(call, name, expr)?
+            } else {
+                call
+            };
+            return Ok((code, sig.returns));
+        }
+        let Some(sig) = self.functions.get(name).cloned() else {
+            let mut names: Vec<&str> = self.functions.keys().map(String::as_str).collect();
+            if self.in_page {
+                names.extend(self.page_functions.keys().map(String::as_str));
+            }
+            if let Some(c) = &self.class {
+                names.extend(self.classes[c].methods.keys().map(String::as_str));
+            }
+            let e = err(expr, format!("unknown function `{name}`"));
+            return Err(match closest(name, names) {
+                Some(s) => e.help(format!("did you mean `{s}`?")),
+                None => e.help("describe it first with `function`"),
+            });
+        };
+        let codes = self.arguments(expr, name, &sig.params, &sig.by_ref, args)?;
+        let call = format!("{}({})", ident(name), codes.join(", "));
+        let code = if sig.can_fail {
+            self.fallible(call, name, expr)?
+        } else {
+            call
+        };
+        Ok((code, sig.returns))
+    }
+
+    fn expr(&mut self, expr: &Expr, want: Option<&Type>) -> Result<(String, Type), Error> {
+        match &expr.kind {
+            ExprKind::Number(n) => Ok(match want {
+                Some(Type::Id) => {
+                    if *n < 0 {
+                        return Err(err(expr, "an Id cannot be negative"));
+                    }
+                    (format!("{n}u64"), Type::Id)
+                }
+                // A whole number where a Decimal is wanted is that Decimal.
+                Some(Type::Decimal) => (format!("{n}f64"), Type::Decimal),
+                _ => (format!("{n}i64"), Type::Number),
+            }),
+            ExprKind::Decimal(d) => Ok((format!("{d:?}f64"), Type::Decimal)),
+            ExprKind::Round(how, inner) => {
+                let (code, ty) = self.expr(inner, None)?;
+                match ty {
+                    Type::Number => Ok((code, Type::Number)),
+                    Type::Decimal => {
+                        let method = match how {
+                            Rounding::Nearest => "round",
+                            Rounding::Down => "floor",
+                            Rounding::Up => "ceil",
+                        };
+                        Ok((format!("({code}.{method}() as i64)"), Type::Number))
+                    }
+                    _ => Err(err(inner, format!("only a number can be rounded, and this is a {}", ty.show()))),
+                }
+            }
+            ExprKind::Bool(b) => Ok((b.to_string(), Type::Boolean)),
+            ExprKind::Text(parts) => {
+                if let [TextPart::Lit(s)] = parts.as_slice() {
+                    return Ok((format!("String::from({s:?})"), Type::Text));
+                }
+                let mut pattern = String::new();
+                let mut args = Vec::new();
+                for part in parts {
+                    match part {
+                        TextPart::Lit(s) => pattern.push_str(&s.replace('{', "{{").replace('}', "}}")),
+                        TextPart::Expr(e) => {
+                            let (code, ty) = self.expr(e, None)?;
+                            if !ty.printable() {
+                                return Err(err(e, format!("a {} cannot be put in a text as a whole", ty.show()))
+                                    .help("use one of its fields, like `{name of channel}`"));
+                            }
+                            pattern.push_str("{}");
+                            args.push(code);
+                        }
+                    }
+                }
+                Ok((format!("format!({pattern:?}, {})", args.join(", ")), Type::Text))
+            }
+            ExprKind::Name(n) => {
+                if let Some(v) = self.lookup(n) {
+                    if v.signal {
+                        let out = (format!("{}.get()", v.path), v.ty.clone());
+                        self.reads_signal = true;
+                        return Ok(out);
+                    }
+                    if v.owned && self.closures == 0 && self.movable.contains(n) {
+                        // Its last use: hand the value over instead of copying it.
+                        return Ok((v.path.clone(), v.ty.clone()));
+                    }
+                    return Ok((format!("{}.clone()", v.path), v.ty.clone()));
+                }
+                if self.own_method(n).is_some()
+                    || self.functions.contains_key(n)
+                    || (self.in_page && self.page_functions.contains_key(n))
+                {
+                    return self.function_call(expr, n, &[]);
+                }
+                Err(self.unknown_name(expr, n))
+            }
+            ExprKind::Field(base, field) => {
+                let (bcode, bty) = self.place_or_value(base)?;
+                if let Type::Named(c) = &bty
+                    && self.classes.contains_key(c)
+                {
+                    let c = c.clone();
+                    return self.method_call(expr, &bcode, &c, field, &[]);
+                }
+                let (path, ty) = self.place(expr)?;
+                Ok((format!("{path}.clone()"), ty))
+            }
+            ExprKind::Method(base, name, args) => {
+                let (bcode, bty) = self.place_or_value(base)?;
+                let Type::Named(c) = &bty else {
+                    return Err(err(base, format!("a {} has no functions", bty.show()))
+                        .help("`in x doSomething with ...` works on a class"));
+                };
+                if !self.classes.contains_key(c) {
+                    return Err(err(expr, format!("a {c} is data, and has no functions"))
+                        .help(format!("read a field with `{name} of ...`; functions belong to a `class`")));
+                }
+                let c = c.clone();
+                self.method_call(expr, &bcode, &c, name, args)
+            }
+            ExprKind::Count(list) => {
+                let (code, ty) = self.place_or_value(list)?;
+                match ty {
+                    Type::List(_) | Type::Text => Ok((format!("({code}.len() as i64)"), Type::Number)),
+                    _ => Err(err(list, format!("`count of` needs a list or a text, and this is a {}", ty.show()))),
+                }
+            }
+            ExprKind::CountWhere(list, cond) => {
+                let (lcode, item) = self.list_of(list, "`count of ... where`")?;
+                let (v, c) = self.item_condition(&item, cond)?;
+                Ok((format!("({lcode}.iter().filter(|{v}| {c}).count() as i64)"), Type::Number))
+            }
+            ExprKind::Any(list, cond) | ExprKind::All(list, cond) => {
+                let word = if matches!(expr.kind, ExprKind::Any(..)) { "any" } else { "all" };
+                let (lcode, item) = self.list_of(list, &format!("`{word} in`"))?;
+                let (v, c) = self.item_condition(&item, cond)?;
+                Ok((format!("{lcode}.iter().{word}(|{v}| {c})"), Type::Boolean))
+            }
+            ExprKind::Query(source, steps) => self.query(source, steps),
+            ExprKind::Math(op, left, right) => {
+                let (l, lty) = self.expr(left, None)?;
+                let (r, rty) = self.expr(right, None)?;
+                let sign = match op {
+                    MathOp::Plus => "+",
+                    MathOp::Minus => "-",
+                    MathOp::Times => "*",
+                    MathOp::Divide => "/",
+                };
+                for (side, ty) in [(left, &lty), (right, &rty)] {
+                    if !ty.numeric() {
+                        let e = err(side, format!("`{sign}` works on numbers, and this is a {}", ty.show()));
+                        return Err(if *ty == Type::Text {
+                            e.help("to join texts, put them in one text: `\"{first} {last}\"`")
+                        } else {
+                            e
+                        });
+                    }
+                }
+                // Dividing always gives a Decimal: `7 / 2` is 3.5. Mixing a
+                // Number and a Decimal gives a Decimal too.
+                if *op == MathOp::Divide || lty == Type::Decimal || rty == Type::Decimal {
+                    let l = if lty == Type::Number { format!("({l} as f64)") } else { l };
+                    let r = if rty == Type::Number { format!("({r} as f64)") } else { r };
+                    return Ok((format!("({l} {sign} {r})"), Type::Decimal));
+                }
+                Ok((format!("({l} {sign} {r})"), Type::Number))
+            }
+            ExprKind::Load(_) => Err(err(expr, "`load` is only for what a page keeps")
+                .help("put it at the top of the page file: `List of Channel channels = load \"/api/channels\"`")),
+            ExprKind::First(_) | ExprKind::Last(_) | ExprKind::Find(..) => Err(err(expr, "this can find nothing, so it must be stored first")
+                .help("put it on its own line, like `Channel found = find in ...`, with an `if nothing` block below")),
+            ExprKind::New(type_name, given) => {
+                let fields: Vec<(String, Type)> = if let Some(f) = self.types.get(type_name) {
+                    f.clone()
+                } else if let Some(c) = self.classes.get(type_name) {
+                    c.fields.iter().map(|(n, t, _)| (n.clone(), t.clone())).collect()
+                } else {
+                    let names: Vec<&str> = self.types.keys().chain(self.classes.keys()).map(String::as_str).collect();
+                    let e = err(expr, format!("unknown type `{type_name}`"));
+                    return Err(match closest(type_name, names) {
+                        Some(s) => e.help(format!("did you mean `{s}`?")),
+                        None => e.help("describe it first with `type` or `class`"),
+                    });
+                };
+                let what = if self.classes.contains_key(type_name) { "input" } else { "field" };
+                let mut parts = Vec::new();
+                for (fname, ftok, value) in given {
+                    let Some((_, fty)) = fields.iter().find(|(n, _)| n == fname) else {
+                        let names: Vec<&str> = fields.iter().map(|(n, _)| n.as_str()).collect();
+                        let e = tok_err(ftok, format!("a {type_name} has no {what} `{fname}`"));
+                        return Err(match closest(fname, names.iter().copied()) {
+                            Some(s) => e.help(format!("did you mean `{s}`?")),
+                            None => e.help(format!("its {what}s are: {}", names.join(", "))),
+                        });
+                    };
+                    if given.iter().filter(|(n, _, _)| n == fname).count() > 1 {
+                        return Err(tok_err(ftok, format!("`{fname}` is given twice")));
+                    }
+                    let code = self.expect(value, fty)?;
+                    parts.push(format!("{}: {code}", ident(fname)));
+                }
+                for (n, t) in &fields {
+                    if matches!(t, Type::Maybe(_)) && !given.iter().any(|(g, _, _)| g == n) {
+                        parts.push(format!("{}: None", ident(n)));
+                    }
+                }
+                let missing: Vec<&str> = fields.iter().filter(|(n, t)| !matches!(t, Type::Maybe(_)) && !given.iter().any(|(g, _, _)| g == n)).map(|(n, _)| n.as_str()).collect();
+                if !missing.is_empty() {
+                    return Err(err(expr, format!("a new {type_name} needs a value for: {}", missing.join(", ")))
+                        .help(format!("add them after `with`, like `{} ...`", missing[0])));
+                }
+                Ok((format!("{type_name} {{ {} }}", parts.join(", ")), Type::Named(type_name.clone())))
+            }
+            ExprKind::EmptyList => match want {
+                Some(t @ Type::List(item)) => Ok((format!("Vec::<{}>::new()", item.rust()), t.clone())),
+                _ => Err(err(expr, "BLAST cannot tell what kind of list this is").help("store it first: `List of Text names = empty list`")),
+            },
+            ExprKind::List(items) => {
+                let Some(Type::List(item_ty)) = want else {
+                    return Err(err(expr, "BLAST cannot tell what kind of list this is").help("store it first: `List of Text names = list \"a\", \"b\"`"));
+                };
+                let item_ty = (**item_ty).clone();
+                let mut codes = Vec::new();
+                for item in items {
+                    codes.push(self.expect(item, &item_ty)?);
+                }
+                Ok((format!("vec![{}]", codes.join(", ")), Type::List(Box::new(item_ty))))
+            }
+            ExprKind::Call(name, args) => self.function_call(expr, name, args),
+            ExprKind::Compare(op, left, right) => self.compare(*op, left, right),
+            ExprKind::IsEmpty(value, negated) => {
+                let (code, ty) = self.place_or_value(value)?;
+                if !matches!(ty, Type::Text | Type::List(_)) {
+                    return Err(err(value, format!("only a text or a list can be empty, and this is a {}", ty.show())));
+                }
+                let not = if *negated { "!" } else { "" };
+                Ok((format!("{not}{code}.is_empty()"), Type::Boolean))
+            }
+            ExprKind::HasNoItems(value) => {
+                let (code, ty) = self.place_or_value(value)?;
+                if !matches!(ty, Type::List(_)) {
+                    return Err(err(value, format!("`has no items` is for lists, and this is a {}", ty.show())).help("for a text, write `is empty`"));
+                }
+                Ok((format!("{code}.is_empty()"), Type::Boolean))
+            }
+            ExprKind::And(a, b) | ExprKind::Or(a, b) => {
+                let ca = self.condition(a)?;
+                let cb = self.condition(b)?;
+                let op = if matches!(expr.kind, ExprKind::And(..)) { "&&" } else { "||" };
+                Ok((format!("({ca} {op} {cb})"), Type::Boolean))
+            }
+            ExprKind::Not(inner) => {
+                let c = self.condition(inner)?;
+                Ok((format!("!({c})"), Type::Boolean))
+            }
+        }
+    }
+
+    /// A query block: start from a list, then each step changes it.
+    fn query(&mut self, source: &Expr, steps: &[Step]) -> Result<(String, Type), Error> {
+        let (src, item) = self.list_of(source, "`from`")?;
+        let mut item = item;
+        // The query works with references to the items, and only copies
+        // what is left at the end (or what `select` makes). Numbers are as
+        // cheap to copy as a reference, and sort faster as themselves.
+        let small = matches!(item, Type::Number | Type::Id | Type::Boolean);
+        // The source list is not used after the query: take it over and
+        // filter it in place, like Rust's `into_iter().filter().collect()`.
+        let moved = match &source.kind {
+            ExprKind::Name(n) => {
+                self.closures == 0
+                    && self.movable.contains(n)
+                    && self.lookup(n).is_some_and(|v| v.owned && !v.signal)
+            }
+            _ => false,
+        };
+        let mut refs = !small && !moved;
+        // A first `where` filters while collecting: one pass instead of two.
+        let mut steps = steps;
+        let mut filter = String::new();
+        if let Some(Step {
+            kind: StepKind::Where(cond),
+            ..
+        }) = steps.first()
+        {
+            let (v, c) = self.item_condition(&item, cond)?;
+            filter = format!(".filter(|{v}| {c})");
+            steps = &steps[1..];
+        }
+        let mut code = if moved {
+            format!(
+                "{{\n    let __src = {src};\n    let mut __q: Vec<{}> = __src.into_iter(){filter}.collect();\n",
+                item.rust()
+            )
+        } else if small {
+            format!(
+                "{{\n    let __src = &{src};\n    let mut __q: Vec<{}> = __src.iter(){filter}.copied().collect();\n",
+                item.rust()
+            )
+        } else {
+            format!(
+                "{{\n    let __src = &{src};\n    let mut __q: Vec<&{}> = __src.iter(){filter}.collect();\n",
+                item.rust()
+            )
+        };
+        for step in steps {
+            match &step.kind {
+                StepKind::Where(cond) => {
+                    let (v, c) = self.item_condition(&item, cond)?;
+                    writeln!(code, "    __q.retain(|{v}| {c});").unwrap();
+                }
+                StepKind::Sort(key, order) => {
+                    // A field or the item itself is compared in place; anything
+                    // else is worked out once per item.
+                    let va = self.enter_item(&item);
+                    let in_place_a = self.borrowable(key);
+                    let computed = self.expr(key, None);
+                    self.leave_item();
+                    let vb = self.enter_item(&item);
+                    let in_place_b = self.borrowable(key);
+                    let computed_b = self.expr(key, None);
+                    self.leave_item();
+                    let (k, kty) = computed?;
+                    let family = match kty {
+                        Type::Number | Type::Id | Type::Decimal => "number",
+                        Type::Text => "text",
+                        _ => {
+                            return Err(err(key, format!("a {} cannot be sorted", kty.show()))
+                                .help("sort by a number, an Id or a text, like `sort by name`"));
+                        }
+                    };
+                    let mut descending = false;
+                    if let Some((o, otok)) = order {
+                        let fits = if family == "text" {
+                            matches!(o.words(), "a to z" | "z to a")
+                        } else {
+                            !matches!(o.words(), "a to z" | "z to a")
+                        };
+                        if !fits {
+                            let fix = if family == "text" {
+                                "for a text, write `a to z` or `z to a`"
+                            } else {
+                                "for a number, write `lowest first`, `highest first`, `oldest first` or `newest first`"
+                            };
+                            return Err(Error::new(
+                                otok.line,
+                                otok.col,
+                                o.words().len(),
+                                format!("a {} cannot be sorted `{}`", kty.show(), o.words()),
+                            )
+                            .help(fix));
+                        }
+                        descending = o.descending();
+                    }
+                    // Equal numbers cannot be told apart, so sorting numbers by
+                    // themselves may use the faster unstable sort.
+                    let by_itself = matches!(&key.kind, ExprKind::Name(n) if n == "item")
+                        && matches!(item, Type::Number | Type::Id | Type::Boolean);
+                    let sort = if by_itself {
+                        "sort_unstable_by"
+                    } else {
+                        "sort_by"
+                    };
+                    if kty == Type::Decimal {
+                        // Decimals have a total order through `total_cmp`.
+                        let (pa, pb) = match (in_place_a, in_place_b) {
+                            (Some((pa, _)), Some((pb, _))) => (pa, pb),
+                            _ => (k.clone(), computed_b?.0),
+                        };
+                        let (first, second) = if descending { (pb, pa) } else { (pa, pb) };
+                        writeln!(
+                            code,
+                            "    __q.sort_by(|{va}, {vb}| {first}.total_cmp(&{second}));"
+                        )
+                        .unwrap();
+                        continue;
+                    }
+                    match (in_place_a, in_place_b) {
+                        (Some((pa, _)), Some((pb, _))) => {
+                            let (first, second) = if descending { (pb, pa) } else { (pa, pb) };
+                            writeln!(code, "    __q.{sort}(|{va}, {vb}| {first}.cmp(&{second}));")
+                                .unwrap();
+                        }
+                        _ if descending => {
+                            writeln!(
+                                code,
+                                "    __q.sort_by_cached_key(|{va}| std::cmp::Reverse({k}));"
+                            )
+                            .unwrap();
+                        }
+                        _ => {
+                            writeln!(code, "    __q.sort_by_cached_key(|{va}| {k});").unwrap();
+                        }
+                    }
+                }
+                StepKind::Take(n) | StepKind::Skip(n) => {
+                    let n = self.expect(n, &Type::Number)?;
+                    if matches!(step.kind, StepKind::Take(_)) {
+                        writeln!(code, "    __q.truncate(({n}).max(0) as usize);").unwrap();
+                    } else {
+                        writeln!(
+                            code,
+                            "    __q.drain(..(({n}).max(0) as usize).min(__q.len()));"
+                        )
+                        .unwrap();
+                    }
+                }
+                StepKind::Select(e) => {
+                    let v = self.enter_item(&item);
+                    let result = self.expr(e, None);
+                    self.leave_item();
+                    let (c, ty) = result?;
+                    if ty == Type::Nothing {
+                        return Err(err(e, "this gives nothing to select"));
+                    }
+                    writeln!(
+                        code,
+                        "    let mut __q: Vec<{}> = __q.iter().map(|{v}| {c}).collect();",
+                        ty.rust()
+                    )
+                    .unwrap();
+                    item = ty;
+                    refs = false;
+                }
+                StepKind::Distinct => {
+                    let amp = if refs { "&" } else { "" };
+                    writeln!(
+                        code,
+                        "    let mut __seen: Vec<{amp}{}> = Vec::new();",
+                        item.rust()
+                    )
+                    .unwrap();
+                    code.push_str("    __q.retain(|__x| if __seen.contains(__x) { false } else { __seen.push(__x.clone()); true });\n");
+                }
+            }
+        }
+        if refs {
+            writeln!(
+                code,
+                "    __q.into_iter().cloned().collect::<Vec<{}>>()",
+                item.rust()
+            )
+            .unwrap();
+        } else {
+            code.push_str("    __q\n");
+        }
+        code.push('}');
+        Ok((code, Type::List(Box::new(item))))
+    }
+
+    /// A text as a `&str`, without copying it: a literal stays a literal, a
+    /// name or field is borrowed.
+    fn text_view(&mut self, expr: &Expr, code: &str) -> String {
+        if let ExprKind::Text(parts) = &expr.kind
+            && let [TextPart::Lit(s)] = parts.as_slice()
+        {
+            return format!("{s:?}");
+        }
+        match self.borrowable(expr) {
+            Some((path, Type::Text)) => format!("{path}.as_str()"),
+            _ => format!("({code}).as_str()"),
+        }
+    }
+
+    fn compare(&mut self, op: Cmp, left: &Expr, right: &Expr) -> Result<(String, Type), Error> {
+        let (lcode, lty) = self.expr(left, None)?;
+        if let Type::Maybe(inner) = &lty {
+            return Err(err(
+                left,
+                "this is optional, so it can be missing, and then there is nothing to compare",
+            )
+            .help(format!(
+                "store it first, with an `if nothing` block below: `{} value = ...`",
+                inner.show()
+            )));
+        }
+        match op {
+            Cmp::Contains => {
+                return match &lty {
+                    Type::Text => {
+                        let r = self.expect(right, &Type::Text)?;
+                        let l = self.text_view(left, &lcode);
+                        let r = self.text_view(right, &r);
+                        Ok((format!("{l}.contains({r})"), Type::Boolean))
+                    }
+                    Type::List(item) => {
+                        let item = (**item).clone();
+                        let r = self.expect(right, &item)?;
+                        let (list, _) = self.place_or_value(left)?;
+                        Ok((format!("{list}.contains(&{r})"), Type::Boolean))
+                    }
+                    _ => Err(err(
+                        left,
+                        format!(
+                            "`contains` is for texts and lists, and this is a {}",
+                            lty.show()
+                        ),
+                    )),
+                };
+            }
+            Cmp::StartsWith | Cmp::EndsWith => {
+                if lty != Type::Text {
+                    return Err(err(
+                        left,
+                        format!(
+                            "only a text starts or ends with something, and this is a {}",
+                            lty.show()
+                        ),
+                    ));
+                }
+                let r = self.expect(right, &Type::Text)?;
+                let l = self.text_view(left, &lcode);
+                let r = self.text_view(right, &r);
+                let method = if op == Cmp::StartsWith {
+                    "starts_with"
+                } else {
+                    "ends_with"
+                };
+                return Ok((format!("{l}.{method}({r})"), Type::Boolean));
+            }
+            _ => {}
+        }
+        // Compare like with like; a plain number on the right follows the left side (Id or Number).
+        let (mut rcode, rty) = self.expr(right, Some(&lty))?;
+        // A Number and a Decimal compare as Decimals.
+        let mut lcode = lcode;
+        let mut lty = lty;
+        if lty.numeric() && rty.numeric() && lty != rty {
+            if lty == Type::Number {
+                lcode = format!("({lcode} as f64)");
+            } else {
+                rcode = format!("({rcode} as f64)");
+            }
+            lty = Type::Decimal;
+        }
+        let rty = if rty.numeric() && lty == Type::Decimal {
+            Type::Decimal
+        } else {
+            rty
+        };
+        if lty != rty {
+            return Err(err(
+                right,
+                format!("a {} cannot be compared with a {}", lty.show(), rty.show()),
+            ));
+        }
+        let symbol = match op {
+            Cmp::Is => "==",
+            Cmp::IsNot => "!=",
+            Cmp::MoreThan => ">",
+            Cmp::LessThan => "<",
+            Cmp::AtLeast => ">=",
+            Cmp::AtMost => "<=",
+            _ => unreachable!(),
+        };
+        if !matches!(op, Cmp::Is | Cmp::IsNot)
+            && !matches!(lty, Type::Number | Type::Id | Type::Decimal)
+        {
+            return Err(err(
+                left,
+                format!(
+                    "only numbers can be more or less, and this is a {}",
+                    lty.show()
+                ),
+            ));
+        }
+        if lty == Type::Text {
+            // Compare texts where they are, without copying them.
+            let l = self.text_view(left, &lcode);
+            let r = self.text_view(right, &rcode);
+            return Ok((format!("({l} {symbol} {r})"), Type::Boolean));
+        }
+        Ok((format!("({lcode} {symbol} {rcode})"), Type::Boolean))
+    }
+}
+
+/// Does this block always leave (with `return`, `stop` or `fail`)?
+fn diverges(stmts: &[Stmt]) -> bool {
+    match stmts.last() {
+        Some(Stmt::Return { .. }) | Some(Stmt::Stop { .. }) | Some(Stmt::Fail { .. }) => true,
+        Some(Stmt::If {
+            branches,
+            otherwise: Some(other),
+            ..
+        }) => branches.iter().all(|(_, b)| diverges(b)) && diverges(other),
+        _ => false,
+    }
+}

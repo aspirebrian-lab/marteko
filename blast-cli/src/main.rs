@@ -1,0 +1,74 @@
+//! The `blast` command.
+//!
+//! ```text
+//! blast new <name>   create a new BLAST app in a new folder (--rust: a Rust app)
+//! blast dev          build, serve and reload on every change
+//! blast build        build an optimised app into dist/
+//! blast run <file>   run a .blast program
+//! ```
+//!
+//! Install it once from the BLAST folder: `cargo install --path blast-cli`.
+
+mod build;
+mod config;
+mod dev;
+mod lang;
+mod new;
+mod server;
+
+use std::process::ExitCode;
+
+const HELP: &str = "\
+BLAST: a readable language and a fast frontend framework
+
+Usage:
+  blast new <name>    Create a new app in the folder <name>, written in BLAST
+  blast new <name> --rust   The same, written in Rust
+  blast dev           Build the app, serve it, and reload on every change
+  blast build         Build an optimised version into dist/
+
+  blast run <file>    Check a .blast program, turn it into Rust and run it
+  blast check <file>  Only check a .blast program
+  blast rust <file>   Show the Rust code BLAST makes from a .blast program
+  blast help          Show this help
+
+Run `blast dev` and `blast build` inside an app folder (where Blast.toml is).";
+
+fn main() -> ExitCode {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let result = match args.first().map(String::as_str) {
+        Some("new") => {
+            let rust = args.iter().any(|a| a == "--rust");
+            match args.iter().skip(1).find(|a| !a.starts_with("--")) {
+                Some(name) => new::run(name, rust),
+                None => Err("Give the app a name: blast new my-app".into()),
+            }
+        }
+        Some("dev") => dev::run(),
+        Some("build") => build::run(),
+        Some(cmd @ ("run" | "check" | "rust")) => match args.get(1) {
+            Some(file) => match cmd {
+                "run" => lang::run(file),
+                "check" => lang::check(file),
+                _ => lang::rust(file),
+            },
+            None => Err(format!("Which file? For example: blast {cmd} hello.blast")),
+        },
+        Some("--version" | "-V") => {
+            println!("blast {}", env!("CARGO_PKG_VERSION"));
+            Ok(())
+        }
+        None | Some("help" | "--help" | "-h") => {
+            println!("{HELP}");
+            Ok(())
+        }
+        Some(other) => Err(format!("Unknown command `{other}`.\n\n{HELP}")),
+    };
+    match result {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(message) => {
+            eprintln!("\nerror: {message}");
+            ExitCode::FAILURE
+        }
+    }
+}

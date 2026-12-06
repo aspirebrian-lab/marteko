@@ -1,0 +1,26 @@
+// Records and text: 524288 people with a name, then search, count and sort by name.
+type Person
+    Number id
+    Text name
+    Number age
+
+List of Person people = empty list
+repeat 524288 times with Number n
+    Number age = n * 7 - n * 3
+    Person someone = new Person with id n, name "person {n}", age age
+    add someone to people
+
+Person found = find in people where name is "person 99999"
+    if nothing
+        print "not found"
+        stop
+print age of found
+print count of people where age is more than 300000
+List of Text first =
+    from people
+    where age is at least 100
+    sort by name, a to z
+    take 3
+    select name
+for each Text name in first
+    print name

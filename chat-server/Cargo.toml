@@ -1,0 +1,10 @@
+[package]
+name = "chat-server"
+description = "A small chat backend: a JSON API and live events."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+blast = { path = "../blast" }
+chat-shared = { path = "../chat-shared" }

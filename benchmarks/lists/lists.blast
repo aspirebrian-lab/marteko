@@ -1,0 +1,16 @@
+// Lists: build a list of four million numbers, then filter, sort and transform it.
+List of Number numbers = empty list
+repeat 4194304 times with Number n
+    add n to numbers
+
+List of Number picked =
+    from numbers
+    where item is more than 1000
+    sort by item, highest first
+    take 100000
+    select item * 3
+print count of picked
+Number total = 0
+for each Number p in picked
+    set total to total + p
+print total

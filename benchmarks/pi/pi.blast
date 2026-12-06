@@ -1,0 +1,11 @@
+// Decimals: pi from the Leibniz series, 200 million terms. Pure floating point.
+Decimal total = 0
+Decimal sign = 1
+repeat 200000000 times with Number k
+    Number divisor = 2 * k - 1
+    Decimal term = sign / divisor
+    set total to total + term
+    set sign to 0 - sign
+Decimal pi = total * 4
+Decimal scaled = pi * 1000000000
+print round of scaled

@@ -1,0 +1,9 @@
+[package]
+name = "chat-shared"
+description = "Types shared by the chat server and the chat app."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+blast = { path = "../blast" }
