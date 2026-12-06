@@ -8,19 +8,43 @@ use crate::lexer::{Line, StrPart, Tok, Token};
 // The tree
 // ----------------------------------------------------------------------
 
+/// What stands before a name in a type.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum TypeLink {
+    Start,
+    Of,
+    And,
+}
+
+/// A type as it is written: `Text`, `List of Channel`, `Pair of Text and Number`.
+/// Only the compiler knows how many types `Pair` takes, so it decides what
+/// each `and` belongs to; the parser keeps the names in a row.
 #[derive(Clone, Debug)]
-pub enum TypeExpr {
-    Named(String, Token),
-    List(Box<TypeExpr>, Token),
+pub struct TypeExpr {
+    pub words: Vec<(TypeLink, String, Token)>,
 }
 
 impl TypeExpr {
     pub fn token(&self) -> &Token {
-        match self {
-            TypeExpr::Named(_, t) | TypeExpr::List(_, t) => t,
-        }
+        &self.words[0].2
+    }
+
+    /// The type as text, as it was written.
+    pub fn show(&self) -> String {
+        self.words
+            .iter()
+            .map(|(link, name, _)| match link {
+                TypeLink::Start => name.clone(),
+                TypeLink::Of => format!(" of {name}"),
+                TypeLink::And => format!(" and {name}"),
+            })
+            .collect()
     }
 }
+
+/// The names after `of` in `type Pair of Left and Right`: each one stands for
+/// any type.
+pub type TypeParams = Vec<(String, Token)>;
 
 #[derive(Clone, Debug)]
 pub struct Field {
@@ -46,6 +70,7 @@ pub struct Listen {
 pub struct TypeDef {
     pub name: String,
     pub tok: Token,
+    pub type_params: TypeParams,
     pub fields: Vec<Field>,
 }
 
@@ -62,6 +87,7 @@ pub struct Case {
 pub struct ChoiceDef {
     pub name: String,
     pub tok: Token,
+    pub type_params: TypeParams,
     pub cases: Vec<Case>,
 }
 
@@ -76,6 +102,7 @@ pub struct CheckBranch {
 pub struct Function {
     pub name: String,
     pub tok: Token,
+    pub type_params: TypeParams,
     pub params: Vec<Field>,
     pub returns: Option<TypeExpr>,
     /// Marked `can fail`: callers must handle a failure.
@@ -96,6 +123,7 @@ pub struct Keep {
 pub struct ClassDef {
     pub name: String,
     pub tok: Token,
+    pub type_params: TypeParams,
     pub inputs: Vec<Field>,
     pub keep: Vec<Keep>,
     pub methods: Vec<Function>,
@@ -597,6 +625,7 @@ fn parse_type_def(lines: &[Line], i: &mut usize) -> Result<TypeDef, Error> {
     let mut c = Cursor::new(&line.tokens, line.number);
     c.expect_word("type")?;
     let (name, tok) = c.type_name()?;
+    let type_params = c.type_params()?;
     c.end()?;
     *i += 1;
     let end = child_block_range(lines, *i, line.indent);
@@ -625,7 +654,12 @@ fn parse_type_def(lines: &[Line], i: &mut usize) -> Result<TypeDef, Error> {
         });
         *i += 1;
     }
-    Ok(TypeDef { name, tok, fields })
+    Ok(TypeDef {
+        name,
+        tok,
+        type_params,
+        fields,
+    })
 }
 
 /// `choice Shape`, its cases one step in, and the fields of a case one step further.
@@ -634,6 +668,7 @@ fn parse_choice(lines: &[Line], i: &mut usize) -> Result<ChoiceDef, Error> {
     let mut c = Cursor::new(&line.tokens, line.number);
     c.expect_word("choice")?;
     let (name, tok) = c.type_name()?;
+    let type_params = c.type_params()?;
     c.end()?;
     *i += 1;
     let end = child_block_range(lines, *i, line.indent);
@@ -690,7 +725,12 @@ fn parse_choice(lines: &[Line], i: &mut usize) -> Result<ChoiceDef, Error> {
             ),
         );
     }
-    Ok(ChoiceDef { name, tok, cases })
+    Ok(ChoiceDef {
+        name,
+        tok,
+        type_params,
+        cases,
+    })
 }
 
 /// `check name` and the `is ...` and `otherwise` blocks below it.
@@ -779,6 +819,7 @@ fn parse_function(lines: &[Line], i: &mut usize) -> Result<Function, Error> {
     let mut c = Cursor::new(&header.tokens, header.number);
     c.expect_word("function")?;
     let (name, tok) = c.name("a function name")?;
+    let type_params = c.type_params()?;
     c.end()?;
     *i += 1;
 
@@ -828,6 +869,7 @@ fn parse_function(lines: &[Line], i: &mut usize) -> Result<Function, Error> {
     Ok(Function {
         name,
         tok,
+        type_params,
         params,
         returns,
         can_fail,
@@ -842,6 +884,7 @@ fn parse_class(lines: &[Line], i: &mut usize, program: &mut Program) -> Result<C
     let mut c = Cursor::new(&header.tokens, header.number);
     c.expect_word("class")?;
     let (name, tok) = c.type_name()?;
+    let type_params = c.type_params()?;
     c.end()?;
     *i += 1;
 
@@ -911,6 +954,7 @@ fn parse_class(lines: &[Line], i: &mut usize, program: &mut Program) -> Result<C
     Ok(ClassDef {
         name,
         tok,
+        type_params,
         inputs,
         keep,
         methods,
@@ -1795,13 +1839,40 @@ impl<'a> Cursor<'a> {
     }
 
     fn type_expr(&mut self) -> Result<TypeExpr, Error> {
-        let (name, tok) = self.type_name()?;
-        if name == "List" {
-            self.expect_word("of")
-                .map_err(|e| e.help("write `List of Channel`"))?;
-            return Ok(TypeExpr::List(Box::new(self.type_expr()?), tok));
+        let mut words = Vec::new();
+        let mut link = TypeLink::Start;
+        loop {
+            let (name, tok) = self.type_name()?;
+            let list = name == "List";
+            words.push((link, name, tok));
+            link = if self.eat_word("of") {
+                TypeLink::Of
+            } else if list {
+                return Err(self
+                    .error("expected `of` here")
+                    .help("write `List of Channel`"));
+            } else if words.len() > 1 && self.eat_word("and") {
+                TypeLink::And
+            } else {
+                return Ok(TypeExpr { words });
+            };
         }
-        Ok(TypeExpr::Named(name, tok))
+    }
+
+    /// `of Item`, or `of Left and Right`, after the name of something new.
+    fn type_params(&mut self) -> Result<TypeParams, Error> {
+        let mut params = Vec::new();
+        if self.eat_word("of") {
+            loop {
+                params.push(self.type_name().map_err(|e| {
+                    e.help("a name that stands for any type, with a capital letter: `of Item`")
+                })?);
+                if !self.eat_word("and") {
+                    break;
+                }
+            }
+        }
+        Ok(params)
     }
 
     // or := and ("or" and)*

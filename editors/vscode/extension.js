@@ -189,6 +189,11 @@ function complete(doc) {
       } else if (/^\S/.test(line)) {
         choice = null;
       }
+      // `type Pair of Left and Right`: the names that stand for any type.
+      m = /^(?:type|choice|class|function)\s+\w+\s+of\s+([A-Z]\w*(?:\s+and\s+[A-Z]\w*)*)/.exec(line);
+      for (const p of m ? m[1].split(/\s+and\s+/) : []) {
+        add(p, vscode.CompletionItemKind.TypeParameter, "any type");
+      }
       // `Text name`, `List of Channel channels`: a name with its type.
       // Texts and comments are left out: "You chose" is not a name.
       const code = line.replace(/"[^"]*"?/g, '""').replace(/\/\/.*$/, "");

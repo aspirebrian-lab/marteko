@@ -73,6 +73,12 @@ and `check shape` with an `is Circle` block per case; the compiler refuses a
 `if shape is a Circle`. They become a Rust `enum` and `match` (programs only,
 not yet on pages).
 
+Any type: `type Box of Item`, `choice Answer of Value`, `class Stack of Item`
+and `function largest of Item`; two with `type Pair of Left and Right`. You say
+what it is where you store it (`Box of Number box`), and a call works it out by
+itself. A function that prints, sorts or compares its `Item` only takes types
+that can do that. They become Rust generics (programs only, not yet on pages).
+
 Speed: `repeat`, `Decimal`, `/` and `round of`; the compiler borrows and moves
 instead of copying. On the benchmarks in `benchmarks/`, BLAST is as fast as
 hand-written Rust (`cargo run -p blast-bench --release`).

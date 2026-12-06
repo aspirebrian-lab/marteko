@@ -167,8 +167,8 @@ impl Compiler {
         match ty {
             Type::Number | Type::Id | Type::Text | Type::Boolean | Type::Decimal => true,
             Type::List(t) => self.json_able(t),
-            Type::Named(n) => self.types.contains_key(n),
-            Type::Nothing => false,
+            Type::Named(n, _) => self.types.contains_key(n),
+            Type::Nothing | Type::Param(_) => false,
             Type::Maybe(t) => self.json_able(t),
         }
     }
@@ -425,7 +425,7 @@ impl Compiler {
             }};
 {body}        }});
     }}",
-                listen_type_name(&listen.ty)
+                listen.ty.show()
             )
             .unwrap();
         }
@@ -472,7 +472,7 @@ impl Compiler {
     fn has_class(&self, ty: &Type) -> bool {
         match ty {
             Type::List(t) => self.has_class(t),
-            Type::Named(n) => self.classes.contains_key(n),
+            Type::Named(n, _) => self.classes.contains_key(n),
             _ => false,
         }
     }
@@ -627,7 +627,7 @@ impl Compiler {
     fn key_of(&self, item: &Type) -> String {
         match item {
             Type::Number | Type::Id | Type::Text | Type::Boolean => "__x.clone()".into(),
-            Type::Named(n)
+            Type::Named(n, _)
                 if self.types.get(n).is_some_and(|f| {
                     f.iter().any(|(name, t)| {
                         name == "id" && matches!(t, Type::Id | Type::Number | Type::Text)
@@ -855,12 +855,5 @@ impl Compiler {
             }
             (_, PropValue::Word(_, _)) => unreachable!("only `style` takes a word"),
         }
-    }
-}
-
-fn listen_type_name(ty: &crate::parser::TypeExpr) -> String {
-    match ty {
-        crate::parser::TypeExpr::Named(n, _) => n.clone(),
-        crate::parser::TypeExpr::List(t, _) => format!("List of {}", listen_type_name(t)),
     }
 }

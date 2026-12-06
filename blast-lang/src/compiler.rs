@@ -4,7 +4,7 @@
 //! expression returns its Rust code and its BLAST type. Whenever something
 //! does not add up, the walk stops with an error that says how to fix it.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::fmt::Write as _;
 
 use crate::error::{Error, closest};
@@ -14,7 +14,9 @@ use crate::parser::{
     Program,
     Rounding, STATEMENT_WORDS, Step, StepKind, Stmt, TextPart, TypeDef, TypeExpr,
 };
+use generics::{Bindings, Can, rust_args, rust_bounds};
 
+mod generics;
 mod page;
 mod usage;
 
@@ -27,8 +29,10 @@ pub enum Type {
     Text,
     Boolean,
     List(Box<Type>),
-    /// A `type` or a `class`.
-    Named(String),
+    /// A `type`, `choice` or `class`, and what comes after its `of`.
+    Named(String, Vec<Type>),
+    /// `Item` inside something described with `of Item`: any type.
+    Param(String),
     /// What a function without `returns:` gives back.
     Nothing,
     /// An `optional` field: it can be missing.
@@ -44,7 +48,12 @@ impl Type {
             Type::Boolean => "Boolean".into(),
             Type::Decimal => "Decimal".into(),
             Type::List(t) => format!("List of {}", t.show()),
-            Type::Named(n) => n.clone(),
+            Type::Named(n, args) if args.is_empty() => n.clone(),
+            Type::Named(n, args) => {
+                let list: Vec<String> = args.iter().map(Type::show).collect();
+                format!("{n} of {}", list.join(" and "))
+            }
+            Type::Param(n) => n.clone(),
             Type::Nothing => "nothing".into(),
             Type::Maybe(t) => format!("optional {}", t.show()),
         }
@@ -58,7 +67,8 @@ impl Type {
             Type::Boolean => "bool".into(),
             Type::Decimal => "f64".into(),
             Type::List(t) => format!("Vec<{}>", t.rust()),
-            Type::Named(n) => n.clone(),
+            Type::Named(n, args) => format!("{n}{}", rust_args(args)),
+            Type::Param(n) => n.clone(),
             Type::Nothing => "()".into(),
             Type::Maybe(t) => format!("Option<{}>", t.rust()),
         }
@@ -91,7 +101,7 @@ const RUST_KEYWORDS: &[&str] = &[
 /// Names Rust already uses for its own types: a BLAST type with such a name
 /// would break the Rust that BLAST writes.
 const RUST_TYPE_NAMES: &[&str] = &[
-    "Option", "Some", "None", "Result", "Ok", "Err", "String", "Vec", "Box", "Self",
+    "Option", "Some", "None", "Result", "Ok", "Err", "String", "Vec", "Self",
 ];
 
 fn rust_name_error(name: &str, tok: &Token) -> Error {
@@ -174,6 +184,8 @@ impl Var {
 
 #[derive(Clone)]
 struct Signature {
+    /// The names after `of`: any type, decided by each call.
+    type_params: Vec<String>,
     params: Vec<(String, Type)>,
     /// Per input: borrowed (`&T`) because the function never changes it.
     by_ref: Vec<bool>,
@@ -238,6 +250,21 @@ struct Compiler {
     movable: HashSet<String>,
     /// Above 0, nothing is moved (inside a `try` block, whose names live on below it).
     moves_off: usize,
+    /// The names after `of`, for every type, choice, case and class that has them.
+    type_params: HashMap<String, Vec<String>>,
+    /// Which of those end up in a value: (type, name).
+    used_params: HashSet<(String, String)>,
+    /// The names that stand for any type in the code being compiled.
+    params_here: Vec<String>,
+    /// The function being compiled: `largest`, or `Stack.push`.
+    current: String,
+    /// What each function needs its types to be able to do.
+    needs: HashMap<String, BTreeSet<(String, Can)>>,
+    needs_grew: bool,
+    /// Which types are filled in where, to find types that never stop growing.
+    edges: Vec<generics::Edge>,
+    /// The file being compiled.
+    file: String,
 }
 
 /// The Rust code BLAST made, and whether it is a page app.
@@ -313,13 +340,30 @@ pub fn compile(programs: &[(String, Program)]) -> Result<Compiled, Error> {
         }
     }
     for (file, p) in programs {
+        let owners = p
+            .types
+            .iter()
+            .map(|d| (&d.name, &d.type_params))
+            .chain(p.classes.iter().map(|d| (&d.name, &d.type_params)))
+            .chain(p.choices.iter().flat_map(|d| {
+                std::iter::once(&d.name)
+                    .chain(d.cases.iter().map(|case| &case.name))
+                    .map(move |name| (name, &d.type_params))
+            }));
+        for (owner, params) in owners {
+            c.learn_params(owner, params).map_err(|e| e.in_file(file))?;
+        }
+    }
+    for (file, p) in programs {
         for def in &p.types {
+            c.params_here = generics::names(&def.type_params);
             let fields = c
                 .fields(&def.fields, "field")
                 .map_err(|e| e.in_file(file))?;
             c.types.insert(def.name.clone(), fields);
         }
         for def in &p.choices {
+            c.params_here = generics::names(&def.type_params);
             for case in &def.cases {
                 if !case.fields.is_empty() {
                     let fields = c
@@ -330,9 +374,11 @@ pub fn compile(programs: &[(String, Program)]) -> Result<Compiled, Error> {
             }
         }
         for def in &p.classes {
+            c.params_here = generics::names(&def.type_params);
             let info = c.class_info(def).map_err(|e| e.in_file(file))?;
             c.classes.insert(def.name.clone(), info);
         }
+        c.params_here.clear();
         for f in &p.functions {
             if c.page_mode && file == start {
                 // The functions of a page file belong to the page.
@@ -376,18 +422,21 @@ pub fn compile(programs: &[(String, Program)]) -> Result<Compiled, Error> {
         "#![allow(unused_mut, unused_variables, unused_parens, dead_code, unreachable_code, non_snake_case, unused_braces)]\n"
     )
     .unwrap();
+    c.check_generic_types(programs)?;
     // A value cannot hold itself directly: it would never end.
     for (file, p) in programs {
         let fields = p
             .types
             .iter()
-            .flat_map(|d| d.fields.iter().map(move |f| (&d.name, f)))
+            .flat_map(|d| d.fields.iter().map(move |f| (&d.name, &d.type_params, f)))
             .chain(p.choices.iter().flat_map(|d| {
                 d.cases
                     .iter()
-                    .flat_map(move |case| case.fields.iter().map(move |f| (&d.name, f)))
+                    .flat_map(|case| case.fields.iter())
+                    .map(move |f| (&d.name, &d.type_params, f))
             }));
-        for (owner, f) in fields {
+        for (owner, params, f) in fields {
+            c.params_here = generics::names(params);
             let ty = c.resolve(&f.ty).map_err(|e| e.in_file(file))?;
             if c.holds(&ty, owner, &mut HashSet::new()) {
                 return Err(tok_err(
@@ -409,17 +458,33 @@ pub fn compile(programs: &[(String, Program)]) -> Result<Compiled, Error> {
             out.push_str(&c.choice_def(def));
         }
     }
-    for (file, p) in programs {
-        for def in &p.classes {
-            out.push_str(&c.class_def(def).map_err(|e| e.in_file(file))?);
+    // What a function needs from `Item` depends on the functions it calls, so
+    // go over them again until nothing new is needed.
+    let functions = loop {
+        c.needs_grew = false;
+        c.edges.clear();
+        let mut code = String::new();
+        for (file, p) in programs {
+            c.file.clone_from(file);
+            for def in &p.classes {
+                code.push_str(&c.class_def(def).map_err(|e| e.in_file(file))?);
+            }
+            if c.page_mode && file == start {
+                continue;
+            }
+            for f in &p.functions {
+                code.push_str(&c.function(f, None).map_err(|e| e.in_file(file))?);
+            }
         }
-        if c.page_mode && file == start {
-            continue;
+        if !c.needs_grew {
+            break code;
         }
-        for f in &p.functions {
-            out.push_str(&c.function(f, None).map_err(|e| e.in_file(file))?);
-        }
+    };
+    c.check_growth()?;
+    if c.needs.values().flatten().any(|(_, can)| *can == Can::Sort) {
+        out.push_str(generics::SORT_TRAIT);
     }
+    out.push_str(&functions);
     if c.page_mode {
         out.push_str(&c.page(&programs[0].1).map_err(|e| e.in_file(start))?);
         return Ok(Compiled {
@@ -430,6 +495,8 @@ pub fn compile(programs: &[(String, Program)]) -> Result<Compiled, Error> {
     c.in_function = None;
     c.can_fail = false;
     c.class = None;
+    c.current.clear();
+    c.params_here.clear();
     c.scopes = vec![HashMap::new()];
     let body = c
         .block(&programs[0].1.main, 1)
@@ -479,43 +546,42 @@ impl Compiler {
     // Types and classes
     // ------------------------------------------------------------------
 
-    fn resolve(&self, t: &TypeExpr) -> Result<Type, Error> {
-        match t {
-            TypeExpr::List(inner, _) => Ok(Type::List(Box::new(self.resolve(inner)?))),
-            TypeExpr::Named(name, tok) => Ok(match name.as_str() {
-                "Number" => Type::Number,
-                "Id" => Type::Id,
-                "Text" => Type::Text,
-                "Boolean" => Type::Boolean,
-                "Decimal" => Type::Decimal,
-                _ if self.case_of.contains_key(name) => {
-                    let choice = &self.case_of[name];
-                    return Err(tok_err(tok, format!("`{name}` is one case of {choice}, not a type of its own"))
-                        .help(format!("write `{choice}` here, like `{choice} {} = ...`; below `check`, `is {name}` tells you which case it is", lower_first(choice))));
-                }
-                _ if self.types.contains_key(name)
-                    || self.classes.contains_key(name)
-                    || self.choices.contains_key(name) =>
-                {
-                    Type::Named(name.clone())
-                }
-                _ => {
-                    let all: Vec<&str> = BUILT_IN_TYPES
-                        .iter()
-                        .copied()
-                        .chain(self.types.keys().map(String::as_str))
-                        .chain(self.classes.keys().map(String::as_str))
-                        .chain(self.choices.keys().map(String::as_str))
-                        .filter(|n| !self.case_of.contains_key(*n))
-                        .collect();
-                    let e = tok_err(tok, format!("unknown type `{name}`"));
-                    return Err(match closest(name, all) {
-                        Some(s) => e.help(format!("did you mean `{s}`?")),
-                        None => e.help("the built-in types are Number, Id, Text, Boolean and List of ...; or describe your own with `type` or `class`"),
-                    });
-                }
-            }),
-        }
+    /// A single name in a type, without what comes after its `of`.
+    fn resolve_name(&self, name: &str, tok: &Token) -> Result<Type, Error> {
+        Ok(match name {
+            "Number" => Type::Number,
+            "Id" => Type::Id,
+            "Text" => Type::Text,
+            "Boolean" => Type::Boolean,
+            "Decimal" => Type::Decimal,
+            _ if self.params_here.iter().any(|p| p == name) => Type::Param(name.to_string()),
+            _ if self.case_of.contains_key(name) => {
+                let choice = &self.case_of[name];
+                return Err(tok_err(tok, format!("`{name}` is one case of {choice}, not a type of its own"))
+                    .help(format!("write `{choice}` here, like `{choice} {} = ...`; below `check`, `is {name}` tells you which case it is", lower_first(choice))));
+            }
+            _ if self.types.contains_key(name)
+                || self.classes.contains_key(name)
+                || self.choices.contains_key(name) =>
+            {
+                Type::Named(name.to_string(), Vec::new())
+            }
+            _ => {
+                let all: Vec<&str> = BUILT_IN_TYPES
+                    .iter()
+                    .copied()
+                    .chain(self.types.keys().map(String::as_str))
+                    .chain(self.classes.keys().map(String::as_str))
+                    .chain(self.choices.keys().map(String::as_str))
+                    .filter(|n| !self.case_of.contains_key(*n))
+                    .collect();
+                let e = tok_err(tok, format!("unknown type `{name}`"));
+                return Err(match closest(name, all) {
+                    Some(s) => e.help(format!("did you mean `{s}`?")),
+                    None => e.help("the built-in types are Number, Id, Text, Boolean and List of ...; or describe your own with `type` or `class`"),
+                });
+            }
+        })
     }
 
     fn fields(&self, fields: &[Field], what: &str) -> Result<Vec<(String, Type)>, Error> {
@@ -540,7 +606,16 @@ impl Compiler {
         Ok(out)
     }
 
-    fn signature(&self, f: &Function) -> Result<Signature, Error> {
+    fn signature(&mut self, f: &Function) -> Result<Signature, Error> {
+        let outer = self.params_here.clone();
+        self.check_params(&f.type_params, &outer)?;
+        self.params_here.extend(generics::names(&f.type_params));
+        let sig = self.read_signature(f);
+        self.params_here = outer;
+        sig
+    }
+
+    fn read_signature(&self, f: &Function) -> Result<Signature, Error> {
         let params = self.fields(&f.params, "input")?;
         // An input the function never changes is borrowed: the caller keeps
         // its value and nothing is copied.
@@ -549,7 +624,16 @@ impl Compiler {
             .iter()
             .map(|(name, ty)| self.worth_borrowing(ty) && !changed.contains(name))
             .collect();
+        for (name, tok) in &f.type_params {
+            let uses = |t: &TypeExpr| t.words.iter().any(|(_, n, _)| n == name);
+            if !f.params.iter().any(|p| uses(&p.ty)) && !f.returns.as_ref().is_some_and(uses) {
+                return Err(tok_err(tok, format!("no input of `{}` uses `{name}`", f.name)).help(
+                    format!("use it, like `input: {name} value`, or remove it after `of`"),
+                ));
+            }
+        }
         Ok(Signature {
+            type_params: generics::names(&f.type_params),
             params,
             by_ref,
             returns: match &f.returns {
@@ -564,14 +648,14 @@ impl Compiler {
     /// and a class is changed by its own functions.
     fn worth_borrowing(&self, ty: &Type) -> bool {
         match ty {
-            Type::Text | Type::List(_) => true,
-            Type::Named(n) => self.types.contains_key(n) || self.choices.contains_key(n),
+            Type::Text | Type::List(_) | Type::Param(_) => true,
+            Type::Named(n, _) => self.types.contains_key(n) || self.choices.contains_key(n),
             _ => false,
         }
     }
 
     /// Checks `input:` and `keep:` of a class and learns its functions.
-    fn class_info(&self, def: &ClassDef) -> Result<ClassInfo, Error> {
+    fn class_info(&mut self, def: &ClassDef) -> Result<ClassInfo, Error> {
         let inputs = self.fields(&def.inputs, "input")?;
         let mut fields = Vec::new();
         for k in &def.keep {
@@ -666,11 +750,10 @@ impl Compiler {
     fn holds(&self, ty: &Type, target: &str, seen: &mut HashSet<String>) -> bool {
         match ty {
             Type::Maybe(inner) => self.holds(inner, target, seen),
-            Type::Named(n) if n == target => true,
-            Type::Named(n) if seen.insert(n.clone()) => {
+            Type::Named(n, _) if n == target => true,
+            Type::Named(n, args) if seen.insert(ty.show()) => {
                 let fields_hold = |name: &str, seen: &mut HashSet<String>| {
-                    self.types
-                        .get(name)
+                    self.fields_of(name, args)
                         .is_some_and(|f| f.iter().any(|(_, t)| self.holds(t, target, seen)))
                 };
                 if let Some(cases) = self.choices.get(n) {
@@ -692,8 +775,9 @@ impl Compiler {
                 writeln!(variants, "    {},", case.name).unwrap();
                 continue;
             }
-            writeln!(variants, "    {0}({0}),", case.name).unwrap();
-            writeln!(out, "#[derive(Clone, Debug, PartialEq)]\nstruct {} {{", case.name).unwrap();
+            let args = rust_args(&self.case_args(&case.name));
+            writeln!(variants, "    {0}({0}{args}),", case.name).unwrap();
+            writeln!(out, "#[derive(Clone, Debug, PartialEq)]\nstruct {}{args} {{", case.name).unwrap();
             for (name, ty) in &self.types[&case.name] {
                 writeln!(out, "    {}: {},", ident(name), ty.rust()).unwrap();
             }
@@ -701,8 +785,9 @@ impl Compiler {
         }
         writeln!(
             out,
-            "#[derive(Clone, Debug, PartialEq)]\nenum {} {{\n{variants}}}\n",
-            def.name
+            "#[derive(Clone, Debug, PartialEq)]\nenum {}{} {{\n{variants}}}\n",
+            def.name,
+            rust_args(&self.own_args(&def.name))
         )
         .unwrap();
         out
@@ -724,7 +809,8 @@ impl Compiler {
         } else {
             "Clone, Debug, PartialEq"
         };
-        let mut out = format!("#[derive({derive})]\nstruct {} {{\n", def.name);
+        let args = rust_args(&self.own_args(&def.name));
+        let mut out = format!("#[derive({derive})]\nstruct {}{args} {{\n", def.name);
         for (name, ty) in &self.types[&def.name] {
             writeln!(out, "    {}: {},", ident(name), ty.rust()).unwrap();
         }
@@ -736,14 +822,16 @@ impl Compiler {
     }
 
     fn class_def(&mut self, def: &ClassDef) -> Result<String, Error> {
+        let args = rust_args(&self.own_args(&def.name));
+        let bounds = rust_bounds(self.params_of(&def.name));
         let mut out = format!(
-            "#[derive(Clone, Debug, PartialEq)]\nstruct {} {{\n",
+            "#[derive(Clone, Debug, PartialEq)]\nstruct {}{args} {{\n",
             def.name
         );
         for (name, ty, _) in &self.classes[&def.name].fields {
             writeln!(out, "    {}: {},", ident(name), ty.rust()).unwrap();
         }
-        writeln!(out, "}}\n\nimpl {} {{", def.name).unwrap();
+        writeln!(out, "}}\n\nimpl{bounds} {}{args} {{", def.name).unwrap();
         for f in &def.methods {
             let code = self.function(f, Some(&def.name))?;
             for line in code.lines() {
@@ -768,6 +856,12 @@ impl Compiler {
             None if self.in_page => self.page_functions[&f.name].clone(),
             None => self.functions[&f.name].clone(),
         };
+        self.current = match class {
+            Some(c) => format!("{c}.{}", f.name),
+            None => f.name.clone(),
+        };
+        self.params_here = class.map_or(Vec::new(), |c| self.params_of(c).to_vec());
+        self.params_here.extend(sig.type_params.iter().cloned());
         self.in_function = Some(sig.returns.clone());
         self.can_fail = sig.can_fail;
         self.class = class.map(str::to_string);
@@ -833,9 +927,11 @@ impl Compiler {
             (t, false) => format!(" -> {}", t.rust()),
         };
         Ok(format!(
-            "fn {}({}){ret} {{\n{body}}}\n\n",
+            "fn {}{}({}){ret}{} {{\n{body}}}\n\n",
             ident(&f.name),
-            args.join(", ")
+            rust_bounds(&sig.type_params),
+            args.join(", "),
+            self.rust_needs(&self.current)
         ))
     }
 
@@ -1174,13 +1270,13 @@ impl Compiler {
             }
             Stmt::Print { value, .. } => {
                 let (code, ty) = self.expr(value, None)?;
-                if !ty.printable() {
+                if !self.can(&ty, Can::Print) {
                     return Err(err(
                         value,
                         format!("a {} cannot be printed as a whole", ty.show()),
                     )
                     .help(match ty {
-                        Type::Named(_) => {
+                        Type::Named(..) => {
                             "print one of its fields, like `print name of channel`".to_string()
                         }
                         Type::List(_) => {
@@ -1491,7 +1587,7 @@ impl Compiler {
             }
             ExprKind::Field(base, f) => {
                 let (_, bty) = self.place_or_value(base)?;
-                matches!(&bty, Type::Named(c) if self.classes.get(c).is_some_and(|ci| ci.methods.contains_key(f)))
+                matches!(&bty, Type::Named(c, _) if self.classes.get(c).is_some_and(|ci| ci.methods.contains_key(f)))
             }
             _ => false,
         };
@@ -1550,9 +1646,9 @@ impl Compiler {
         let Some(var) = self.lookup(name).cloned() else {
             return Err(self.unknown_name(&at, name));
         };
-        let choice = match &var.ty {
-            Type::Named(n) if self.choices.contains_key(n) => n.clone(),
-            Type::Named(n) if self.case_of.contains_key(n) => {
+        let (choice, args) = match &var.ty {
+            Type::Named(n, args) if self.choices.contains_key(n) => (n.clone(), args.clone()),
+            Type::Named(n, _) if self.case_of.contains_key(n) => {
                 return Err(err(&at, format!("`{name}` is known to be {} here already", a(n)))
                     .help("you are inside `is` below another `check`; use it as it is"));
             }
@@ -1636,7 +1732,7 @@ impl Compiler {
             };
             self.next_item += 1;
             let bind = format!("__case{}", self.next_item);
-            let mut narrowed = Var::new(Type::Named(case.clone()), bind.clone());
+            let mut narrowed = Var::new(Type::Named(case.clone(), args.clone()), bind.clone());
             narrowed.readonly = var.readonly;
             narrowed.readonly_why = var.readonly_why;
             if copy {
@@ -1676,9 +1772,9 @@ impl Compiler {
             let e = err(
                 value,
                 format!(
-                    "expected a {}, but this is a {}",
-                    declared.show(),
-                    got.show()
+                    "expected {}, but this is {}",
+                    a(&declared.show()),
+                    a(&got.show())
                 ),
             );
             return Err(match (&value.kind, declared) {
@@ -1736,7 +1832,7 @@ impl Compiler {
         if got != *want {
             return Err(err(
                 expr,
-                format!("expected a {}, but this is a {}", want.show(), got.show()),
+                format!("expected {}, but this is {}", a(&want.show()), a(&got.show())),
             ));
         }
         Ok(code)
@@ -1799,8 +1895,14 @@ impl Compiler {
     }
 
     fn field_type(&self, ty: &Type, field: &str, at: &Expr) -> Result<Type, Error> {
-        let Type::Named(type_name) = ty else {
-            return Err(err(at, format!("a {} has no fields", ty.show())));
+        let Type::Named(type_name, args) = ty else {
+            let e = err(at, format!("{} has no fields", a(&ty.show())));
+            return Err(match ty {
+                Type::Param(p) => e.help(format!(
+                    "`{p}` can be any type here, so BLAST does not know its fields; write this for one type to use them"
+                )),
+                _ => e,
+            });
         };
         if self.classes.contains_key(type_name) {
             return Err(self.class_member_error(type_name, field, at));
@@ -1829,7 +1931,7 @@ impl Compiler {
                 None => e.help(format!("no case of {type_name} has a field `{field}`")),
             });
         }
-        let fields = &self.types[type_name];
+        let fields = self.fields_of(type_name, args).unwrap_or_default();
         match fields.iter().find(|(n, _)| n == field) {
             Some((_, t)) => Ok(t.clone()),
             None => {
@@ -1888,8 +1990,8 @@ impl Compiler {
     /// wanted: wrap it back into the choice.
     fn widen(&self, code: &str, got: &Type, want: &Type) -> Option<String> {
         match (got, want) {
-            (Type::Named(case), Type::Named(choice))
-                if self.case_of.get(case) == Some(choice) =>
+            (Type::Named(case, got), Type::Named(choice, want))
+                if self.case_of.get(case) == Some(choice) && got == want =>
             {
                 Some(format!("{choice}::{case}({code})"))
             }
@@ -1909,13 +2011,13 @@ impl Compiler {
         self.next_item += 1;
         let v = format!("__item{}", self.next_item);
         let mut vars = HashMap::new();
-        if let Type::Named(type_name) = item
-            && let Some(fields) = self.types.get(type_name)
+        if let Type::Named(type_name, args) = item
+            && let Some(fields) = self.fields_of(type_name, args)
         {
             for (fname, fty) in fields {
                 vars.insert(
                     fname.clone(),
-                    Var::new(fty.clone(), format!("{v}.{}", ident(fname))),
+                    Var::new(fty.clone(), format!("{v}.{}", ident(&fname))),
                 );
             }
         }
@@ -1996,7 +2098,7 @@ impl Compiler {
             }
             ExprKind::Field(base, field) => {
                 let (path, ty) = self.borrowable(base)?;
-                if matches!(&ty, Type::Named(c) if self.classes.contains_key(c)) {
+                if matches!(&ty, Type::Named(c, _) if self.classes.contains_key(c)) {
                     return None;
                 }
                 let fty = self.field_type(&ty, field, expr).ok()?;
@@ -2006,20 +2108,25 @@ impl Compiler {
         }
     }
 
-    /// Checks the inputs of a call and compiles them. A borrowed input gets a
-    /// reference instead of a copy.
+    /// Checks the inputs of a call to `key` and compiles them. A borrowed input
+    /// gets a reference instead of a copy. `b` knows the types of the class the
+    /// function belongs to. Gives the Rust `::<types>(inputs)` and the type of
+    /// the result.
     fn arguments(
         &mut self,
         expr: &Expr,
-        name: &str,
-        params: &[(String, Type)],
-        by_ref: &[bool],
+        key: &str,
+        sig: &Signature,
         args: &[Expr],
-    ) -> Result<Vec<String>, Error> {
+        want: Option<&Type>,
+        mut b: Bindings,
+    ) -> Result<(String, Type), Error> {
+        let name = key.rsplit('.').next().unwrap_or(key);
+        let Signature { params, by_ref, .. } = sig;
         if args.len() != params.len() {
             let list: Vec<String> = params
                 .iter()
-                .map(|(n, t)| format!("{} {n}", t.show()))
+                .map(|(n, t)| format!("{} {n}", t.fill(&b).show()))
                 .collect();
             let fix = if params.is_empty() {
                 "its inputs are: none, so leave out `with ...`".to_string()
@@ -2036,9 +2143,12 @@ impl Compiler {
             )
             .help(fix));
         }
+        let slots: Vec<(&Expr, &Type)> = args.iter().zip(params.iter().map(|(_, t)| t)).collect();
+        self.infer(expr, &sig.type_params, &slots, &sig.returns, want, &mut b)?;
         let mut codes = Vec::new();
         for ((arg, (_, ty)), borrowed) in args.iter().zip(params).zip(by_ref) {
-            let code = self.expect(arg, ty)?;
+            let code = self.expect_filled(arg, ty, &b)?;
+            let ty = &ty.fill(&b);
             codes.push(if !borrowed {
                 code
             } else if let Some((path, _)) = self.borrowable(arg).filter(|(_, t)| t == ty) {
@@ -2047,7 +2157,14 @@ impl Compiler {
                 format!("&{code}")
             });
         }
-        Ok(codes)
+        self.check_call(key, name, &b, expr)?;
+        let types: Vec<Type> = sig.type_params.iter().map(|p| b[p].clone()).collect();
+        let types = if types.is_empty() {
+            String::new()
+        } else {
+            format!("::{}", rust_args(&types))
+        };
+        Ok((format!("{types}({})", codes.join(", ")), sig.returns.fill(&b)))
     }
 
     /// A call that may fail: handle it with the `if it fails` block, pass the
@@ -2085,9 +2202,10 @@ impl Compiler {
         &mut self,
         expr: &Expr,
         base: &str,
-        class: &str,
+        (class, class_args): (&str, &[Type]),
         name: &str,
         args: &[Expr],
+        want: Option<&Type>,
     ) -> Result<(String, Type), Error> {
         let Some(sig) = self.classes[class].methods.get(name).cloned() else {
             return Err(self.class_member_error(class, name, expr));
@@ -2099,14 +2217,16 @@ impl Compiler {
                 )),
             );
         }
-        let codes = self.arguments(expr, name, &sig.params, &sig.by_ref, args)?;
-        let call = format!("{base}.{}({})", ident(name), codes.join(", "));
+        let b = self.bind(class, class_args);
+        let (given, returns) =
+            self.arguments(expr, &format!("{class}.{name}"), &sig, args, want, b)?;
+        let call = format!("{base}.{}{given}", ident(name));
         let code = if sig.can_fail {
             self.fallible(call, name, expr)?
         } else {
             call
         };
-        Ok((code, sig.returns))
+        Ok((code, returns))
     }
 
     /// A function by name: of the class we are in, or of the program.
@@ -2115,22 +2235,25 @@ impl Compiler {
         expr: &Expr,
         name: &str,
         args: &[Expr],
+        want: Option<&Type>,
     ) -> Result<(String, Type), Error> {
         if self.own_method(name).is_some() {
             let class = self.class.clone().unwrap();
-            return self.method_call(expr, "self", &class, name, args);
+            let own = self.own_args(&class);
+            return self.method_call(expr, "self", (&class, &own), name, args, want);
         }
         if self.in_page
             && let Some(sig) = self.page_functions.get(name).cloned()
         {
-            let codes = self.arguments(expr, name, &sig.params, &sig.by_ref, args)?;
-            let call = format!("page.{}({})", ident(name), codes.join(", "));
+            let (given, returns) =
+                self.arguments(expr, name, &sig, args, want, Bindings::new())?;
+            let call = format!("page.{}{given}", ident(name));
             let code = if sig.can_fail {
                 self.fallible(call, name, expr)?
             } else {
                 call
             };
-            return Ok((code, sig.returns));
+            return Ok((code, returns));
         }
         let Some(sig) = self.functions.get(name).cloned() else {
             let mut names: Vec<&str> = self.functions.keys().map(String::as_str).collect();
@@ -2146,14 +2269,14 @@ impl Compiler {
                 None => e.help("describe it first with `function`"),
             });
         };
-        let codes = self.arguments(expr, name, &sig.params, &sig.by_ref, args)?;
-        let call = format!("{}({})", ident(name), codes.join(", "));
+        let (given, returns) = self.arguments(expr, name, &sig, args, want, Bindings::new())?;
+        let call = format!("{}{given}", ident(name));
         let code = if sig.can_fail {
             self.fallible(call, name, expr)?
         } else {
             call
         };
-        Ok((code, sig.returns))
+        Ok((code, returns))
     }
 
     fn expr(&mut self, expr: &Expr, want: Option<&Type>) -> Result<(String, Type), Error> {
@@ -2197,7 +2320,7 @@ impl Compiler {
                         TextPart::Lit(s) => pattern.push_str(&s.replace('{', "{{").replace('}', "}}")),
                         TextPart::Expr(e) => {
                             let (code, ty) = self.expr(e, None)?;
-                            if !ty.printable() {
+                            if !self.can(&ty, Can::Print) {
                                 return Err(err(e, format!("a {} cannot be put in a text as a whole", ty.show()))
                                     .help("use one of its fields, like `{name of channel}`"));
                             }
@@ -2225,24 +2348,23 @@ impl Compiler {
                     || self.functions.contains_key(n)
                     || (self.in_page && self.page_functions.contains_key(n))
                 {
-                    return self.function_call(expr, n, &[]);
+                    return self.function_call(expr, n, &[], want);
                 }
                 Err(self.unknown_name(expr, n))
             }
             ExprKind::Field(base, field) => {
                 let (bcode, bty) = self.place_or_value(base)?;
-                if let Type::Named(c) = &bty
+                if let Type::Named(c, cargs) = &bty
                     && self.classes.contains_key(c)
                 {
-                    let c = c.clone();
-                    return self.method_call(expr, &bcode, &c, field, &[]);
+                    return self.method_call(expr, &bcode, (c, cargs), field, &[], want);
                 }
                 let (path, ty) = self.place(expr)?;
                 Ok((format!("{path}.clone()"), ty))
             }
             ExprKind::Method(base, name, args) => {
                 let (bcode, bty) = self.place_or_value(base)?;
-                let Type::Named(c) = &bty else {
+                let Type::Named(c, cargs) = &bty else {
                     return Err(err(base, format!("a {} has no functions", bty.show()))
                         .help("`in x doSomething with ...` works on a class"));
                 };
@@ -2250,8 +2372,7 @@ impl Compiler {
                     return Err(err(expr, format!("a {c} is data, and has no functions"))
                         .help(format!("read a field with `{name} of ...`; functions belong to a `class`")));
                 }
-                let c = c.clone();
-                self.method_call(expr, &bcode, &c, name, args)
+                self.method_call(expr, &bcode, (c, cargs), name, args, want)
             }
             ExprKind::Count(list) => {
                 let (code, ty) = self.place_or_value(list)?;
@@ -2283,11 +2404,11 @@ impl Compiler {
                 };
                 for (side, ty) in [(left, &lty), (right, &rty)] {
                     if !ty.numeric() {
-                        let e = err(side, format!("`{sign}` works on numbers, and this is a {}", ty.show()));
-                        return Err(if *ty == Type::Text {
-                            e.help("to join texts, put them in one text: `\"{first} {last}\"`")
-                        } else {
-                            e
+                        let e = err(side, format!("`{sign}` works on numbers, and this is {}", a(&ty.show())));
+                        return Err(match ty {
+                            Type::Text => e.help("to join texts, put them in one text: `\"{first} {last}\"`"),
+                            Type::Param(p) => e.help(format!("`{p}` can be any type here, also one you cannot calculate with")),
+                            _ => e,
                         });
                     }
                 }
@@ -2328,7 +2449,7 @@ impl Compiler {
                     });
                 };
                 let what = if self.classes.contains_key(type_name) { "input" } else { "field" };
-                let mut parts = Vec::new();
+                let mut slots = Vec::new();
                 for (fname, ftok, value) in given {
                     let Some((_, fty)) = fields.iter().find(|(n, _)| n == fname) else {
                         let names: Vec<&str> = fields.iter().map(|(n, _)| n.as_str()).collect();
@@ -2341,7 +2462,22 @@ impl Compiler {
                     if given.iter().filter(|(n, _, _)| n == fname).count() > 1 {
                         return Err(tok_err(ftok, format!("`{fname}` is given twice")));
                     }
-                    let code = self.expect(value, fty)?;
+                    slots.push((value, fty));
+                }
+                let missing: Vec<&str> = fields.iter().filter(|(n, t)| !matches!(t, Type::Maybe(_)) && !given.iter().any(|(g, _, _)| g == n)).map(|(n, _)| n.as_str()).collect();
+                if !missing.is_empty() {
+                    return Err(err(expr, format!("a new {type_name} needs a value for: {}", missing.join(", ")))
+                        .help(format!("add them after `with`, like `{} ...`", missing[0])));
+                }
+                // What it is: a case is always a value of its choice.
+                let choice = self.case_of.get(type_name).cloned();
+                let params = self.params_of(type_name).to_vec();
+                let made = Type::Named(choice.clone().unwrap_or_else(|| type_name.clone()), self.own_args(type_name));
+                let mut b = Bindings::new();
+                self.infer(expr, &params, &slots, &made, want, &mut b)?;
+                let mut parts = Vec::new();
+                for ((fname, _, _), (value, fty)) in given.iter().zip(&slots) {
+                    let code = self.expect_filled(value, fty, &b)?;
                     parts.push(format!("{}: {code}", ident(fname)));
                 }
                 for (n, t) in &fields {
@@ -2349,17 +2485,14 @@ impl Compiler {
                         parts.push(format!("{}: None", ident(n)));
                     }
                 }
-                let missing: Vec<&str> = fields.iter().filter(|(n, t)| !matches!(t, Type::Maybe(_)) && !given.iter().any(|(g, _, _)| g == n)).map(|(n, _)| n.as_str()).collect();
-                if !missing.is_empty() {
-                    return Err(err(expr, format!("a new {type_name} needs a value for: {}", missing.join(", ")))
-                        .help(format!("add them after `with`, like `{} ...`", missing[0])));
-                }
-                let code = format!("{type_name} {{ {} }}", parts.join(", "));
-                if let Some(choice) = self.case_of.get(type_name) {
-                    // A case is always a value of its choice.
-                    return Ok((format!("{choice}::{type_name}({code})"), Type::Named(choice.clone())));
-                }
-                Ok((code, Type::Named(type_name.clone())))
+                let made = made.fill(&b);
+                let Type::Named(_, args) = &made else { unreachable!() };
+                let turbo = if args.is_empty() { String::new() } else { format!("::{}", rust_args(args)) };
+                let code = match choice {
+                    Some(choice) => format!("{choice}{turbo}::{type_name}({type_name} {{ {} }})", parts.join(", ")),
+                    None => format!("{type_name}{turbo} {{ {} }}", parts.join(", ")),
+                };
+                Ok((code, made))
             }
             ExprKind::Case(name) => {
                 if let Some(choice) = self.case_of.get(name) {
@@ -2368,7 +2501,15 @@ impl Compiler {
                         return Err(err(expr, format!("{} needs values for its fields", a(name)))
                             .help(format!("write `new {name} with {}`", list.join(", "))));
                     }
-                    return Ok((format!("{choice}::{name}"), Type::Named(choice.clone())));
+                    let choice = choice.clone();
+                    let params = self.params_of(name).to_vec();
+                    let made = Type::Named(choice.clone(), self.own_args(name));
+                    let mut b = Bindings::new();
+                    self.infer(expr, &params, &[], &made, want, &mut b)?;
+                    let made = made.fill(&b);
+                    let Type::Named(_, args) = &made else { unreachable!() };
+                    let turbo = if args.is_empty() { String::new() } else { format!("::{}", rust_args(args)) };
+                    return Ok((format!("{choice}{turbo}::{name}"), made));
                 }
                 if self.types.contains_key(name) || self.classes.contains_key(name) || self.choices.contains_key(name) || BUILT_IN_TYPES.contains(&name.as_str()) {
                     return Err(err(expr, format!("`{name}` is a type, not a value"))
@@ -2385,9 +2526,9 @@ impl Compiler {
                 let (code, ty) = self.place_or_value(value)?;
                 let not = if *negated { "!" } else { "" };
                 match &ty {
-                    Type::Named(n) if self.case_of.contains_key(n) => Err(err(value, format!("this is known to be {} here already", a(n)))
+                    Type::Named(n, _) if self.case_of.contains_key(n) => Err(err(value, format!("this is known to be {} here already", a(n)))
                         .help("you are inside `is` below `check`; remove this question")),
-                    Type::Named(n) if self.choices.contains_key(n) => {
+                    Type::Named(n, _) if self.choices.contains_key(n) => {
                         if self.case_of.get(case) != Some(n) {
                             return Err(self.not_a_case(expr, n, case));
                         }
@@ -2413,7 +2554,7 @@ impl Compiler {
                 }
                 Ok((format!("vec![{}]", codes.join(", ")), Type::List(Box::new(item_ty))))
             }
-            ExprKind::Call(name, args) => self.function_call(expr, name, args),
+            ExprKind::Call(name, args) => self.function_call(expr, name, args, want),
             ExprKind::Compare(op, left, right) => self.compare(*op, left, right),
             ExprKind::IsEmpty(value, negated) => {
                 let (code, ty) = self.place_or_value(value)?;
@@ -2511,6 +2652,7 @@ impl Compiler {
                     let family = match kty {
                         Type::Number | Type::Id | Type::Decimal => "number",
                         Type::Text => "text",
+                        Type::Param(_) if self.can(&kty, Can::Sort) => "any",
                         _ => {
                             return Err(err(key, format!("a {} cannot be sorted", kty.show()))
                                 .help("sort by a number, an Id or a text, like `sort by name`"));
@@ -2518,6 +2660,20 @@ impl Compiler {
                     };
                     let mut descending = false;
                     if let Some((o, otok)) = order {
+                        let for_text = matches!(o.words(), "a to z" | "z to a");
+                        if family == "any" && for_text {
+                            return Err(Error::new(
+                                otok.line,
+                                otok.col,
+                                o.words().len(),
+                                format!("`{}` is not always a text, so it cannot be sorted `{}`", kty.show(), o.words()),
+                            )
+                            .help("leave it out: `sort by` goes from low to high, and from a to z"));
+                        }
+                        if family == "any" {
+                            // `highest first` says it is a number.
+                            self.can(&kty, Can::Compare);
+                        }
                         let fits = if family == "text" {
                             matches!(o.words(), "a to z" | "z to a")
                         } else {
@@ -2548,8 +2704,9 @@ impl Compiler {
                     } else {
                         "sort_by"
                     };
-                    if kty == Type::Decimal {
+                    if matches!(kty, Type::Decimal | Type::Param(_)) {
                         // Decimals have a total order through `total_cmp`.
+                        let cmp = if kty == Type::Decimal { "total_cmp" } else { "__order" };
                         let (pa, pb) = match (in_place_a, in_place_b) {
                             (Some((pa, _)), Some((pb, _))) => (pa, pb),
                             _ => (k.clone(), computed_b?.0),
@@ -2557,7 +2714,7 @@ impl Compiler {
                         let (first, second) = if descending { (pb, pa) } else { (pa, pb) };
                         writeln!(
                             code,
-                            "    __q.sort_by(|{va}, {vb}| {first}.total_cmp(&{second}));"
+                            "    __q.sort_by(|{va}, {vb}| {first}.{cmp}(&{second}));"
                         )
                         .unwrap();
                         continue;
@@ -2740,9 +2897,7 @@ impl Compiler {
             Cmp::AtMost => "<=",
             _ => unreachable!(),
         };
-        if !matches!(op, Cmp::Is | Cmp::IsNot)
-            && !matches!(lty, Type::Number | Type::Id | Type::Decimal)
-        {
+        if !matches!(op, Cmp::Is | Cmp::IsNot) && !self.can(&lty, Can::Compare) {
             return Err(err(
                 left,
                 format!(

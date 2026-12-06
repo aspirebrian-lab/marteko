@@ -4,6 +4,16 @@
     "description": "Your own data, with fields",
     "body": ["type ${1:Name}", "    ${2:Text} ${3:name}", "$0"]
   },
+  "type of": {
+    "prefix": "typeof",
+    "description": "Your own data that can hold any type",
+    "body": ["type ${1:Box} of ${2:Item}", "    ${2:Item} ${3:value}", "$0"]
+  },
+  "function of": {
+    "prefix": "functionof",
+    "description": "A function that works with any type",
+    "body": ["function ${1:name} of ${2:Item}", "input: List of ${2:Item} ${3:items}", "returns: ${4:Number}", "    ${0:return count of items}"]
+  },
   "choice": {
     "prefix": "choice",
     "description": "A value that is exactly one of a few cases",

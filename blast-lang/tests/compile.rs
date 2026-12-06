@@ -803,3 +803,437 @@ check s
     ));
     assert_eq!(out, "circle of 1.5\n2\n");
 }
+
+// ----------------------------------------------------------------------
+// Types and functions for any type (decision 19)
+// ----------------------------------------------------------------------
+
+const BOXES: &str = "
+type Box of Item
+    Text label
+    Item value
+
+type Pair of Left and Right
+    Left left
+    Right right
+
+function firstOr of Item
+input: List of Item items, Item fallback
+returns: Item
+    for each Item one in items
+        return one
+    return fallback
+";
+
+#[test]
+fn types_and_functions_for_any_type() {
+    let out = run(&format!(
+        "{BOXES}
+function swap of Left and Right
+input: Pair of Left and Right pair
+returns: Pair of Right and Left
+    return new Pair with left right of pair, right left of pair
+
+function boxed of Item
+input: Item value
+returns: Box of Item
+    return new Box with label \"made\", value value
+
+Box of Number age = new Box with label \"age\", value 30
+print \"{{label of age}} {{value of age}}\"
+set value of age to value of age + 1
+print value of age
+
+List of Number numbers = list 4, 5
+Number n = firstOr with numbers, 0
+print n
+List of Text none = empty list
+print firstOr with none, \"nobody\"
+Id id = firstOr with empty list, 7
+print id
+Decimal d = firstOr with numbers, 0
+print d
+
+Pair of Text and Number pair = new Pair with left \"a\", right 1
+Pair of Number and Text other = swap with pair
+print \"{{left of other}}{{right of other}}\"
+
+Box of Text deep = new Box with label \"l\", value \"deep\"
+Pair of Box of Text and Number nested = new Pair with left deep, right 2
+print in nested left value
+print right of nested
+
+Box of Decimal price = new Box with label \"price\", value 3
+print value of price / 2
+Box of List of Number many = boxed with numbers
+print count of value of many
+List of Pair of Text and Number pairs = list pair, new Pair with left \"b\", right 2
+List of Text lefts =
+    from pairs
+    where right is more than 1
+    select left
+for each Text left in lefts
+    print left
+if age is not new Box with label \"age\", value 30
+    print \"changed\"
+"
+    ));
+    assert_eq!(
+        out,
+        "age 30\n31\n4\nnobody\n7\n4\n1a\ndeep\n2\n1.5\n2\nb\nchanged\n"
+    );
+}
+
+#[test]
+fn what_a_function_needs_from_any_type() {
+    let program = "
+type Channel
+    Text name
+
+function largest of Item
+input: List of Item items, Item start
+returns: Item
+    Item best = start
+    for each Item one in items
+        if one is more than best
+            set best to one
+    return best
+
+function sorted of Thing
+input: List of Thing things
+returns: List of Thing
+    List of Thing result =
+        from things
+        sort by item
+    return result
+
+function down of Item
+input: List of Item items
+returns: List of Item
+    List of Item result =
+        from items
+        sort by item, highest first
+    return result
+
+function showAll of Item
+input: List of Item items
+    for each Item one in items
+        print one
+
+function showSorted of Item
+input: List of Item items
+    List of Item all = sorted with items
+    showAll with all
+    print \"first: {firstOf with all, all}\"
+
+function firstOf of Item
+input: List of Item items, List of Item more
+returns: Number
+    return count of items
+";
+    let out = run(&format!(
+        "{program}
+List of Number numbers = list 3, 9, 2
+print largest with numbers, 0
+List of Decimal decimals = list 2.5, 1
+print largest with decimals, 0
+showSorted with numbers
+showSorted with decimals
+showSorted with list \"b\", \"a\"
+List of Number high = down with numbers
+showAll with high
+showAll with list true, false
+"
+    ));
+    assert_eq!(
+        out,
+        "9\n2.5\n2\n3\n9\nfirst: 3\n1\n2.5\nfirst: 2\na\nb\nfirst: 2\n9\n3\n2\ntrue\nfalse\n"
+    );
+
+    let channels = "List of Channel channels = list new Channel with name \"a\"\n";
+    let e = error(&format!("{program}{channels}showAll with channels\n"));
+    assert!(e.contains("`showAll` prints `Item`, and here that is a Channel"), "{e}");
+    // Through another function.
+    let e = error(&format!("{program}{channels}showSorted with channels\n"));
+    assert!(e.contains("`showSorted`") && e.contains("a Channel"), "{e}");
+    let e = error(&format!("{program}print largest with list \"a\", \"b\"\n"));
+    assert!(e.contains("inputs are: List of Item items, Item start"), "{e}");
+    let e = error(&format!("{program}List of Text t = list \"a\"\nprint largest with t, \"b\"\n"));
+    assert!(e.contains("here that is a Text, which is not a number"), "{e}");
+    let e = error(&format!("{program}List of Text t = list \"a\"\nList of Text u = down with t\n"));
+    assert!(e.contains("is not a number"), "{e}");
+}
+
+#[test]
+fn choices_and_classes_for_any_type() {
+    let out = run_files(&[
+        (
+            "app.blast",
+            "
+choice Answer of Value
+    Found
+        Value value
+    Wrong
+        Text reason
+    Missing
+
+choice Either of Left and Right
+    One
+        Left one
+    Other
+        Right other
+
+type Tree of Item
+    Item value
+    List of Tree of Item children
+
+function size of Item
+input: Tree of Item tree
+returns: Number
+    Number total = 1
+    for each Tree of Item child in children of tree
+        Number below = size with child
+        set total to total + below
+    return total
+
+function search of Item
+input: List of Item items, Item wanted
+returns: Answer of Item
+    if items is empty
+        return new Wrong with reason \"no items\"
+    if items contains wanted
+        return new Found with value wanted
+    return Missing
+
+function orElse of Value
+input: Answer of Value answer, Value fallback
+returns: Value
+    check answer
+        is Found
+            return value of answer
+        is Wrong or Missing
+            return fallback
+
+List of Text names = list \"ada\", \"bob\"
+Answer of Text answer = search with names, \"bob\"
+check answer
+    is Found
+        print \"found {value of answer}\"
+        print orElse with answer, \"x\"
+    is Wrong
+        print reason of answer
+    is Missing
+        print \"missing\"
+Answer of Text gone = search with names, \"zed\"
+if gone is Missing
+    print orElse with gone, \"nobody\"
+print orElse with Missing, 5
+Either of Number and Text either = new Other with other \"right\"
+if either is a Other
+    print \"other\"
+set either to new One with one 3
+check either
+    is One
+        print one of either + 1
+    is Other
+        print other of either
+
+Tree of Text leaf = new Tree with value \"leaf\", children empty list
+List of Tree of Text leaves = list leaf, leaf
+Tree of Text tree = new Tree with value \"root\", children leaves
+print size with tree
+
+Stack of Number stack = new Stack with items empty list
+in stack push with 1
+in stack push with 2
+print in stack size
+print in stack top with 0
+in stack show
+Pair of Number and Text tagged = in stack tagTop with \"tag\", 0
+print \"{left of tagged} {right of tagged}\"
+type Pair of Left and Right
+    Left left
+    Right right
+",
+        ),
+        (
+            "stack.blast",
+            "
+class Stack of Item
+input: List of Item items
+keep: items
+
+function push
+input: Item one
+    add one to items
+
+function size
+returns: Number
+    return count of items
+
+function top
+input: Item fallback
+returns: Item
+    Item found = last of items
+        if nothing
+            return fallback
+    return found
+
+function show
+    for each Item one in items
+        print \"- {one}\"
+
+function tagTop of Tag
+input: Tag tag, Item fallback
+returns: Pair of Item and Tag
+    Item best = top with fallback
+    return new Pair with left best, right tag
+",
+        ),
+    ]);
+    assert_eq!(
+        out,
+        "found bob\nbob\nnobody\n5\nother\n4\n3\n2\n2\n- 1\n- 2\n2 tag\n"
+    );
+}
+
+#[test]
+fn mistakes_with_any_type() {
+    let cases: &[(&str, &[&str])] = &[
+        ("Box b = new Box with label \"a\", value 1", &["`Box` needs to know what `Item` is", "Box of Text"]),
+        ("Pair of Text p = new Pair with left \"a\", right 1", &["needs to know what `Right` is", "Pair of Text and Number"]),
+        ("Box of Text and Number b = new Box with label \"a\", value \"b\"", &["`Number` is one type too many"]),
+        ("Text of Number t = \"a\"", &["a Text is not made of another type"]),
+        ("Box of Text b = new Box with label \"a\", value 1", &["expected a Text, but this is a Number", "`Item` is Text here"]),
+        ("Box of Number b = new Box with label \"a\"", &["needs a value for: value"]),
+        ("List of Text t = empty list\nprint firstOr with t, 3", &["expected a Text, but this is a Number", "`Item` is Text here"]),
+        ("Number n = 1\nprint firstOr with n, 3", &["expected a List of Item, but this is a Number"]),
+        ("print count of firstOr with empty list, empty list", &["cannot tell what `Item` is"]),
+        ("type Text2 of Box\n    Box b", &["`Box` exists already"]),
+        ("type Two of A and A\n    A a", &["named twice"]),
+        ("type Empty of Item\n    Text name", &["Empty never holds a value of type `Item`"]),
+        ("type Loop of Item\n    List of Loop of Item more", &["never holds a value of type `Item`"]),
+        ("type Grow of Item\n    Item one\n    List of Grow of List of Item more", &["would never end"]),
+        ("type Node\n    Box of Node inner", &["a Node cannot hold a Node directly"]),
+        ("function f of Item\nreturns: Number\n    return 1", &["no input of `f` uses `Item`"]),
+        ("function f of Item\ninput: Item one\nreturns: Item\n    return one + 1", &["`+` works on numbers", "can be any type"]),
+        ("function f of Item\ninput: Item one\n    print name of one", &["has no fields", "can be any type"]),
+        ("function f of Item\ninput: Item one\nreturns: Item\n    return 1", &["expected an Item, but this is a Number"]),
+        ("function f of Item\ninput: Item one\n    List of Item l = list one\n    f with l", &["would never end"]),
+        ("function f of Item\ninput: List of Item l\n    List of Item s =\n        from l\n        sort by item, a to z", &["not always a text"]),
+        ("function f of item\ninput: Number n\n    print n", &["stands for any type"]),
+    ];
+    for (code, expected) in cases {
+        let e = error(&format!("{BOXES}\n{code}\n"));
+        for part in *expected {
+            assert!(e.contains(part), "{code}\n{e}");
+        }
+    }
+}
+
+#[test]
+fn any_type_together_with_the_rest() {
+    let out = run("
+choice Shape
+    Circle
+        Decimal radius
+    Dot
+
+type Slot of Item
+    Number place
+    optional Item value
+
+function unique of Item
+input: List of Item items, Item without
+returns: List of Item
+    List of Item copy = items
+    remove without from copy
+    List of Item result =
+        from copy
+        where item is not without
+        distinct
+    return result
+
+function need of Item
+input: List of Item items, Item wanted
+returns: Item
+can fail
+    Item found = find in items where item is wanted
+        if nothing
+            fail \"not there\"
+    return found
+
+function valueOf of Item
+input: Slot of Item slot, Item fallback
+returns: Item
+    Item value = value of slot
+        if nothing
+            return fallback
+    return value
+
+function keep of Item
+input: Item one
+returns: List of Item
+    List of Item result = list one, one
+    return result
+
+function bigger of Item
+input: Item a, Item b
+returns: Item
+    if a is more than b
+        return a
+    return again with b, a
+
+function again of Item
+input: Item a, Item b
+returns: Item
+    if a is b
+        return a
+    return bigger with a, b
+
+function sortSlots of Key
+input: List of Slot of Key slots, List of Pair of Key and Text pairs
+returns: List of Text
+    List of Text result =
+        from pairs
+        sort by key
+        select name
+    return result
+
+type Pair of Key and Name
+    Key key
+    Name name
+
+List of Number numbers = list 1, 2, 2, 3, 3
+List of Number few = unique with numbers, 1
+print count of few
+Number two = need with numbers, 2
+    if it fails
+        stop
+print two
+Number nine = need with numbers, 9
+    if it fails
+        print error
+        set two to 5
+        Slot of Number full = new Slot with place 1, value 8
+        Slot of Text none = new Slot with place 2
+        print valueOf with full, 0
+        print valueOf with none, \"-\"
+        Shape shape = new Circle with radius 1
+        check shape
+            is Circle
+                List of Shape twice = keep with shape
+                print count of twice
+            is Dot
+                stop
+        print bigger with 3, 4
+        print bigger with 2, 1.5
+        List of Pair of Text and Text pairs = list new Pair with key \"b\", name \"B\", new Pair with key \"a\", name \"A\"
+        List of Text names = sortSlots with empty list, pairs
+        for each Text name in names
+            print name
+        stop
+print nine
+");
+    assert_eq!(out, "2\n2\nnot there\n8\n-\n2\n4\n2\nA\nB\n");
+}

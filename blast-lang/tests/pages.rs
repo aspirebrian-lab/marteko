@@ -162,3 +162,10 @@ fn a_page_runs() {
         String::from_utf8_lossy(&out.stderr)
     );
 }
+
+#[test]
+fn types_for_any_type_are_not_on_pages_yet() {
+    let page = "page Home\ntype Box of Item\n    Item value\nNumber n = 1\nshow\n    paragraph \"hi\"\n";
+    let e = blast_lang::compile(page, "app.blast").unwrap_err();
+    assert!(e.message.contains("not yet in an app with a page"), "{e:?}");
+}
