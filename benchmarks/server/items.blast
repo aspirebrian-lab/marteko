@@ -1,0 +1,6 @@
+function startItems
+returns: List of Item
+    List of Item items = empty list
+    repeat 100 times with Number n
+        add new Item with id next id of items, name "item {n}", price 2.5, sold false to items
+    return items

@@ -1,0 +1,361 @@
+//! `cargo run -p blast-bench --release --bin blast-bench-server`: measures a
+//! server in BLAST against the same one in .NET.
+//!
+//! Both are built with full optimisation and get the same requests, over
+//! connections that stay open. First it checks that they answer the same.
+
+use std::io::{Read, Write};
+use std::net::{SocketAddr, TcpStream};
+use std::path::Path;
+use std::process::{Child, Command, Stdio};
+use std::sync::{Barrier, OnceLock};
+use std::time::{Duration, Instant};
+
+const WARM_UP: Duration = Duration::from_secs(3);
+const MEASURE: Duration = Duration::from_secs(4);
+const ROUNDS: usize = 3;
+/// How many visitors ask at the same time.
+const VISITORS: [usize; 3] = [1, 64, 512];
+
+const TASKS: [(&str, &str, &str, &str); 4] = [
+    ("hello", "GET", "/hello", ""),
+    ("one item", "GET", "/items/50", ""),
+    ("100 items", "GET", "/items", ""),
+    ("send", "POST", "/items", r#"{"name":"pen","price":2.5}"#),
+];
+
+fn main() {
+    if let Err(e) = run() {
+        eprintln!("error: {e}");
+        std::process::exit(1);
+    }
+}
+
+fn run() -> Result<(), String> {
+    let here = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let out = here.parent().unwrap().join("target/bench/server");
+    println!("\n  Building both servers...");
+    let blast = build_blast(here, &out.join("blast"))?;
+    let dotnet = build_dotnet(here, &out.join("dotnet"))?;
+    let servers = [
+        Server::start("BLAST", Command::new(blast).env("PORT", "8191"), 8191)?,
+        Server::start(
+            ".NET",
+            Command::new(dotnet)
+                .args(["--urls", "http://127.0.0.1:8192"])
+                .env("DOTNET_ENVIRONMENT", "Production"),
+            8192,
+        )?,
+    ];
+    for s in &servers {
+        println!("  {:<6} starts in {:.0} ms, and uses {} then", s.name, ms(s.started), s.memory());
+    }
+    for (name, method, path, body) in TASKS {
+        let request = request(method, path, body);
+        let answers: Vec<(u16, String)> =
+            servers.iter().map(|s| s.ask(&request)).collect::<Result<_, _>>()?;
+        if answers[0].0 != 200 || answers[0] != answers[1] {
+            return Err(format!("`{name}` gives different answers: {answers:?}"));
+        }
+        for s in &servers {
+            load(s.port, &request, 64, WARM_UP)?;
+        }
+    }
+
+    for visitors in VISITORS {
+        println!("\n  {visitors} at the same time");
+        println!(
+            "  {:<10} {:>12} {:>12} {:>8}   {:>22}   {:>22}",
+            "task", "BLAST /s", ".NET /s", "BLAST", "BLAST 50% / 99% / max", ".NET 50% / 99% / max"
+        );
+        for (name, method, path, body) in TASKS {
+            let request = request(method, path, body);
+            let mut best: [Option<Load>; 2] = [None, None];
+            // In turns, so a busy moment of the computer hits both.
+            for _ in 0..ROUNDS {
+                for (s, best) in servers.iter().zip(&mut best) {
+                    let now = load(s.port, &request, visitors, MEASURE)?;
+                    if best.as_ref().is_none_or(|b| now.per_second > b.per_second) {
+                        *best = Some(now);
+                    }
+                }
+            }
+            let [Some(blast), Some(dotnet)] = best else {
+                return Err("nothing was measured".into());
+            };
+            println!(
+                "  {name:<10} {:>12.0} {:>12.0} {:>7.2}x   {:>22}   {:>22}",
+                blast.per_second,
+                dotnet.per_second,
+                blast.per_second / dotnet.per_second,
+                blast.waits(),
+                dotnet.waits()
+            );
+        }
+        for s in &servers {
+            println!("  {:<6} uses {}", s.name, s.memory());
+        }
+    }
+    println!("\n  The best of {ROUNDS} rounds. The waiting time is in microseconds.\n");
+    Ok(())
+}
+
+fn ms(d: Duration) -> f64 {
+    d.as_secs_f64() * 1000.0
+}
+
+fn build(command: &mut Command) -> Result<(), String> {
+    let out = command.output().map_err(|e| format!("{command:?}: {e}"))?;
+    if out.status.success() {
+        return Ok(());
+    }
+    let text = [out.stdout, out.stderr].concat();
+    Err(String::from_utf8_lossy(&text).into_owned())
+}
+
+fn build_blast(here: &Path, dir: &Path) -> Result<std::path::PathBuf, String> {
+    let read = |name: &str| {
+        let text = std::fs::read_to_string(here.join("server").join(name));
+        text.map(|t| (name.to_string(), t)).map_err(|e| format!("{name}: {e}"))
+    };
+    let files = [read("server.blast")?, read("items.blast")?];
+    let rust = blast_lang::compile_files(&files).map_err(|e| format!("{e:?}"))?;
+    let root = here.parent().unwrap().display();
+    let manifest = format!(
+        "[package]\nname = \"bench-server\"\nversion = \"0.1.0\"\nedition = \"2024\"\n[workspace]\n\
+         [dependencies]\nblast = {{ path = '{root}/blast' }}\nblast-server = {{ path = '{root}/blast-server' }}\n\
+         [profile.release]\nopt-level = 3\nlto = true\ncodegen-units = 1\n"
+    );
+    let write = |path: &str, text: String| std::fs::write(dir.join(path), text).map_err(|e| e.to_string());
+    std::fs::create_dir_all(dir.join("src")).map_err(|e| e.to_string())?;
+    write("src/main.rs", rust)?;
+    write("Cargo.toml", manifest)?;
+    build(
+        Command::new("cargo")
+            .args(["build", "--release", "--offline", "--manifest-path"])
+            .arg(dir.join("Cargo.toml"))
+            .env("CARGO_TARGET_DIR", dir.join("target")),
+    )?;
+    Ok(dir.join(format!("target/release/bench-server{}", std::env::consts::EXE_SUFFIX)))
+}
+
+fn build_dotnet(here: &Path, dir: &Path) -> Result<std::path::PathBuf, String> {
+    // A copy, so `bin` and `obj` stay out of the repository.
+    let source = dir.join("source");
+    std::fs::create_dir_all(&source).map_err(|e| e.to_string())?;
+    for file in ["Bench.csproj", "Program.cs"] {
+        std::fs::copy(here.join("server/dotnet").join(file), source.join(file))
+            .map_err(|e| e.to_string())?;
+    }
+    build(
+        Command::new("dotnet")
+            .args(["publish", "-c", "Release", "--nologo", "-o"])
+            .arg(dir.join("app"))
+            .arg(source.join("Bench.csproj")),
+    )?;
+    Ok(dir.join(format!("app/Bench{}", std::env::consts::EXE_SUFFIX)))
+}
+
+/// A server that runs; it stops when this is dropped.
+struct Server {
+    name: &'static str,
+    child: Child,
+    port: u16,
+    started: Duration,
+}
+
+impl Drop for Server {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+impl Server {
+    fn start(name: &'static str, command: &mut Command, port: u16) -> Result<Server, String> {
+        if TcpStream::connect(("127.0.0.1", port)).is_ok() {
+            return Err(format!("port {port} is in use already"));
+        }
+        let begin = Instant::now();
+        let child = command
+            .stdout(Stdio::null())
+            .spawn()
+            .map_err(|e| format!("{name} does not start: {e}"))?;
+        let mut server = Server { name, child, port, started: Duration::ZERO };
+        let hello = request("GET", "/hello", "");
+        // Windows needs half a second to say that nobody listens: do not wait for it.
+        let at = SocketAddr::from(([127, 0, 0, 1], port));
+        let open = || TcpStream::connect_timeout(&at, Duration::from_millis(5)).is_ok();
+        while !open() || server.ask(&hello).is_err() {
+            if begin.elapsed() > Duration::from_secs(20) {
+                return Err(format!("{name} does not answer"));
+            }
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        server.started = begin.elapsed();
+        Ok(server)
+    }
+
+    /// The status and the body.
+    fn ask(&self, request: &[u8]) -> Result<(u16, String), String> {
+        let mut visitor = Visitor::connect(self.port)?;
+        visitor.ask(request)?;
+        let text = String::from_utf8_lossy(&visitor.buffer[..visitor.filled]).into_owned();
+        let (head, body) = text.split_once("\r\n\r\n").unwrap_or((&text, ""));
+        let status = head.split(' ').nth(1).and_then(|s| s.parse().ok()).unwrap_or(0);
+        // .NET sends a list in pieces, each with its length in front.
+        let body = if chunked(head) {
+            body.split("\r\n").skip(1).step_by(2).collect()
+        } else {
+            body.to_string()
+        };
+        Ok((status, body))
+    }
+
+    /// The memory it uses now.
+    fn memory(&self) -> String {
+        let pid = self.child.id();
+        let kilobytes: Option<u64> = if cfg!(windows) {
+            let out = Command::new("tasklist")
+                .args(["/FI", &format!("PID eq {pid}"), "/FO", "CSV", "/NH"])
+                .output();
+            out.ok().and_then(|o| {
+                let text = String::from_utf8_lossy(&o.stdout).into_owned();
+                let last = text.trim().rsplit("\",\"").next()?.to_string();
+                last.chars().filter(char::is_ascii_digit).collect::<String>().parse().ok()
+            })
+        } else {
+            let status = std::fs::read_to_string(format!("/proc/{pid}/status")).unwrap_or_default();
+            let line = status.lines().find_map(|l| l.strip_prefix("VmRSS:"));
+            line.and_then(|l| l.trim().trim_end_matches(" kB").parse().ok())
+        };
+        match kilobytes {
+            Some(k) => format!("{:.0} MB of memory", k as f64 / 1024.0),
+            None => "an unknown amount of memory".into(),
+        }
+    }
+}
+
+fn request(method: &str, path: &str, body: &str) -> Vec<u8> {
+    let mut text = format!("{method} {path} HTTP/1.1\r\nHost: localhost\r\n");
+    if !body.is_empty() {
+        text += &format!("Content-Type: application/json\r\nContent-Length: {}\r\n", body.len());
+    }
+    (text + "\r\n" + body).into_bytes()
+}
+
+fn chunked(head: &str) -> bool {
+    head.to_ascii_lowercase().contains("transfer-encoding: chunked")
+}
+
+/// One connection that stays open.
+struct Visitor {
+    stream: TcpStream,
+    buffer: Vec<u8>,
+    filled: usize,
+}
+
+impl Visitor {
+    fn connect(port: u16) -> Result<Visitor, String> {
+        let at = SocketAddr::from(([127, 0, 0, 1], port));
+        let stream = TcpStream::connect(at).map_err(|e| e.to_string())?;
+        stream.set_nodelay(true).map_err(|e| e.to_string())?;
+        stream.set_read_timeout(Some(Duration::from_secs(10))).map_err(|e| e.to_string())?;
+        Ok(Visitor { stream, buffer: vec![0; 64 * 1024], filled: 0 })
+    }
+
+    /// Sends a request and waits for the whole answer, which is then in `buffer`.
+    fn ask(&mut self, request: &[u8]) -> Result<(), String> {
+        self.stream.write_all(request).map_err(|e| e.to_string())?;
+        self.filled = 0;
+        let mut end = None;
+        loop {
+            let n = self.stream.read(&mut self.buffer[self.filled..]).map_err(|e| e.to_string())?;
+            if n == 0 {
+                return Err("the server closed the connection".into());
+            }
+            self.filled += n;
+            let now = &self.buffer[..self.filled];
+            if end.is_none()
+                && let Some(at) = now.windows(4).position(|w| w == b"\r\n\r\n")
+            {
+                let head = String::from_utf8_lossy(&now[..at]).to_ascii_lowercase();
+                if !head.starts_with("http/1.1 200") {
+                    return Err(format!("not a good answer: {head}"));
+                }
+                let length = head
+                    .lines()
+                    .find_map(|l| l.strip_prefix("content-length:"))
+                    .and_then(|l| l.trim().parse::<usize>().ok());
+                end = Some(length.map(|l| at + 4 + l));
+            }
+            match end {
+                Some(Some(end)) if self.filled >= end => return Ok(()),
+                Some(None) if now.ends_with(b"0\r\n\r\n") => return Ok(()),
+                _ => {}
+            }
+        }
+    }
+}
+
+struct Load {
+    per_second: f64,
+    /// Half of the visitors waited less than this, in microseconds.
+    half: u32,
+    /// And 99% less than this.
+    most: u32,
+    longest: u32,
+}
+
+impl Load {
+    fn waits(&self) -> String {
+        format!("{} / {} / {}", self.half, self.most, self.longest)
+    }
+}
+
+/// Everyone asks, waits for the answer, and asks again, until the time is up.
+fn load(port: u16, request: &[u8], visitors: usize, time: Duration) -> Result<Load, String> {
+    let ready = Barrier::new(visitors);
+    // One clock for everyone. With a clock each, a visitor who has to wait for
+    // its first turn would count as if it was there from the start.
+    let clock = OnceLock::new();
+    let results: Vec<Result<Vec<u32>, String>> = std::thread::scope(|s| {
+        let all: Vec<_> = (0..visitors)
+            .map(|_| {
+                s.spawn(|| {
+                    let visitor = Visitor::connect(port);
+                    ready.wait();
+                    let mut visitor = visitor?;
+                    let mut waits = Vec::with_capacity(1 << 16);
+                    let begin: &Instant = clock.get_or_init(Instant::now);
+                    let mut before = Duration::ZERO;
+                    loop {
+                        visitor.ask(request)?;
+                        let now = begin.elapsed();
+                        waits.push((now - before).as_micros() as u32);
+                        // An answer after the end tells how long this one
+                        // waited, but it does not count for the speed.
+                        if now >= time {
+                            return Ok(waits);
+                        }
+                        before = now;
+                    }
+                })
+            })
+            .collect();
+        all.into_iter().map(|t| t.join().expect("a visitor")).collect()
+    });
+    let mut waits = Vec::new();
+    for result in results {
+        waits.extend(result?);
+    }
+    let in_time = waits.len() - visitors;
+    waits.sort_unstable();
+    let at = |part: f64| waits[((waits.len() - 1) as f64 * part) as usize];
+    Ok(Load {
+        per_second: in_time as f64 / time.as_secs_f64(),
+        half: at(0.5),
+        most: at(0.99),
+        longest: at(1.0),
+    })
+}

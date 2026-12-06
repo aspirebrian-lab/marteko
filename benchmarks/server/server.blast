@@ -1,0 +1,45 @@
+// The same API as dotnet/Program.cs. `blast-bench-server` measures both
+server Bench
+
+List of Item items = startItems
+Number sent = 0
+
+type Item
+    Id id
+    Text name
+    Decimal price
+    Boolean sold
+
+type NewItem
+    Text name
+    Decimal price
+
+// As little work as possible: this measures the server itself
+answer load "/hello"
+returns: Text
+    return "hello"
+
+// Finds one of the 100 items
+answer load "/items/{wanted}"
+input: Id wanted
+returns: Item
+can fail
+    Item found = find in items where id is wanted
+        if nothing
+            fail "there is no item {wanted}"
+    return found
+
+// All 100 items: about 6 KB of JSON
+answer load "/items"
+returns: List of Item
+    return items
+
+// Reads and checks JSON, and changes what everyone shares
+answer post "/items"
+input: NewItem wish
+returns: Item
+can fail
+    if name of wish is empty
+        fail "give it a name"
+    set sent to sent + 1
+    return new Item from wish with id 1, sold false

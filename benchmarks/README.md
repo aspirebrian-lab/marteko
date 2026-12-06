@@ -88,3 +88,61 @@ BLAST got `Decimal`, `/` and `round of`. A new task, `pi`, is all floating point
 
 The other three stay level with Rust. `lists` is short enough (about 20 ms) that
 single runs jump by several milliseconds on this machine; compare a few runs.
+
+# Servers: BLAST against .NET
+
+`server/` holds the same API twice: in BLAST, and as a .NET minimal API with the
+slim builder and generated JSON code. The tool builds both with full
+optimisation, checks that they answer the same, and sends requests over
+connections that stay open. It needs the .NET 10 SDK and takes about 7 minutes.
+
+```powershell
+cargo run -p blast-bench --release --bin blast-bench-server
+```
+
+| Task | What it does |
+| --- | --- |
+| `hello` | Sends back one word: the server itself |
+| `one item` | Finds one of 100 items, and sends it as JSON |
+| `100 items` | Sends all of them, about 6 KB |
+| `send` | Reads and checks JSON, and changes something that everyone shares |
+
+## First measurement, 7 December 2026
+
+Windows 11, 20 cores, .NET 10.0.14. The best of 3 rounds of 4 seconds. The
+visitors run on the same computer, so they use a large part of it too.
+
+Requests per second:
+
+| Task | 1 visitor: BLAST | .NET | 64 visitors: BLAST | .NET | 512 visitors: BLAST | .NET |
+| --- | --- | --- | --- | --- | --- | --- |
+| hello | 36,774 | 25,152 | 359,348 | 272,860 | 344,056 | 221,768 |
+| one item | 34,543 | 24,325 | 342,938 | 264,594 | 340,704 | 225,778 |
+| 100 items | 11,042 | 17,070 | 117,184 | 175,538 | 124,228 | 149,286 |
+| send | 34,261 | 22,688 | 334,995 | 249,362 | 332,505 | 224,547 |
+
+How long a visitor waits for `hello`, in milliseconds:
+
+| Visitors | | half of them | 99% | the longest |
+| --- | --- | --- | --- | --- |
+| 64 | BLAST | 0.06 | 0.2 | **3,581** |
+| 64 | .NET | 0.17 | 1.2 | 39 |
+| 512 | BLAST | 0.07 | 0.4 | **1,861** |
+| 512 | .NET | 1.5 | 20 | 81 |
+
+BLAST starts in 65 ms and uses 6 to 10 MB; .NET starts in 229 ms and uses 49 to
+115 MB.
+
+What this says:
+
+- **Small answers are 1.3 to 1.5x faster than .NET**, with a tenth of the memory.
+- **Large answers are slower** (0.65 to 0.83x). An answer copies the list, then
+  makes a tree of JSON values from it, and only then the text. Writing the text
+  straight from the list skips two of those three.
+- **A few visitors wait for seconds** when the computer is completely busy.
+  Probably because every connection has its own thread, and Windows decides who
+  gets a turn: a busy pair of threads keeps its turn, others wait. .NET shares a
+  few threads between all connections. The visitors of this tool are threads
+  too, which may make it worse; that is not measured separately yet.
+- Not measured: a database, HTTPS, many connections that do nothing (BLAST
+  stops at 1024), and Linux.

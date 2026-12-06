@@ -12,7 +12,7 @@ practise with.
 | `blast-cli/` | The `blast` command: `new`, `dev`, `build`, `run` |
 | `blast-lang/` | The BLAST language: a compiler from `.blast` files to Rust |
 | `blast-server/` | What a server in BLAST runs on: HTTP, checks on what arrives, `/docs` |
-| `benchmarks/` | BLAST against hand-written Rust and C. See `benchmarks/README.md` |
+| `benchmarks/` | BLAST against hand-written Rust and C, and its servers against .NET. See `benchmarks/README.md` |
 | `chat-server/` | A chat backend (JSON API + live events). See `chat-server/API.md` |
 | `chat-shared/` | Rust types for that API, usable from an app |
 | `examples/hello/` | A BLAST program: types, lists, queries, `can fail`, a class |

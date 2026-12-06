@@ -1,12 +1,17 @@
 [package]
 name = "blast-bench"
+default-run = "blast-bench"
 version = "0.1.0"
 edition = "2024"
-description = "Measures BLAST against Rust and C on the same tasks"
+description = "Measures BLAST against Rust and C, and its servers against .NET"
 
 [[bin]]
 name = "blast-bench"
 path = "src/main.rs"
+
+[[bin]]
+name = "blast-bench-server"
+path = "src/server.rs"
 
 [dependencies]
 blast-lang = { path = "../blast-lang" }
