@@ -22,6 +22,7 @@ mod database;
 mod fakes;
 mod generics;
 pub mod index;
+mod notes;
 mod outside;
 mod page;
 mod server;
@@ -781,6 +782,7 @@ pub(crate) fn stmt_tok(stmt: &Stmt) -> &Token {
         | Stmt::Remove { tok, .. }
         | Stmt::Update { tok, .. }
         | Stmt::Print { tok, .. }
+        | Stmt::Note { tok, .. }
         | Stmt::Log { tok, .. }
         | Stmt::If { tok, .. }
         | Stmt::ForEach { tok, .. }
@@ -1258,6 +1260,10 @@ impl Compiler {
             body.push_str("    Ok(())\n");
         }
         body = self.as_unit(f, &sig, body);
+        if let Some(action) = f.name.strip_prefix(actions::ACTION) {
+            // For who wants to see how long it takes.
+            body.insert_str(0, &format!("    let __span = ::blast_server::span({action:?});\n"));
+        }
         let mut args: Vec<String> = sig
             .params
             .iter()
@@ -1927,6 +1933,7 @@ impl Compiler {
                 tok,
             } => self.try_block(body, fails_tok, block, tok, depth),
             Stmt::Together { body, tok } => self.at_the_same_time(body, tok, depth),
+            Stmt::Note { level, value, tok } => self.note(*level, value, tok, &pad),
             Stmt::Log { user, tok } => self.log(user.as_ref(), tok, &pad),
             Stmt::Announce { event, value, tok } => self.announce(event, value, tok, depth),
             Stmt::Send { value, tok } => self.send(value, tok, depth),

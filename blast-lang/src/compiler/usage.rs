@@ -126,6 +126,7 @@ pub(super) fn visit_stmts(
                 }
             }
             Stmt::Print { value, .. }
+            | Stmt::Note { value, .. }
             | Stmt::Announce { value, .. }
             | Stmt::Send { value, .. } => visit_expr(value, on_expr),
             Stmt::If {

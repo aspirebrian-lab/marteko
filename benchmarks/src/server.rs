@@ -63,14 +63,14 @@ fn run() -> Result<(), String> {
     std::fs::create_dir_all(&far).map_err(|e| e.to_string())?;
     let _far = Server::start(
         "far",
-        Command::new(&blast).env("PORT", "8193").env_remove("BLAST_DATA").current_dir(&far),
+        Command::new(&blast).env("PORT", "8193").env("BLAST_LOG", "warning").env_remove("BLAST_DATA").current_dir(&far),
         8193,
     )?;
     slow_server().map_err(|e| format!("port 8194: {e}"))?;
     let servers = [
         Server::start(
             "BLAST",
-            Command::new(blast).env("PORT", "8191").env_remove("BLAST_DATA").current_dir(&data),
+            Command::new(blast).env("PORT", "8191").env("BLAST_LOG", "warning").env_remove("BLAST_DATA").current_dir(&data),
             8191,
         )?,
         Server::start(

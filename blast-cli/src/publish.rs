@@ -81,7 +81,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
 fn environment(server: bool) -> &'static [(&'static str, &'static str)] {
     if server {
         // The documentation is for who makes the server. `BLAST_DOCS=on` shows it.
-        &[("HOST", "0.0.0.0"), ("PORT", "8080"), ("BLAST_DATA", DATA), ("BLAST_DOCS", "off")]
+        &[("HOST", "0.0.0.0"), ("PORT", "8080"), ("BLAST_DATA", DATA), ("BLAST_DOCS", "off"), ("BLAST_LOG_FORMAT", "json")]
     } else {
         &[("BLAST_DATA", DATA)]
     }

@@ -57,6 +57,9 @@ pub fn listen() -> std::io::Result<()> {
         while BUSY.load(SeqCst) > 0 && since.elapsed() < PATIENCE {
             std::thread::sleep(LOOK);
         }
+        crate::log::flush();
+        #[cfg(feature = "telemetry")]
+        crate::otlp::flush();
         std::process::exit(0);
     })?;
     Ok(())

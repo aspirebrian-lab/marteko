@@ -15,4 +15,4 @@ uses: ChatData
         skip keep
     for each Message message in old
         remove message from messages
-    print "Removed {count of old} old messages"
+    log "Removed {count of old} old messages"

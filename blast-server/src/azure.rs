@@ -213,7 +213,7 @@ fn ask(method: &str, url: &str, headers: &[(&str, &str)], form: Option<&str>, fa
         method,
         url,
         headers: headers.to_vec(),
-        body: form.map(|f| ("application/x-www-form-urlencoded", f)),
+        body: form.map(|f| ("application/x-www-form-urlencoded", f.as_bytes())),
         until: Instant::now() + Duration::from_secs(15),
         patience: Duration::from_secs(if far { 15 } else { 1 }),
         // A token goes to this address and to no other.

@@ -15,7 +15,7 @@ can fail
     Forecast forecast = in site now with latitude, longitude
         // Every call to another server can fail, so you have to say what happens then
         if it fails
-            print error
+            log error
             fail "the weather is not there now"
     return current of forecast
 

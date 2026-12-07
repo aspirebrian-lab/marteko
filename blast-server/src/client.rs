@@ -36,8 +36,8 @@ pub(crate) struct Ask<'a> {
     pub method: &'a str,
     pub url: &'a str,
     pub headers: Vec<(&'a str, &'a str)>,
-    /// What kind of text it sends, and the text.
-    pub body: Option<(&'a str, &'a str)>,
+    /// What kind of thing it sends, and the thing.
+    pub body: Option<(&'a str, &'a [u8])>,
     /// When it must be done.
     pub until: Instant,
     /// How long it may take to reach the other server.
@@ -55,6 +55,7 @@ pub(crate) struct Came {
     /// The other side says that it is JSON.
     #[cfg_attr(not(feature = "outside"), allow(dead_code))]
     pub json: bool,
+    #[cfg_attr(not(any(feature = "outside", feature = "secrets")), allow(dead_code))]
     pub text: String,
     location: Option<String>,
 }
@@ -195,6 +196,7 @@ fn follow(url: &str, to: &str) -> Option<String> {
 }
 
 /// A value in an address, after the `?`.
+#[cfg_attr(not(any(feature = "outside", feature = "secrets")), allow(dead_code))]
 pub fn query(value: impl Display) -> String {
     let mut out = String::new();
     for b in value.to_string().bytes() {
@@ -791,7 +793,7 @@ impl Ask<'_> {
     }
 
     fn ask(&self, line: &mut Line, address: &Address) -> Result<(Came, bool), Problem> {
-        let body = self.body.map_or("", |(_, text)| text);
+        let body = self.body.map_or(&[][..], |(_, bytes)| bytes);
         let mut out = String::with_capacity(512 + body.len());
         let mut add = |parts: &[&str]| parts.iter().for_each(|p| out.push_str(p));
         let whole = if line.through.is_some() { ["http://", address.named] } else { [""; 2] };
@@ -816,11 +818,13 @@ impl Ask<'_> {
         if self.body.is_some() || matches!(self.method, "POST" | "PUT" | "PATCH") {
             add(&["Content-Length: ", &body.len().to_string(), "\r\n"]);
         }
-        add(&["\r\n", body]);
+        add(&["\r\n"]);
+        let mut out = out.into_bytes();
+        out.extend_from_slice(body);
 
         line.stream.wire().until = self.until;
         (line.start, line.end) = (0, 0);
-        line.stream.send(out.as_bytes())?;
+        line.stream.send(&out)?;
         line.reply()
     }
 }

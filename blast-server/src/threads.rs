@@ -32,7 +32,7 @@ pub fn run(listener: &TcpListener, respond: Box<Respond>) -> io::Result<()> {
             drop(place);
         });
         if let Err(e) = spawned {
-            eprintln!("Cannot start a thread for a visitor: {e}");
+            crate::log::error(format_args!("cannot start a thread for a visitor: {e}"));
         }
     }
     Ok(())

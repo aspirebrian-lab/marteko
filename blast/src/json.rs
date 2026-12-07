@@ -108,7 +108,7 @@ macro_rules! from_number {
         }
     )*};
 }
-from_number!(i32, i64, u32, u64, usize, f32, f64);
+from_number!(u16, i32, i64, u32, u64, usize, f32, f64);
 
 impl<T: Into<Json>> From<Vec<T>> for Json {
     fn from(v: Vec<T>) -> Json {

@@ -445,6 +445,12 @@ pub enum Stmt {
         value: Expr,
         tok: Token,
     },
+    /// `log warning "Only {left} pens left"`
+    Note {
+        level: NoteLevel,
+        value: Expr,
+        tok: Token,
+    },
     /// `log in user`, or `log out` without one.
     Log {
         user: Option<Expr>,
@@ -665,6 +671,14 @@ pub enum ExprKind {
     IsCase(Box<Expr>, String, bool),
 }
 
+/// How bad it is.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum NoteLevel {
+    Info,
+    Warning,
+    Error,
+}
+
 #[derive(Clone, Debug)]
 pub struct Expr {
     pub kind: ExprKind,
@@ -717,6 +731,7 @@ pub const STATEMENT_WORDS: &[&str] = &[
     "else",
     "for each",
     "print",
+    "log",
     "set",
     "add",
     "remove",
@@ -2292,6 +2307,24 @@ fn parse_statement(lines: &[Line], i: &mut usize, in_function: bool) -> Result<S
             };
             c.end()?;
             Ok(Stmt::Log { user, tok: first.clone() })
+        }
+        "log" if toks.get(1).is_some_and(|t| !t.is("with") && t.tok != Tok::Equals) => {
+            c.next();
+            let level = if c.eat_word("warning") {
+                NoteLevel::Warning
+            } else if toks[1].is("error") {
+                // `log error` alone shows the `error` of `if it fails`.
+                if toks.len() > 2 {
+                    c.next();
+                }
+                NoteLevel::Error
+            } else {
+                c.eat_word("info");
+                NoteLevel::Info
+            };
+            let value = c.expr()?;
+            c.end().map_err(|e| e.help("for the log, put a text between quotes: `log \"Hello {name}\"`. For who it is: `log in user` or `log out`"))?;
+            Ok(Stmt::Note { level, value, tok: first.clone() })
         }
         // A function can be called `update` too.
         "update" if toks.get(1).is_some_and(|t| !t.is("with") && t.tok != Tok::Equals) => {

@@ -11,7 +11,7 @@ use std::ptr::null;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Mutex, PoisonError};
 
-use crate::login;
+use crate::{login, trace};
 
 /// Does one line. Gives false when the others must stop.
 pub type Work<'a> = &'a mut (dyn FnMut() -> bool + Send);
@@ -42,6 +42,7 @@ pub(crate) struct Context {
     unit: Option<crate::database::Now>,
     news: Option<crate::live::Held>,
     login: Option<login::Wish>,
+    place: Option<trace::Place>,
     group: *const Group,
 }
 
@@ -53,6 +54,7 @@ impl Context {
             unit: crate::database::swap(None),
             news: crate::live::swap(None),
             login: login::swap(None),
+            place: trace::swap(None),
             group: GROUP.replace(null()),
         }
     }
@@ -62,6 +64,7 @@ impl Context {
         crate::database::swap(self.unit);
         crate::live::swap(self.news);
         login::swap(self.login);
+        trace::swap(self.place);
         GROUP.set(self.group);
     }
 }
@@ -139,11 +142,13 @@ fn run(all: &mut [Work], start: impl FnOnce(usize, &(dyn Fn(usize) + Sync))) -> 
         panic: Mutex::new(None),
         login: Mutex::new(None),
     };
+    let place = trace::now();
     let all: Vec<Mutex<&mut Work>> = all.iter_mut().map(Mutex::new).collect();
     start(all.len(), &|i| {
         // Each line stores on its own, whoever runs it.
         let before = Context::take();
         GROUP.set(&group);
+        trace::swap(place);
         let worked = catch_unwind(AssertUnwindSafe(|| {
             go_on();
             all[i].lock().unwrap_or_else(PoisonError::into_inner)()

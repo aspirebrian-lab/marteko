@@ -310,10 +310,13 @@ pub fn make_project(
         let framework = crate::new::framework_path();
         let server = framework.with_file_name("blast-server");
         let server = if compiled.server {
+            // An image can go anywhere. At home, only who asks for it has to wait for it.
+            let telemetry = suffix == "-publish" || std::env::var_os("OTEL_EXPORTER_OTLP_ENDPOINT").is_some();
             let features = [
                 ("database", compiled.database),
                 ("secrets", compiled.secrets),
                 ("outside", compiled.outside),
+                ("telemetry", telemetry),
             ];
             let features: Vec<&str> = features.iter().filter(|(_, on)| *on).map(|(f, _)| *f).collect();
             format!("blast-server = {{ path = '{}', features = {features:?} }}\n", server.display())

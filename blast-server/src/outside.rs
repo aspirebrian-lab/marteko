@@ -18,7 +18,7 @@ use blast::json::{Json, JsonValue, parse};
 use crate::client::{Ask, Came, Problem, query};
 #[cfg(windows)]
 use crate::fibers::sleep;
-use crate::{Schema, Secret, TypeInfo, fits};
+use crate::{Schema, Secret, TypeInfo, fits, log, trace};
 
 /// How often `load` tries. The others can change something, and then twice is wrong.
 const TRIES: u32 = 3;
@@ -94,11 +94,14 @@ impl Call<'_> {
             return Err(format!("the address of {name} does not start with https:// or http://"));
         }
         let patience = Duration::from_secs(self.seconds);
+        let watch = trace::outside(self.method, &name);
+        let parent = watch.span.header();
+        let own = self.headers.iter().map(|(name, value)| (*name, value.as_str()));
         let ask = Ask {
             method: self.method,
             url: &address,
-            headers: self.headers.iter().map(|(name, value)| (*name, value.as_str())).collect(),
-            body: self.body.as_deref().map(|body| ("application/json", body)),
+            headers: own.chain(parent.as_deref().map(|p| ("traceparent", p))).collect(),
+            body: self.body.as_deref().map(|body| ("application/json", body.as_bytes())),
             until: Instant::now() + patience,
             patience,
             // A key must not go along to another address.
@@ -118,6 +121,7 @@ impl Call<'_> {
                 pause *= 2;
                 continue;
             }
+            watch.done(came.as_ref().ok().map(|c| c.status));
             return self.result(&name, came);
         }
         unreachable!("the last try always gives something")
@@ -130,7 +134,7 @@ impl Call<'_> {
                 // Why is for whoever runs the server. It can be about things that a
                 // visitor must not know.
                 if let Some(why) = why(&came) {
-                    eprintln!("{name} answers {} to {}: {why}", came.status, self.method);
+                    log::warning(format_args!("{name} answers {} to {}: {why}", came.status, self.method));
                 }
                 Err(format!("{name} answers {}", came.status))
             }
@@ -145,7 +149,7 @@ impl Call<'_> {
             // Every system has its own words for a name that nobody has.
             Err(Problem::Network(_)) => Err(format!("cannot reach {name}: is its address right?")),
             Err(e) => {
-                eprintln!("cannot reach {name}: {e}");
+                log::warning(format_args!("cannot reach {name}: {e}"));
                 Err(format!("cannot reach {name}"))
             }
         }

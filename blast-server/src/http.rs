@@ -14,6 +14,8 @@ use std::time::Duration;
 use blast::json::Json;
 
 use crate::live::Open;
+use crate::log::Level;
+use crate::trace::Parent;
 
 const MAX_HEAD: usize = 16 * 1024;
 const MAX_BODY: usize = 2 * 1024 * 1024;
@@ -40,6 +42,8 @@ pub struct Request {
     pub peer: IpAddr,
     /// For whom a web server in front of this one asks it.
     pub forwarded_for: Option<IpAddr>,
+    /// The trace that this is a part of.
+    pub parent: Option<Parent>,
     pub body: Vec<u8>,
     pub keep_open: bool,
 }
@@ -56,6 +60,7 @@ impl Request {
             from_elsewhere: false,
             peer: Ipv4Addr::LOCALHOST.into(),
             forwarded_for: None,
+            parent: None,
             body: body.into(),
             keep_open: true,
         }
@@ -369,6 +374,8 @@ fn read_head(bytes: &[u8]) -> Result<Head, (u16, &'static str)> {
             request.forwarded_for = last.parse().or_else(|_| with_port()).ok();
         } else if is("x-forwarded-proto") {
             request.https = value.eq_ignore_ascii_case("https");
+        } else if is("traceparent") {
+            request.parent = Parent::read(value);
         } else if is("expect") {
             waits = value.eq_ignore_ascii_case("100-continue");
         }
@@ -462,11 +469,15 @@ pub fn listen(
     } else {
         at.to_string()
     };
-    println!("{name} is running on http://{shown}");
-    if docs {
-        println!("What it can do: http://{shown}/docs");
+    if crate::log::as_json() {
+        crate::log::log(Level::Info, format_args!("{name} is running on http://{shown}"), &[]);
+    } else {
+        println!("{name} is running on http://{shown}");
+        if docs {
+            println!("What it can do: http://{shown}/docs");
+        }
+        println!("Press Ctrl+C to stop.");
     }
-    println!("Press Ctrl+C to stop.");
 
     #[cfg(windows)]
     use crate::shared::run;

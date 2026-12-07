@@ -98,12 +98,13 @@ impl Running {
         assert_eq!(analyze(files.to_vec()).error, None);
         let compiled = blast_lang::compile_app(files).unwrap_or_else(|e| panic!("{e:?}"));
         let outside = if compiled.outside { ", \"outside\"" } else { "" };
+        let telemetry = if name == "log" { ", \"telemetry\"" } else { "" };
 
         let dir = std::env::temp_dir().join(format!("blast-server-test-{name}"));
         std::fs::create_dir_all(dir.join("src")).unwrap();
         std::fs::write(dir.join("src/main.rs"), compiled.rust).unwrap();
         let manifest = format!(
-            "[package]\nname = \"blast-server-test\"\nversion = \"0.1.0\"\nedition = \"2024\"\n[workspace]\n[dependencies]\nblast = {{ path = '{root}/blast' }}\nblast-server = {{ path = '{root}/blast-server', features = [\"database\"{outside}] }}\n"
+            "[package]\nname = \"blast-server-test\"\nversion = \"0.1.0\"\nedition = \"2024\"\n[workspace]\n[dependencies]\nblast = {{ path = '{root}/blast' }}\nblast-server = {{ path = '{root}/blast-server', features = [\"database\"{outside}{telemetry}] }}\n"
         );
         std::fs::write(dir.join("Cargo.toml"), manifest).unwrap();
         let built = Command::new("cargo")

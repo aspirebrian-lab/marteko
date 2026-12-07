@@ -32,4 +32,6 @@ database = ["dep:libsqlite3-sys"]
 secrets = ["client"]
 # Only a server that asks other servers something needs it.
 outside = ["client"]
+# Sends traces, numbers and the log to another program. `blast publish` always has it.
+telemetry = ["client"]
 client = ["dep:rustls", "dep:rustls-platform-verifier", "dep:webpki-roots"]

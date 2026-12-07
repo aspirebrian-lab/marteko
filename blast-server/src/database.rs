@@ -17,6 +17,7 @@ use blast::json::JsonValue;
 use crate::live;
 use crate::login::{self, Password};
 use crate::sqlite::{Connection, Row, Value};
+use crate::trace;
 
 /// One list in the database.
 pub struct Table {
@@ -364,6 +365,7 @@ impl Database {
 
     /// The rows that a query gives.
     pub fn select<T: Stored>(&self, sql: &'static str, values: &[Value]) -> Vec<T> {
+        let _span = trace::database(sql);
         self.with(false, |c| {
             let mut found = Vec::new();
             c.run(sql, values, |row| found.push(T::read(row)))?;
@@ -373,6 +375,7 @@ impl Database {
 
     /// The first row, if there is one.
     pub fn find<T: Stored>(&self, sql: &'static str, values: &[Value]) -> Option<T> {
+        let _span = trace::database(sql);
         self.with(false, |c| {
             let mut found = None;
             c.run(sql, values, |row| found = Some(T::read(row)))?;
@@ -382,6 +385,7 @@ impl Database {
 
     /// A query that gives one number.
     pub fn number(&self, sql: &'static str, values: &[Value]) -> i64 {
+        let _span = trace::database(sql);
         self.with(false, |c| {
             let mut found = 0;
             c.run(sql, values, |row| found = row.whole(0))?;
@@ -391,6 +395,7 @@ impl Database {
 
     /// `add message to messages`. Without an id yet, it gets one.
     pub fn add<T: Stored>(&self, sql: &'static str, item: &mut T) {
+        let _span = trace::database(sql);
         let id = self.with(true, |c| insert(c, sql, item));
         *item.id() = id as u64;
     }
@@ -402,6 +407,7 @@ impl Database {
 
     /// A statement that changes something and gives nothing back.
     pub fn change(&self, sql: &'static str, values: &[Value]) {
+        let _span = trace::database(sql);
         self.with(true, |c| c.run(sql, values, |_| {}));
     }
 

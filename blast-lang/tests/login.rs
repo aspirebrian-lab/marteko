@@ -23,7 +23,7 @@ fn login_rules() {
     let post = |body: &str| error(&server(&format!("answer post \"/x\"\ninput: Login sent\nuses: ShopData\n{body}")));
     says(post("    log in sent\n"), "a Login cannot log in, because it is not in the database");
     says(post("    log in name of sent\n"), "put `List of User users`");
-    says(post("    log on sent\n"), "unknown word `log`");
+    says(post("    log on sent\n"), "`log in user`");
     says(post("    log out sent\n"), "unexpected words at the end");
     let load = |body: &str| error(&server(&format!("answer load \"/x\"\nuses: ShopData\nreturns: Number\n{body}    return 1\n")));
     says(load("    log out\n"), "only `answer post` can log someone in or out");

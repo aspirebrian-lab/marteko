@@ -13,6 +13,7 @@
 //! - `docs.rs`: `/docs` and `/openapi.json`, made from the same description
 //! - `database.rs` and `sqlite.rs`: lists that are kept in a file
 //! - `login.rs`: who is it, and passwords
+//! - `log.rs`, `trace.rs` and `otlp.rs`: what happens, how long it takes, and who wants to know
 //! - `rules.rs`: what a field must be like, such as `is not empty`
 //! - `stop.rs`: lets the answers finish when the server must stop (not on Windows)
 //! - this file: finds the answer for a request and checks what arrives
@@ -38,7 +39,10 @@ mod fibers;
 mod http;
 mod limits;
 mod live;
+mod log;
 mod login;
+#[cfg(feature = "telemetry")]
+mod otlp;
 #[cfg(feature = "outside")]
 mod outside;
 mod rules;
@@ -54,6 +58,7 @@ mod tests;
 #[cfg(any(not(windows), test))]
 mod threads;
 mod together;
+mod trace;
 
 /// The one of musl is slow when many threads ask for memory.
 #[cfg(target_env = "musl")]
@@ -62,6 +67,7 @@ static MEMORY: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
 use std::any::Any;
 use std::collections::HashMap;
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::{Arc, Mutex, PoisonError, RwLock, RwLockReadGuard, RwLockWriteGuard};
 
 use blast::json::{Json, JsonValue, parse};
@@ -73,6 +79,8 @@ pub use database::{
 pub use clock::{Job, When};
 pub use http::{Request, Response};
 pub use limits::{Limit, Per};
+pub use log::{Level, log, no_log};
+pub use trace::{Span, span};
 pub use live::{Line, Lines, Listener, Open};
 pub use login::{Password, quick_passwords};
 #[cfg(any(windows, feature = "database"))]
@@ -295,6 +303,9 @@ pub fn reply<T: JsonValue>(value: &T) -> Result<Reply, Problem> {
 pub fn serve<S: Send + Sync + 'static>(server: Server<S>, kept: S) {
     let docs = std::env::var("BLAST_DOCS").as_deref() != Ok("off");
     let name = server.name;
+    log::show_panics();
+    #[cfg(feature = "telemetry")]
+    otlp::start(name);
     let app = Arc::new(App::new(server, kept, docs));
     let listen = || {
         clock::start(&app)?;
@@ -337,6 +348,15 @@ impl<S> App<S> {
                 _ => {}
             }
         }
+        let watch = trace::request(request);
+        // A bug in one answer must not stop the server.
+        let response = catch_unwind(AssertUnwindSafe(|| self.reply(request)))
+            .unwrap_or_else(|_| Response::problem(500, "something went wrong on the server"));
+        watch.done(request, response.status);
+        response
+    }
+
+    fn reply(&self, request: &Request) -> Response {
         login::forget();
         let mut response = match self.answer(request) {
             Ok(Reply::Json(json)) => Response::json(200, json),
@@ -385,6 +405,7 @@ impl<S> App<S> {
                 let message = format!("{} is not for {}", request.path, request.method);
                 Problem::new(405, message)
             })?;
+        trace::found(route.path);
         // Such a page cannot read the answer, so it can only do harm: like logging
         // someone in with the account of another person.
         if route.kind == Kind::Post && request.from_elsewhere {

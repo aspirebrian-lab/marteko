@@ -7,7 +7,7 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use crate::{App, Kept};
+use crate::{App, Kept, log, trace};
 
 /// One `every` block.
 pub struct Job<S> {
@@ -46,11 +46,15 @@ pub(crate) fn start<S: Send + Sync + 'static>(app: &Arc<App<S>>) -> Result<(), S
 
 /// Whatever goes wrong, the next time comes.
 fn run<S>(job: &Job<S>, kept: &Kept<S>) {
-    match catch_unwind(AssertUnwindSafe(|| (job.run)(kept))) {
-        Ok(Ok(())) => {}
-        Ok(Err(message)) => eprintln!("error in {}: {message}", job.name),
-        Err(_) => eprintln!("error in {}: see the lines above", job.name),
-    }
+    trace::job(job.name, || match catch_unwind(AssertUnwindSafe(|| (job.run)(kept))) {
+        Ok(Ok(())) => true,
+        Ok(Err(message)) => {
+            log::error(format_args!("{message}"));
+            false
+        }
+        // The line about it is there already.
+        Err(_) => false,
+    });
 }
 
 fn repeat(time: Duration, run: impl Fn()) {
@@ -115,7 +119,7 @@ fn day_and_second(year: i32, month: i32, day: i32, time: [i32; 3]) -> (i64, u32)
 }
 
 #[cfg(windows)]
-fn local_time() -> (i64, u32) {
+pub(crate) fn local_time() -> (i64, u32) {
     #[link(name = "kernel32", kind = "raw-dylib")]
     unsafe extern "system" {
         fn GetLocalTime(time: *mut [u16; 8]);
@@ -129,7 +133,7 @@ fn local_time() -> (i64, u32) {
 }
 
 #[cfg(not(windows))]
-fn local_time() -> (i64, u32) {
+pub(crate) fn local_time() -> (i64, u32) {
     use std::ffi::{c_char, c_int, c_long};
     /// `struct tm` of Linux and macOS.
     #[repr(C)]

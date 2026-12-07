@@ -15,7 +15,7 @@ const os = require("os");
 const path = require("path");
 
 const WORDS = [
-  "if", "else", "for each", "in", "print", "set", "to", "add", "remove", "update", "log in", "log out", "from",
+  "if", "else", "for each", "in", "print", "set", "to", "add", "remove", "update", "log", "log warning", "log error", "log in", "log out", "from",
   "return", "stop", "repeat", "times", "try", "at the same time", "if it fails", "if nothing", "fail",
   "check", "is", "is not", "is a", "otherwise", "and", "or", "not", "new", "with",
   "of", "where", "sort by", "take", "skip", "select", "distinct", "find in",

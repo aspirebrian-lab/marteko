@@ -18,11 +18,11 @@ jobs:
       - run: rustup update stable --no-self-update && rustup default stable && rustup component add clippy && rustup target add wasm32-unknown-unknown
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - run: |
-          for features in "" database outside secrets database,outside,secrets; do
+          for features in "" database outside secrets telemetry database,outside,secrets,telemetry; do
             cargo clippy -p blast-server --all-targets --features "$features" -- -D warnings
           done
       - run: cargo test --workspace --no-fail-fast
-      - run: cargo test -p blast-server --features database,outside,secrets
+      - run: cargo test -p blast-server --features database,outside,secrets,telemetry
 
   # An image that is made on Windows must run on Linux.
   windows:

@@ -15,7 +15,7 @@ returns: Text
 
 A server has what .NET needs packages for: services, actions and events, live news, a
 database, logging in, settings with secrets from Azure Key Vault, calls to other servers,
-checks on what arrives, documentation and tests with fakes. `blast publish` makes a small
+checks on what arrives, documentation, a log with OpenTelemetry, and tests with fakes. `blast publish` makes a small
 container of it for any cloud, without Docker.
 
 It uses little code that others made: `rustls` for HTTPS to other servers, SQLite for the
@@ -221,10 +221,10 @@ uses: OrderStore store
     announce new OrderPlaced with order order
 
 when announced OrderPlaced news
-    print "New order: {order of news}"
+    log "New order: {order of news}"
 
 before every action
-    print "Start: {action}"
+    log "Start: {action}"
 
 answer post "/api/orders"
 input: Text order
@@ -356,7 +356,7 @@ Work that starts by itself (`BackgroundService`, Hangfire):
 ```kotlin
 every 5 minutes
 uses: ShopData
-    print "There are {count of orders} orders"
+    log "There are {count of orders} orders"
 
 every day at 03:00
     run CleanUp
@@ -512,6 +512,41 @@ About all calls:
 - The certificates of Windows count, and elsewhere the list of Mozilla. `HTTPS_PROXY` in
   the environment works.
 
+The log: what happens on the server (`ILogger`, Serilog and OpenTelemetry).
+
+```kotlin
+log "Order {id of order} is paid"
+log warning "Only {left} pens left"
+log error "The bank says no: {error}"
+```
+
+```
+14:02:11  info     Order 42 is paid  (POST /orders)
+14:02:11  info     POST /orders  200  1.31 ms
+```
+
+- Every request is in the log by itself, and so is every bug. `log error` alone shows the
+  `error` of `if it fails`.
+- `BLAST_LOG=warning` shows only warnings and errors. It can also be `error` or `off`.
+- `BLAST_LOG_FORMAT=json` makes every line JSON, as in a container of `blast publish`. What
+  is between `{` and `}` is then a value of its own, like `"order.id": 42`, so you can search
+  for it.
+- A `Password` or `Secret` cannot be in the log: the compiler says so. A `Text` can, also
+  when there is a password in it.
+- In a test, `log` shows nothing. `print` still works, and is for programs.
+
+With `OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4318`, everything also goes to a program
+that knows OpenTelemetry, such as Grafana, Jaeger or Honeycomb. You write no code for it:
+
+- **Traces**: every request, with its actions, its questions to the database and to other
+  servers, and how long each took. A trace goes on in the other server (`traceparent`).
+- **Numbers**: how many requests, how long they take and how many fail, for every address.
+- **The log**: every line knows its trace.
+
+`OTEL_EXPORTER_OTLP_HEADERS` is for a key, and `OTEL_SERVICE_NAME`,
+`OTEL_RESOURCE_ATTRIBUTES` and `OTEL_TRACES_SAMPLER` work too. When the other program is
+gone, your server goes on.
+
 Rules on fields: the server checks them when data comes in (FluentValidation).
 
 ```kotlin
@@ -594,6 +629,8 @@ In the container, the environment says what is different there:
 | `Mail__url` | Another value for a setting |
 | `BLAST_PROXY=on` | There is always a web server of the cloud in front. Then `at most:` counts every visitor alone. Do not set it when people can reach the container directly |
 | `BLAST_DOCS=on` | Shows `/docs`, which is off in a container |
+| `BLAST_LOG=warning` | Only warnings and errors in the log |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | Where traces, numbers and the log go |
 | `PORT` | Another port than 8080 |
 | `TZ` | The clock for `every day at 03:00`, like `CET-1CEST,M3.5.0,M10.5.0/3`. Otherwise it is UTC |
 
@@ -746,6 +783,8 @@ Your own CSS always wins over BLAST's, without `!important`.
 - The speed of a server is only measured on Windows. On other systems, so also in a
   container, every connection has its own thread, and at most 1024 are open at the same time.
 - A server has no HTTPS of its own: put a web server in front of it.
+- OpenTelemetry goes over HTTP (`http/protobuf`), not over gRPC. On Windows, the last second
+  is not sent when the server stops.
 - The database is SQLite. Postgres and SQL Server are not there yet.
 - `blast publish` is tested with Docker and its registry, not yet on a real cloud.
 - Elements are builders (`div().class(...)`), not an HTML-like `view!` macro yet.
