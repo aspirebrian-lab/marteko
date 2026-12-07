@@ -260,7 +260,8 @@ sends: Text
 
 A database: lists that stay when the server stops (Entity Framework Core). It is
 SQLite at first, so it is one file and there is nothing to install on Windows; other
-systems need the library `sqlite3`. It can also be [Postgres](#where-the-database-is).
+systems need the library `sqlite3`. It can also be
+[Postgres, SQL Server or Azure SQL](#where-the-database-is).
 
 ```kotlin
 database ShopData
@@ -323,25 +324,30 @@ database ShopData
     prd = postgres secret "shop-database"
 ```
 
-- Without environments: `database ShopData = postgres secret "shop-database"`.
+- It can be `sqlite`, `postgres` or `sql server`, which is also for Azure SQL. Without
+  environments: `database ShopData = sql server secret "shop-database"`.
 - The secret is the address, as a URL (`postgres://me:password@server/shop`) or the way .NET
-  writes it (`Host=server;Username=me;Password=...;Database=shop`). An address without a
+  and Azure write it (`Server=server,1433;User ID=me;Password=...;Database=shop`). An address without a
   password can be in the file itself. `ShopData__address` from outside goes before both.
 - For your own computer: write only `dev = postgres`, and put `ShopData`, with
   `address = "..."` below it, in `app.local.settings`.
 - BLAST makes the tables and the indexes. The database itself must be there already.
 - The connection is safe (TLS), and the certificate is checked, except on your own computer.
-  `sslmode=no-verify` does not check it, and `sslmode=disable` does without TLS.
+  For Postgres, `sslmode=no-verify` does not check it, and `sslmode=disable` does without TLS.
+  For SQL Server that is `TrustServerCertificate=true` and `Encrypt=false`. Then the password
+  still goes over TLS.
 - 30 connections are open at most; `Maximum Pool Size=50` changes that. A connection that
   breaks is made again. At the start, the server waits 30 seconds for the database.
-- More copies of the server can use one Postgres. Everything is as if one visitor came after
+- More copies of the server can use one Postgres or SQL Server. Everything is as if one visitor came after
   the other (`SERIALIZABLE`). When two get in each other's way, BLAST does one of them again.
   You see nothing of that.
 - A service that changes what it has in memory cannot ask a database on another computer in
   the same function: everyone would wait. The compiler says so.
 - Tests still have an empty database in memory, so they need no server.
-- Logging in to Postgres is with a name and a password. Entra is not there yet. A text in
-  Postgres cannot have the sign with number 0 in it.
+- Logging in to them is with a name and a password. Windows and Entra are not there yet.
+- Small differences: a text in Postgres cannot have the sign with number 0 in it. SQL Server
+  cannot look for a part (`contains`) of more than 4000 letters, and cannot keep a Decimal that
+  has no end. In SQL Server, `sort by` a text puts emoji before a few rare letters.
 
 Logging in (Identity, cookies and `[Authorize]`):
 
@@ -671,7 +677,7 @@ In the container, the environment says what is different there:
 
 With SQLite, the database is in `/data`. Keep that folder on a disk that stays, and run one
 copy of the server: SQLite is one file, and does not go well with a network disk such as Azure
-Files. With Postgres there is nothing to keep, and you can run more copies. Live news only
+Files. With Postgres or SQL Server there is nothing to keep, and you can run more copies. Live news only
 reaches the visitors of the same copy, and `every` runs on every copy.
 
 For Azure Container Apps, in Bicep:
@@ -822,8 +828,9 @@ Your own CSS always wins over BLAST's, without `!important`.
 - A server has no HTTPS of its own: put a web server in front of it.
 - OpenTelemetry goes over HTTP (`http/protobuf`), not over gRPC. On Windows, the last second
   is not sent when the server stops.
-- The database is SQLite or Postgres. SQL Server, MongoDB and others are not there yet. The
-  speed with Postgres is not measured yet.
+- The database is SQLite, Postgres or SQL Server. MongoDB and others are not there yet. The
+  speed with Postgres and SQL Server is not measured yet, and they are tested on one computer,
+  not yet in a real cloud.
 - `blast publish` is tested with Docker and its registry, not yet on a real cloud.
 - Elements are builders (`div().class(...)`), not an HTML-like `view!` macro yet.
 - Web only; desktop and mobile renderers are future work.

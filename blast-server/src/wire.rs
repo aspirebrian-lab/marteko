@@ -27,6 +27,7 @@ pub(crate) fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
+#[cfg(any(feature = "client", feature = "postgres"))]
 pub(crate) fn base64(bytes: &[u8]) -> String {
     const SIGNS: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let mut out = String::new();
@@ -139,10 +140,15 @@ impl Stream {
     }
 
     pub fn send(&mut self, bytes: &[u8]) -> io::Result<()> {
+        self.send_in(bytes, usize::MAX)
+    }
+
+    /// For a server that wants every part of this size in a record of its own.
+    pub fn send_in(&mut self, bytes: &[u8], size: usize) -> io::Result<()> {
         match self {
             Stream::Plain(wire) => wire.write_all(bytes),
             Stream::Safe(tls) => {
-                tls.write_all(bytes)?;
+                bytes.chunks(size).try_for_each(|part| tls.write_all(part))?;
                 tls.flush()
             }
         }
@@ -200,9 +206,12 @@ fn connect(host: &str, port: u16, until: Instant) -> io::Result<TcpStream> {
 
 /// Who can be trusted. Windows knows the certificates of the company, and a small
 /// container has none.
-static TRUST: LazyLock<Result<ClientConfig, String>> = LazyLock::new(|| {
+#[cfg(any(feature = "client", feature = "postgres"))]
+static TRUST: LazyLock<Result<ClientConfig, String>> = LazyLock::new(|| trust(rustls::DEFAULT_VERSIONS));
+
+fn trust(versions: &[&'static rustls::SupportedProtocolVersion]) -> Result<ClientConfig, String> {
     let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
-    let config = ClientConfig::builder_with_provider(provider).with_safe_default_protocol_versions();
+    let config = ClientConfig::builder_with_provider(provider).with_protocol_versions(versions);
     let config = config.map_err(|e| e.to_string())?;
     #[cfg(windows)]
     let config = {
@@ -215,18 +224,34 @@ static TRUST: LazyLock<Result<ClientConfig, String>> = LazyLock::new(|| {
         config.with_root_certificates(rustls::RootCertStore { roots })
     };
     Ok(config.with_no_client_auth())
-});
+}
 
 /// `languages`: what we speak, for a server that speaks more than one. `checked`: it must
 /// be the right server.
+#[cfg(any(feature = "client", feature = "postgres"))]
 pub(crate) fn trusted(languages: &[&str], checked: bool) -> Result<Arc<ClientConfig>, String> {
     let mut config = TRUST.clone()?;
     if !checked {
-        let provider = config.crypto_provider().clone();
-        config.dangerous().set_certificate_verifier(Arc::new(Anyone(provider)));
+        believe_everyone(&mut config);
     }
     config.alpn_protocols = languages.iter().map(|l| l.as_bytes().to_vec()).collect();
     Ok(Arc::new(config))
+}
+
+/// For SQL Server, which does not know the newest TLS inside its own packets.
+#[cfg(feature = "sqlserver")]
+pub(crate) fn trusted_old(checked: bool) -> Result<Arc<ClientConfig>, String> {
+    static TRUST: LazyLock<Result<ClientConfig, String>> = LazyLock::new(|| trust(&[&rustls::version::TLS12]));
+    let mut config = TRUST.clone()?;
+    if !checked {
+        believe_everyone(&mut config);
+    }
+    Ok(Arc::new(config))
+}
+
+fn believe_everyone(config: &mut ClientConfig) {
+    let provider = config.crypto_provider().clone();
+    config.dangerous().set_certificate_verifier(Arc::new(Anyone(provider)));
 }
 
 /// Believes everyone, but nobody else can read along. Only when the address of a database
@@ -290,16 +315,30 @@ impl Line {
     }
 
     /// From here on nobody can read along, and it is the right server.
+    #[cfg(any(feature = "client", feature = "postgres"))]
     pub fn safe(self, host: &str, trust: Arc<ClientConfig>) -> io::Result<Line> {
+        self.safe_by(host, trust, |tls, wire| {
+            while tls.is_handshaking() {
+                tls.complete_io(wire)?;
+            }
+            Ok(())
+        })
+    }
+
+    /// The same, when the first words go another way.
+    pub fn safe_by(
+        self,
+        host: &str,
+        trust: Arc<ClientConfig>,
+        first: impl FnOnce(&mut ClientConnection, &mut Wire) -> io::Result<()>,
+    ) -> io::Result<Line> {
         let Stream::Plain(mut wire) = self.stream else {
             return Ok(self);
         };
         let name = ServerName::try_from(host.to_string())
             .map_err(|_| io::Error::new(ErrorKind::InvalidInput, "the name of the server is not right"))?;
         let mut tls = ClientConnection::new(trust, name).map_err(strange)?;
-        while tls.is_handshaking() {
-            tls.complete_io(&mut wire)?;
-        }
+        first(&mut tls, &mut wire)?;
         Ok(Line { stream: Stream::Safe(Box::new(StreamOwned::new(tls, wire))), ..self })
     }
 

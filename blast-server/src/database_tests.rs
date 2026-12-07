@@ -168,6 +168,19 @@ fn a_text_can_be_long() {
             assert_eq!(db.number(&SAME, &[Value::Text(text.into())]), 1);
         }
         assert_eq!(texts(&db)[2], long);
+        // Also when someone looks for a long part of it.
+        const START: Question = Question {
+            tests: &[Test::Compare(Compare::StartsWith, Side::Field("text"), Side::Given, ColumnKind::Text)],
+            ..Question::new(What::Count, &NOTES[0])
+        };
+        assert_eq!(db.number(&START, &[Value::Text(long[..40_000].into())]), 1);
+        const WITH: Question = Question {
+            tests: &[Test::Compare(Compare::Contains, Side::Field("text"), Side::Given, ColumnKind::Text)],
+            ..Question::new(What::Count, &NOTES[0])
+        };
+        for (part, count) in [(&long[2..7], 3), (&long[2..4800], 2), (&format!("{}x", &long[..4800]), 0)] {
+            assert_eq!(db.number(&WITH, &[Value::Text(part.into())]), count, "{} bytes", part.len());
+        }
     }
 }
 
@@ -308,6 +321,40 @@ fn many_threads_read_and_write() {
         found.sort_by_key(|t| t.parse::<usize>().unwrap());
         let wanted: Vec<String> = (0..200).map(|n| n.to_string()).collect();
         assert_eq!(found, wanted);
+    }
+}
+
+#[test]
+fn units_that_want_the_same_in_another_order() {
+    const UPDATE: Question = Question::new(What::Update, &NOTES[0]);
+    const BY_ID: Question = Question {
+        tests: &[Test::Compare(Compare::Is, Side::Field("id"), Side::Given, ColumnKind::Whole)],
+        most: Most::One,
+        ..Question::new(What::Items, &NOTES[0])
+    };
+    for temp in each() {
+        let db = &temp.open(&NOTES).unwrap();
+        for _ in 0..3 {
+            db.add(&ADD, &mut Note { id: 0, text: "a".into(), stars: Some(100) });
+        }
+        let give = |from: i64, to: i64| {
+            trying(|| {
+                let unit = db.begin();
+                for (id, more) in [(from, -1), (to, 1)] {
+                    let mut note: Note = db.find(&BY_ID, &[Value::Whole(id)]).unwrap();
+                    note.stars = note.stars.map(|s| s + more);
+                    db.update(&UPDATE, &note);
+                }
+                unit.end(true);
+            });
+        };
+        std::thread::scope(|s| {
+            for i in 0..6 {
+                s.spawn(move || (0..20).for_each(|_| give(i % 3 + 1, (i + 1 + i / 3) % 3 + 1)));
+            }
+        });
+        // 1 to 2, 2 to 3 and 3 to 1, and the other way around.
+        assert_eq!(db.select::<Note>(&ALL, &[]).iter().map(|n| n.stars).collect::<Vec<_>>(), [Some(100); 3]);
     }
 }
 
@@ -508,7 +555,7 @@ fn a_lost_connection_comes_back() {
         let close = if *dialect == crate::sql::Dialect::Postgres {
             "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = current_database() AND pid <> pg_backend_pid()"
         } else {
-            "DECLARE @s NVARCHAR(MAX) = N''; SELECT @s += N'KILL ' + CONVERT(NVARCHAR(10), session_id) + N';' FROM sys.dm_exec_sessions WHERE database_id = DB_ID() AND session_id <> @@SPID; EXEC (@s)"
+            "DECLARE @s NVARCHAR(MAX) = N''; SELECT @s += N'KILL ' + CONVERT(NVARCHAR(10), session_id) + N';' FROM sys.dm_exec_sessions WHERE database_id = DB_ID() AND is_user_process = 1 AND session_id <> @@SPID; EXEC (@s)"
         };
         // While nobody uses it, and halfway a unit.
         server(address, *dialect, close);

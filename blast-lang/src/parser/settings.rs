@@ -258,7 +258,7 @@ fn parse_place_of(lines: &[Line], i: &mut usize, environments: &[(String, Token)
 const SQLITE: &str = "sqlite";
 const FAR: &str = "postgres secret \"shop-database\"";
 
-/// `sqlite` or `postgres secret "shop-database"`
+/// `sqlite`, `postgres secret "shop-database"` or `sql server secret "shop-database"`
 fn parse_place(c: &mut Cursor) -> Result<(DatabaseKind, Option<SettingValue>), Error> {
     let kind = match c.peek().and_then(Token::word) {
         Some("sqlite") => DatabaseKind::Sqlite,
@@ -273,15 +273,14 @@ fn parse_place(c: &mut Cursor) -> Result<(DatabaseKind, Option<SettingValue>), E
             let e = c.error(message);
             return Err(match other.and_then(|w| closest(w, ["sqlite", "postgres"])) {
                 Some(s) => e.help(format!("did you mean `{s}`?")),
-                None => e.help("it can be `sqlite` or `postgres`"),
+                None => e.help("it can be `sqlite`, `postgres` or `sql server`"),
             });
         }
     };
-    // The server cannot talk to it yet.
-    if kind == DatabaseKind::SqlServer {
-        return Err(c.error("BLAST does not know SQL Server yet").help("it can be `sqlite` or `postgres`"));
-    }
     c.next();
+    if kind == DatabaseKind::SqlServer && !c.eat_word("server") {
+        return Err(c.error("expected `server` here").help("write `sql server`, also for Azure SQL"));
+    }
     if c.peek().is_none() {
         return Ok((kind, None));
     }

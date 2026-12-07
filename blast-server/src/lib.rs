@@ -69,6 +69,8 @@ mod question;
 mod sql;
 #[cfg(any(windows, feature = "database"))]
 mod sqlite;
+#[cfg(feature = "sqlserver")]
+mod sqlserver;
 #[cfg(not(windows))]
 mod stop;
 #[cfg(any(windows, feature = "database"))]

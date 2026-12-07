@@ -307,6 +307,10 @@ impl Writer<'_> {
                 return match self.dialect {
                     Sqlite => format!("(instr({a}, {b}) {end})"),
                     Postgres => format!("(strpos({a}, {b}) {end})"),
+                    SqlServer if how == Compare::StartsWith => {
+                        let start = format!("SUBSTRING({a}, 1, DATALENGTH({b}) / 2)");
+                        format!("({start} = {b} COLLATE {BINARY} AND DATALENGTH({start}) = DATALENGTH({b}))")
+                    }
                     // It does not find an empty text anywhere.
                     SqlServer => {
                         format!("(CHARINDEX({b}, {a} COLLATE {BINARY}) {end} OR DATALENGTH({b}) = 0)")

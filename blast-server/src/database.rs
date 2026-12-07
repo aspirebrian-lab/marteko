@@ -184,7 +184,10 @@ pub(crate) fn swap(here: Here) -> Here {
 }
 
 /// Says that all of it must start again. Not an error: nobody sees it.
-struct Again;
+struct Again {
+    /// It waited too long for another unit, so the next time it works alone.
+    waited: bool,
+}
 
 /// From this time on, a unit works alone, so nobody gets in its way.
 const ALONE_AFTER: u32 = 3;
@@ -201,8 +204,11 @@ pub(crate) fn trying<T>(work: impl Fn() -> T) -> T {
         match done {
             Ok(done) => return done,
             // `give_up` stops this after a few times.
-            Err(again) if again.is::<Again>() => count += 1,
-            Err(panic) => resume_unwind(panic),
+            Err(panic) => match panic.downcast::<Again>() {
+                Ok(again) if again.waited => count = ALONE_AFTER.max(count + 1),
+                Ok(_) => count += 1,
+                Err(panic) => resume_unwind(panic),
+            },
         }
     }
 }
@@ -451,7 +457,7 @@ impl Database {
             self.throw_away();
         }
         if trouble.again && TRIED.get().is_some_and(|n| n < MAX_TRIES) {
-            resume_unwind(Box::new(Again));
+            resume_unwind(Box::new(Again { waited: trouble.waited }));
         }
         fail(&trouble)
     }
@@ -459,9 +465,9 @@ impl Database {
     /// The connection of a unit.
     fn begun<'a>(&self, now: &'a mut Now) -> Done<&'a mut Link> {
         if now.link.is_none() {
-            let alone = now.alone || TRIED.get().is_none_or(|n| n >= ALONE_AFTER);
             let mut lent = Lent { db: self, link: Some(self.take(true)?), writes: true };
             let link = lent.link.as_mut().expect("just taken");
+            let alone = now.alone || TRIED.get().is_none_or(|n| n >= ALONE_AFTER);
             link.begin(alone)?;
             // After a pause, the units that were there already are still inside.
             for depth in 1..=now.depth {

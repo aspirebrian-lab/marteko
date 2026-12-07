@@ -6,27 +6,17 @@
 
 use std::borrow::Cow;
 use std::io;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use aws_lc_rs::{digest, hmac, pbkdf2};
 
-use crate::link::{Done, Trouble};
+use crate::link::{Done, KEEP_SPACE, MAX_OWED, MAX_WAIT, MAX_WAITING, PATIENCE, REACH, Trouble, lost, not_open};
 use crate::login;
 use crate::md5::md5;
 use crate::place::{Address, Safety};
 use crate::question::{ColumnKind, Question, Value};
 use crate::sql::Dialect;
 use crate::wire::{Line, base64, elsewhere, trusted};
-
-/// How long it may take to reach the server.
-const REACH: Duration = Duration::from_secs(15);
-/// How long one question may take.
-const PATIENCE: Duration = Duration::from_secs(30);
-/// How much memory a connection keeps.
-const KEEP_SPACE: usize = 64 * 1024;
-/// So many changes do not wait for the next question.
-const MAX_OWED: usize = 100;
-const MAX_WAITING: usize = 64 * 1024;
 
 /// Every unit has this one, shared or alone. A `LOCK` does not look at the data yet, so
 /// whoever waited sees what the others did.
@@ -61,14 +51,6 @@ fn strange(what: &str) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, format!("the server says something that is not Postgres: {what}"))
 }
 
-/// The server did not answer, or not well.
-fn lost(e: &io::Error) -> Trouble {
-    let late = matches!(e.kind(), io::ErrorKind::TimedOut | io::ErrorKind::WouldBlock);
-    let text = if late { "it takes too long".into() } else { format!("the connection is gone: {e}") };
-    // What takes too long once will do that again.
-    Trouble { text, again: !late }
-}
-
 /// What is in an `E`: the code, and a text for people.
 fn said(body: &[u8]) -> (String, String) {
     let (mut code, mut text, mut more) = (String::new(), String::new(), String::new());
@@ -87,8 +69,9 @@ fn said(body: &[u8]) -> (String, String) {
 fn trouble(body: &[u8]) -> Trouble {
     let (code, text) = said(body);
     // Two units at the same items, or the server stops.
-    let again = matches!(code.as_str(), "40001" | "40P01" | "57P01" | "57P02" | "57P03");
-    Trouble { text, again }
+    let waited = matches!(code.as_str(), "40P01" | "55P03");
+    let again = waited || matches!(code.as_str(), "40001" | "57P01" | "57P02" | "57P03");
+    Trouble { text, again, waited }
 }
 
 /// Reads one message. What it gives is gone when the next one is read.
@@ -140,14 +123,8 @@ impl Connection {
             let trust = trusted(&["postgresql"], address.safety == Safety::Checked).map_err(io::Error::other)?;
             line.safe(&address.host, trust)
         });
-        let problem = |e: io::Error| match e.kind() {
-            io::ErrorKind::TimedOut | io::ErrorKind::WouldBlock => Trouble { text: "it does not answer".into(), again: true },
-            // This will not be better next time.
-            io::ErrorKind::Other | io::ErrorKind::InvalidData | io::ErrorKind::InvalidInput => e.to_string().into(),
-            _ => Trouble { text: e.to_string(), again: true },
-        };
         let mut connection = Connection {
-            line: line.map_err(problem)?,
+            line: line.map_err(not_open)?,
             out: Vec::new(),
             ready: Vec::new(),
             sure: 0,
@@ -156,7 +133,7 @@ impl Connection {
             broken: false,
             cells: Vec::new(),
         };
-        connection.enter(address).map_err(problem)?;
+        connection.enter(address).map_err(not_open)?;
         Ok(connection)
     }
 
@@ -334,7 +311,7 @@ impl Connection {
             return Ok(());
         }
         if self.broken {
-            return Err(Trouble { text: "the connection is gone".into(), again: true });
+            return Err(Trouble { text: "the connection is gone".into(), again: true, waited: false });
         }
         // Also when `row` panics, or someone else says that we must stop.
         self.broken = true;
@@ -413,8 +390,12 @@ impl Connection {
     /// The server finds out itself when two units cannot both be right: then one of them
     /// starts again.
     pub fn begin(&mut self, alone: bool) -> Done<()> {
-        let how = if alone { "EXCLUSIVE" } else { "ROW EXCLUSIVE" };
-        self.add_sql(&format!("BEGIN ISOLATION LEVEL SERIALIZABLE; LOCK TABLE \"{TURNS}\" IN {how} MODE"));
+        let how = if alone {
+            "EXCLUSIVE MODE".to_string()
+        } else {
+            format!("ROW EXCLUSIVE MODE; SET LOCAL lock_timeout = {MAX_WAIT}")
+        };
+        self.add_sql(&format!("BEGIN ISOLATION LEVEL SERIALIZABLE; LOCK TABLE \"{TURNS}\" IN {how}"));
         Ok(())
     }
 

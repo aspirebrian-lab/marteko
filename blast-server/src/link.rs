@@ -17,15 +17,60 @@ pub(crate) struct Trouble {
     /// Nothing happened, and it can work when the whole unit starts again: someone else
     /// was busy with the same items, or the connection is gone.
     pub again: bool,
+    /// It waited too long for another unit. Maybe that one waits for this one too.
+    pub waited: bool,
 }
 
 impl From<String> for Trouble {
     fn from(text: String) -> Trouble {
-        Trouble { text, again: false }
+        Trouble { text, again: false, waited: false }
     }
 }
 
 pub(crate) type Done<T> = Result<T, Trouble>;
+
+/// For a database on another computer.
+#[cfg(feature = "far")]
+pub(crate) use far::*;
+
+#[cfg(feature = "far")]
+mod far {
+    use std::io::{self, ErrorKind};
+    use std::time::Duration;
+
+    use super::Trouble;
+
+    /// How long it may take to reach the server.
+    pub(crate) const REACH: Duration = Duration::from_secs(15);
+    /// How long one question may take.
+    pub(crate) const PATIENCE: Duration = Duration::from_secs(30);
+    /// How long a unit waits for another one, in milliseconds. When two wait for each other, a
+    /// server only sees that after a second, or 5. So whoever waits this long starts again.
+    pub(crate) const MAX_WAIT: u32 = 250;
+    /// How much memory a connection keeps.
+    pub(crate) const KEEP_SPACE: usize = 64 * 1024;
+    /// So many changes do not wait for the next question.
+    pub(crate) const MAX_OWED: usize = 100;
+    pub(crate) const MAX_WAITING: usize = 64 * 1024;
+
+    /// The server did not answer, or not well.
+    pub(crate) fn lost(e: &io::Error) -> Trouble {
+        let late = matches!(e.kind(), ErrorKind::TimedOut | ErrorKind::WouldBlock);
+        let text = if late { "it takes too long".into() } else { format!("the connection is gone: {e}") };
+        // What takes too long once will do that again.
+        Trouble { text, again: !late, waited: false }
+    }
+
+    /// There is no connection yet.
+    pub(crate) fn not_open(e: io::Error) -> Trouble {
+        match e.kind() {
+            ErrorKind::TimedOut | ErrorKind::WouldBlock => Trouble { text: "it does not answer".into(), again: true, waited: false },
+            // This will not be better next time.
+            ErrorKind::Other | ErrorKind::InvalidData | ErrorKind::InvalidInput => e.to_string().into(),
+            _ => Trouble { text: e.to_string(), again: true, waited: false },
+        }
+    }
+}
 
 pub(crate) enum Link {
     File(sqlite::Connection),
