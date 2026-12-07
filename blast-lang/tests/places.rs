@@ -39,8 +39,8 @@ fn says(said: String, part: &str) {
 fn rules() {
     says(place("postgress"), "did you mean `postgres`?");
     says(place("mongodb"), "BLAST does not know mongodb yet");
-    says(place("sql"), "write `sql server`, also for Azure SQL");
-    says(place("5"), "it can be `sqlite`, `postgres` or `sql server`");
+    says(place("sql server secret \"shop\""), "BLAST does not know SQL Server yet");
+    says(place("5"), "it can be `sqlite` or `postgres`");
     says(place("sqlite \"shop.db\""), "SQLite has no address");
     says(place("postgres 5"), "this is not a Text");
     says(place("postgres secret \"a_b\""), "this cannot be the name of a secret");
@@ -67,12 +67,12 @@ fn rules() {
 
 #[test]
 fn every_environment_has_its_own_place() {
-    let settings = "environments: dev, tst, prd\ndatabase ShopData\n    dev = sqlite\n    tst = postgres \"postgres://host/shop\"\n    prd = sql server secret \"shop\"\n";
+    let settings = "environments: dev, tst, prd\ndatabase ShopData\n    dev = sqlite\n    tst = postgres \"postgres://host/shop\"\n    prd = postgres secret \"shop\"\n";
 
     let compiled = blast_lang::compile_app(&files(&[("app.blast", APP), ("app.settings", settings)])).unwrap();
 
-    assert!(compiled.file && compiled.postgres && compiled.sqlserver && compiled.secrets);
-    let part = r#"database("ShopData", &[(None, ::blast_server::Setting::Outside), (Some(::blast_server::Place::Postgres), ::blast_server::Setting::Is("postgres://host/shop")), (Some(::blast_server::Place::SqlServer), ::blast_server::Setting::Secret("shop"))])"#;
+    assert!(compiled.file && compiled.postgres && !compiled.sqlserver && compiled.secrets);
+    let part = r#"database("ShopData", &[(None, ::blast_server::Setting::Outside), (Some(::blast_server::Place::Postgres), ::blast_server::Setting::Is("postgres://host/shop")), (Some(::blast_server::Place::Postgres), ::blast_server::Setting::Secret("shop"))])"#;
     assert!(compiled.rust.contains(part), "{}", compiled.rust);
 
     // One place, and the address of somebody's own computer.

@@ -44,6 +44,10 @@
         {
           "match": "\\b(secret|azure)(?=\\s+\")",
           "captures": { "1": { "name": "keyword.other.blast" } }
+        },
+        {
+          "match": "=\\s*(sqlite|postgres|sql\\s+server)\\b",
+          "captures": { "1": { "name": "keyword.other.blast" } }
         }
       ]
     },
