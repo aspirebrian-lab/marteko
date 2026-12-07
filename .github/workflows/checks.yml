@@ -1,9 +1,6 @@
 name: checks
+# Only by hand, because it takes about 25 of the free minutes: gh workflow run checks --ref servers
 on:
-  push:
-    branches: [servers]
-    paths-ignore: ["**.md", "benchmarks/graphs/**", "editors/**"]
-  pull_request:
   workflow_dispatch:
 concurrency:
   group: checks-${{ github.ref }}
