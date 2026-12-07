@@ -280,8 +280,21 @@ needs: User user where admin
   (`HttpOnly`, `SameSite=Lax`). The database only has a hash of it. Behind a web
   server with HTTPS that sends `X-Forwarded-Proto`, the cookie is `Secure` too.
 - A page on another website cannot post to your server: it gets status 403.
-- Nothing stops someone who tries many passwords yet. How long an answer takes can
-  also tell whether a name exists.
+- How long an answer takes can tell whether a name exists.
+
+Not too often (the rate limiter):
+
+```
+answer post "/api/login"
+input: Login sent
+at most: 5 per minute
+```
+
+- It counts for each visitor (IP address) and each answer, in memory. It can also be
+  `per second`, `per hour` or `per day`.
+- After that, status 429 comes back, with how long to wait.
+- With a web server in front on the same computer, BLAST reads `X-Forwarded-For`. From
+  another computer it does not believe that: then everyone behind it is one visitor.
 
 Rules on fields: the server checks them when data comes in (FluentValidation).
 

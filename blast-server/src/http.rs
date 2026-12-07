@@ -3,7 +3,7 @@
 //! behind a web server that has it before you open it to the internet.
 
 use std::io;
-use std::net::TcpListener;
+use std::net::{IpAddr, Ipv4Addr, SocketAddr, TcpListener, TcpStream};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -34,6 +34,10 @@ pub struct Request {
     pub https: bool,
     /// The browser says that a page on another website asks this.
     pub from_elsewhere: bool,
+    /// The other side of the connection.
+    pub peer: IpAddr,
+    /// For whom a web server in front of this one asks it.
+    pub forwarded_for: Option<IpAddr>,
     pub body: Vec<u8>,
     pub keep_open: bool,
 }
@@ -48,6 +52,8 @@ impl Request {
             cookies: String::new(),
             https: false,
             from_elsewhere: false,
+            peer: Ipv4Addr::LOCALHOST.into(),
+            forwarded_for: None,
             body: body.into(),
             keep_open: true,
         }
@@ -56,6 +62,13 @@ impl Request {
     /// `GET`, or `HEAD`: the same without the content.
     pub fn reads(&self) -> bool {
         self.method == "GET" || self.method == "HEAD"
+    }
+
+    /// Who asks this. Anyone can say that they ask it for someone else, so only a
+    /// web server on this computer is believed.
+    pub fn visitor(&self) -> IpAddr {
+        let here = self.peer.to_canonical().is_loopback();
+        self.forwarded_for.filter(|_| here).unwrap_or(self.peer)
     }
 
     pub fn cookie(&self, name: &str) -> Option<&str> {
@@ -99,6 +112,8 @@ pub struct Response {
     pub live: Option<Open>,
     /// For `Set-Cookie`.
     pub cookie: Option<String>,
+    /// For `Retry-After`, in seconds.
+    pub wait: Option<u64>,
 }
 
 impl Response {
@@ -109,6 +124,7 @@ impl Response {
             body,
             live: None,
             cookie: None,
+            wait: None,
         }
     }
 
@@ -155,6 +171,7 @@ impl Response {
             405 => "Method Not Allowed",
             411 => "Length Required",
             413 => "Content Too Large",
+            429 => "Too Many Requests",
             431 => "Request Header Fields Too Large",
             500 => "Internal Server Error",
             503 => "Service Unavailable",
@@ -180,6 +197,9 @@ impl Response {
         }
         // What one visitor gets is not for another one.
         add("Cache-Control: private, no-cache\r\nX-Content-Type-Options: nosniff\r\n");
+        if let Some(seconds) = self.wait {
+            add(&format!("Retry-After: {seconds}\r\n"));
+        }
         if let Some(cookie) = &self.cookie {
             add(&format!("Set-Cookie: {cookie}\r\n"));
         }
@@ -203,8 +223,8 @@ pub(crate) enum Step {
 }
 
 /// What came in over a connection, and is not answered yet.
-#[derive(Default)]
 pub(crate) struct Arriving {
+    peer: IpAddr,
     bytes: Vec<u8>,
     /// How much of `bytes` is filled.
     filled: usize,
@@ -221,6 +241,14 @@ struct Head {
 }
 
 impl Arriving {
+    pub fn new(stream: &TcpStream) -> io::Result<Arriving> {
+        Ok(Arriving::from(stream.peer_addr()?.ip()))
+    }
+
+    pub fn from(peer: IpAddr) -> Arriving {
+        Arriving { peer, bytes: Vec::new(), filled: 0, head: None }
+    }
+
     /// Where the next bytes must go. Call [`Arriving::arrived`] after that.
     pub fn space(&mut self) -> &mut [u8] {
         // Grows while it arrives, so a promise of a lot of data costs nothing.
@@ -258,6 +286,7 @@ impl Arriving {
         let Some(Head { mut request, start, end, .. }) = self.head.take() else {
             return Step::More;
         };
+        request.peer = self.peer;
         request.body = self.bytes[start..end].to_vec();
         // The next request may be there already.
         self.bytes.copy_within(end..self.filled, 0);
@@ -324,6 +353,11 @@ fn read_head(bytes: &[u8]) -> Result<Head, (u16, &'static str)> {
             request.cookies.push_str(value);
         } else if is("sec-fetch-site") {
             request.from_elsewhere = value.eq_ignore_ascii_case("cross-site");
+        } else if is("x-forwarded-for") {
+            // The last one is from the nearest web server. Anyone can make up the others.
+            let last = value.rsplit(',').next().unwrap_or("").trim();
+            let with_port = || last.parse::<SocketAddr>().map(|a| a.ip());
+            request.forwarded_for = last.parse().or_else(|_| with_port()).ok();
         } else if is("x-forwarded-proto") {
             request.https = value.eq_ignore_ascii_case("https");
         } else if is("expect") {

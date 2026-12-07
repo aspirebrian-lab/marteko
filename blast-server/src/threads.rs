@@ -43,7 +43,7 @@ fn connection(mut stream: &TcpStream, respond: &Respond, full: bool) -> io::Resu
         Response::too_busy().write(&mut out, false, false);
         return stream.write_all(&out);
     }
-    let mut arriving = Arriving::default();
+    let mut arriving = Arriving::new(stream)?;
     loop {
         let step = arriving.next();
         if matches!(step, Step::More) {

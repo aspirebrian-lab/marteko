@@ -60,6 +60,40 @@ fn needs_rules() {
 }
 
 #[test]
+fn at_most_rules() {
+    let with = |line: &str| error(&format!("server Shop\nanswer post \"/x\"\n{line}\n    print 1\n"));
+    for wrong in ["at most: 0 per minute", "at most: -1 per minute", "at most: five per minute", "at most: 1.5 per day", "at most:"] {
+        says(with(wrong), "expected a whole number of 1 or more here");
+    }
+    says(with("at most 5 per minute"), "`:` after the label");
+    says(with("at most: 5 a minute"), "write it like `at most: 5 per minute`");
+    says(with("at most: 5 per week"), "expected `second`, `minute`, `hour` or `day`");
+    says(with("at most: 5 per day each"), "unexpected words at the end");
+    says(with("at most: 5 per day\nat most: 1 per second"), "has an `at most:` already");
+    says(error("function f\nat most: 5 per day\n    print 1\nf\n"), "`at most:` belongs to an `answer`");
+}
+
+#[test]
+fn not_too_often() {
+    let source = "server Shop\nanswer load \"/a\"\nat most: 2 per second\nreturns: Number\n    return 1\n\
+        answer post \"/a\"\ninput: Number n\nat most: 1 per day\n    print n\nanswer load \"/b\"\nreturns: Number\n    return 2\n";
+    let server = Running::start("at-most", &files(&[("app.blast", source)]));
+    let me = |who: &str| server.ask_with(&format!("X-Forwarded-For: {who}\r\n"), "GET", "/a", "").0;
+    assert_eq!([me("1.1.1.1"), me("1.1.1.1")], ["200 1", "200 1"]);
+    // At most a tenth longer than a second, in whole seconds.
+    assert!(me("1.1.1.1").starts_with("429 {\"error\":\"this is too often; wait "));
+    assert_eq!(me("2.2.2.2"), "200 1");
+    std::thread::sleep(std::time::Duration::from_millis(1200));
+    assert_eq!(me("1.1.1.1"), "200 1");
+    // Something that is not right counts too, and every answer counts on its own.
+    assert!(server.ask("POST", "/a", "x").starts_with("400 "));
+    assert!(server.ask("POST", "/a", "1").starts_with("429 "));
+    assert_eq!([server.ask("GET", "/a", ""), server.ask("GET", "/b", "")], ["200 1", "200 2"]);
+    let docs = server.ask("GET", "/openapi.json", "");
+    assert!(docs.contains("\"x-blast-at-most\":\"1 per day\"") && docs.contains("\"429\""));
+}
+
+#[test]
 fn password_rules() {
     let sends = |line: &str| error(&server(&format!("answer post \"/x\"\n{line}\nuses: ShopData\ncan fail\n    fail \"no\"\n")));
     says(sends("returns: User"), "a Password stays on the server, and a User has one");

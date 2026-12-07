@@ -444,6 +444,7 @@ function answerSection({ path, method, op, id, news }) {
   return el("section", { id },
     ...heading(op.description, wrapping(path)),
     op.security ? el("p.about", null, "Only for someone who is logged in.") : "",
+    op["x-blast-at-most"] ? el("p.about", null, `At most ${op["x-blast-at-most"]} for each visitor.`) : "",
     el("form", { onsubmit: submit },
       el("div.request", null, el(`span.verb.${word}`, null, word), el("div.address", null, ...parts), button),
       el("div.work", null,

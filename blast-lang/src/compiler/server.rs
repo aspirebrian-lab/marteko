@@ -399,6 +399,9 @@ impl Compiler {
             (Some(needs), Some((_, ty))) => self.needs(needs, ty)?,
             _ => "None".into(),
         };
+        let at_most = f.at_most.as_ref().map_or("None".to_string(), |m| {
+            format!("Some(::blast_server::Limit::new({}, ::blast_server::Per::{}))", m.count, m.per)
+        });
         let returns = match &f.returns {
             Some(t) => {
                 self.check_sendable(&sig.returns, t.token())?;
@@ -469,6 +472,7 @@ impl Compiler {
 {inputs}                    ],
                     returns: {returns},
                     needs: {needs},
+                    at_most: {at_most},
                     run: |__kept: &::blast_server::Kept<{SERVER}>, __given| {{
 {code}                    }},
                 }},

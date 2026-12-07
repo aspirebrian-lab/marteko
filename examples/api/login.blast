@@ -3,6 +3,7 @@
 // Make an account, and log in
 answer post "/api/join"
 input: Login sent
+at most: 10 per hour
 uses: Accounts accounts
 returns: Me
 can fail
@@ -15,6 +16,8 @@ can fail
 // Log in
 answer post "/api/login"
 input: Login sent
+// So nobody can try a lot of passwords. After that, a visitor gets status 429
+at most: 5 per minute
 uses: Accounts accounts
 returns: Me
 can fail

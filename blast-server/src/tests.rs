@@ -24,6 +24,7 @@ fn app() -> App<Counter> {
         inputs,
         returns: Some(Schema::Number),
         needs: None,
+        at_most: None,
         run,
     };
     let field = |name, optional, schema| FieldInfo {
@@ -262,7 +263,7 @@ fn documentation() {
 }
 
 fn read_text_request(text: &str) -> Arriving {
-    let mut arriving = Arriving::default();
+    let mut arriving = Arriving::from([9, 9, 9, 9].into());
     for piece in text.as_bytes().chunks(1000) {
         arriving.space()[..piece.len()].copy_from_slice(piece);
         arriving.arrived(piece.len());
@@ -284,6 +285,19 @@ fn reading_http() {
     assert_eq!((r.body.as_slice(), r.keep_open), (b"hi".as_slice(), true));
     let r = one("GET / HTTP/1.1\r\nConnection: Close\r\n\r\n");
     assert!(!r.keep_open);
+
+    let visitor = |headers: &str, peer: &str| {
+        let mut r = one(&format!("GET / HTTP/1.1\r\n{headers}\r\n"));
+        assert_eq!(r.peer.to_string(), "9.9.9.9");
+        r.peer = peer.parse().unwrap();
+        r.visitor().to_string()
+    };
+    // Only a web server on this computer can say for whom it asks.
+    let twice = "X-Forwarded-For: 6.6.6.6, 1.2.3.4\r\n";
+    assert_eq!(visitor(twice, "9.9.9.9"), "9.9.9.9");
+    assert_eq!(visitor(twice, "127.0.0.1"), "1.2.3.4");
+    assert_eq!(visitor("x-forwarded-for: 6.6.6.6\r\nX-Forwarded-For: [2001:db8::1]:80\r\n", "::1"), "2001:db8::1");
+    assert_eq!(visitor("X-Forwarded-For: unknown\r\n", "127.0.0.1"), "127.0.0.1");
 
     let status = |text: &str| match read_text_request(text).next() {
         Step::Broken(status, _) => status,

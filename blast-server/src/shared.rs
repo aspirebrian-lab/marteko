@@ -153,6 +153,7 @@ impl Conn {
             })
         };
         stream.set_nodelay(true)?;
+        let arriving = Arriving::new(&stream)?;
         let file = stream.as_raw_socket() as *mut c_void;
         // SAFETY: the socket is open; this only changes how notes are given.
         let skips = unsafe { SetFileCompletionNotificationModes(file, SKIP_QUEUE_ON_SUCCESS) } != 0;
@@ -160,7 +161,7 @@ impl Conn {
             stream,
             hub: hub.clone(),
             state: Mutex::new(State {
-                arriving: Arriving::default(),
+                arriving,
                 out: Vec::new(),
                 sent: 0,
                 reading: false,

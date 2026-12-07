@@ -117,6 +117,10 @@ fn operation<S>(route: &Route<S>) -> Json {
     if route.can_fail || !route.inputs.is_empty() {
         responses.push(("400", problem()));
     }
+    if let Some(limit) = &route.at_most {
+        responses.push(("429", problem()));
+        fields.push(("x-blast-at-most", limit.show().into()));
+    }
     if route.needs.is_some() {
         responses.extend([("401", problem()), ("403", problem())]);
         let login = Json::object([("login", Json::Array(Vec::new()))]);

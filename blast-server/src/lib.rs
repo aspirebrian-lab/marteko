@@ -3,6 +3,7 @@
 //!
 //! - `http.rs`: reads requests and writes replies
 //! - `shared.rs` (Windows) and `threads.rs` (other systems): the connections
+//! - `limits.rs`: how often one visitor may use an answer
 //! - `live.rs`: who listens to live news
 //! - `docs.rs`: `/docs` and `/openapi.json`, made from the same description
 //! - `database.rs` and `sqlite.rs`: lists that are kept in a file
@@ -19,6 +20,7 @@ mod database;
 mod database_tests;
 mod docs;
 mod http;
+mod limits;
 mod live;
 mod login;
 mod rules;
@@ -42,6 +44,7 @@ pub use database::{
     unpack_optional,
 };
 pub use http::{Request, Response};
+pub use limits::{Limit, Per};
 pub use live::{Line, Lines, Listener, Open};
 pub use login::{Password, quick_passwords};
 #[cfg(any(windows, feature = "database"))]
@@ -81,6 +84,8 @@ pub struct Route<S> {
     pub returns: Option<Schema>,
     /// `needs: User user`: only for someone who is logged in.
     pub needs: Option<Needs<S>>,
+    /// `at most: 5 per minute`
+    pub at_most: Option<Limit>,
     pub run: Run<S>,
 }
 
@@ -201,6 +206,8 @@ impl Given {
 pub struct Problem {
     pub status: u16,
     pub message: String,
+    /// Try again after this many seconds.
+    pub wait: Option<u64>,
 }
 
 impl Problem {
@@ -208,6 +215,7 @@ impl Problem {
         Problem {
             status,
             message: message.into(),
+            wait: None,
         }
     }
 
@@ -277,7 +285,9 @@ impl<S> App<S> {
             Ok(Reply::Json(json)) => Response::json(200, json),
             Ok(Reply::Nothing) => Response::empty(204),
             Ok(Reply::Live(open)) => Response::live(open),
-            Err(p) => return Response::problem(p.status, &p.message),
+            Err(p) => {
+                return Response { wait: p.wait, ..Response::problem(p.status, &p.message) };
+            }
         };
         response.cookie = login::finish(request, &self.cookie);
         response
@@ -322,6 +332,9 @@ impl<S> App<S> {
         // someone in with the account of another person.
         if route.kind == Kind::Post && request.from_elsewhere {
             return Err(Problem::new(403, "a page on another website cannot post here"));
+        }
+        if let Some(limit) = &route.at_most {
+            limit.pass(request.visitor())?;
         }
         // First who it is: a stranger does not hear what is wrong with the inputs.
         let user = match route.needs {

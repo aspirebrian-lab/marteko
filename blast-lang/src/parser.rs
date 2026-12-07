@@ -177,8 +177,18 @@ pub struct Function {
     pub sends: Option<TypeExpr>,
     /// `needs: User user`: only for an answer. `user` is also the last of `params`.
     pub needs: Option<Needs>,
+    /// `at most: 5 per minute`: only for an answer too.
+    pub at_most: Option<AtMost>,
     /// Empty in a contract.
     pub body: Vec<Stmt>,
+}
+
+/// `at most: 5 per minute`: how often one visitor may use an answer.
+#[derive(Clone, Debug)]
+pub struct AtMost {
+    pub count: i64,
+    /// "Minute"
+    pub per: &'static str,
 }
 
 /// `needs: User user where admin`: who may use an answer.
@@ -1248,6 +1258,7 @@ fn parse_listener(lines: &[Line], i: &mut usize) -> Result<Listener, Error> {
             data: Vec::new(),
             sends: None,
             needs: None,
+            at_most: None,
             body: Vec::new(),
         },
         tok,
@@ -1398,7 +1409,7 @@ fn parse_answer(lines: &[Line], i: &mut usize) -> Result<Answer, Error> {
 }
 
 /// What comes below the first line of a function, before the block: `input:`,
-/// `uses:`, `returns:`, `sends:`, `needs:` and `can fail`.
+/// `uses:`, `returns:`, `sends:`, `needs:`, `at most:` and `can fail`.
 fn parse_labels(
     lines: &[Line],
     i: &mut usize,
@@ -1412,6 +1423,7 @@ fn parse_labels(
     let mut returns = None;
     let mut sends = None;
     let mut needs = None;
+    let mut at_most = None;
     let mut user = None;
     let mut can_fail = false;
     // These lines are directly below, at the same indentation.
@@ -1424,6 +1436,18 @@ fn parse_labels(
             c.expect_word("fail")?;
             c.end()?;
             can_fail = true;
+            *i += 1;
+            continue;
+        }
+        if first.is("at") && line.tokens.get(1).is_some_and(|t| t.is("most")) {
+            if !header.tokens[0].is("answer") {
+                return Err(tok_error(first, "`at most:` belongs to an `answer`")
+                    .help("it counts how often one visitor asks something"));
+            }
+            if at_most.is_some() {
+                return Err(tok_error(first, "this answer has an `at most:` already").help("remove one"));
+            }
+            at_most = Some(parse_at_most(line)?);
             *i += 1;
             continue;
         }
@@ -1480,8 +1504,30 @@ fn parse_labels(
         data,
         sends,
         needs,
+        at_most,
         body: Vec::new(),
     })
+}
+
+/// `at most: 5 per minute`
+fn parse_at_most(line: &Line) -> Result<AtMost, Error> {
+    const EXAMPLE: &str = "write it like `at most: 5 per minute`; it can also be per second, per hour or per day";
+    let mut c = Cursor::new(&line.tokens, line.number);
+    c.next();
+    c.next();
+    c.expect(&Tok::Colon, "`:` after the label")?;
+    let count = match c.peek().map(|t| &t.tok) {
+        Some(Tok::Number(n)) if *n > 0 => *n,
+        _ => return Err(c.error("expected a whole number of 1 or more here").help(EXAMPLE)),
+    };
+    c.next();
+    c.expect_word("per").map_err(|e| e.help(EXAMPLE))?;
+    let units = [("second", "Second"), ("minute", "Minute"), ("hour", "Hour"), ("day", "Day")];
+    let Some((_, per)) = units.into_iter().find(|(word, _)| c.eat_word(word)) else {
+        return Err(c.error("expected `second`, `minute`, `hour` or `day` here").help(EXAMPLE));
+    };
+    c.end()?;
+    Ok(AtMost { count, per })
 }
 
 /// `class Name`, the lines like `input:` and `keep:`, and every function below it.
