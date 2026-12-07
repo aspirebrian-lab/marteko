@@ -165,6 +165,7 @@ pub(super) fn visit_stmts(
                     visit_stmts(block, on_stmt, on_expr);
                 }
             }
+            Stmt::Together { body, .. } => visit_stmts(body, on_stmt, on_expr),
             Stmt::Try { body, fails, .. } => {
                 visit_stmts(body, on_stmt, on_expr);
                 visit_stmts(&fails.1, on_stmt, on_expr);

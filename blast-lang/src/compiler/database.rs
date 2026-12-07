@@ -254,7 +254,7 @@ impl Compiler {
             let mut services: HashMap<String, String> =
                 self.classes[class].uses.iter().cloned().collect();
             services.extend(f.uses.iter().map(|used| (used.name.clone(), used.ty.show())));
-            let own = self.starts(f).into_iter().map(|n| format!("{class}.{n}"));
+            let own = self.starts(&f.body).into_iter().map(|n| format!("{class}.{n}"));
             let mut starts: HashSet<String> = own.collect();
             let mut writes = false;
             let mut on_stmt = |s: &Stmt| {

@@ -6,10 +6,10 @@
 
 use std::collections::HashMap;
 use std::process::Command;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use blast::json::{Json, parse};
-use ureq::Agent;
+use crate::client::{Ask, query};
 
 /// How often to try, when Azure is busy or the network is not there yet.
 const TRIES: u32 = 4;
@@ -171,40 +171,27 @@ fn az_login(resource: &str) -> Result<String, String> {
 
 /// Questions to Azure.
 struct Web {
-    /// Through the proxy of the company, when the environment names one.
-    far: Agent,
-    /// Straight to the platform itself.
-    near: Agent,
     pause: Duration,
 }
 
 impl Web {
     fn new(pause: Duration) -> Web {
-        let config = || {
-            Agent::config_builder()
-                .http_status_as_error(false)
-                // A token goes to this address and to no other.
-                .max_redirects(0)
-                .max_redirects_will_error(false)
-                .tls_config(crate::tls())
-                .timeout_global(Some(Duration::from_secs(15)))
-        };
-        let near = config().proxy(None).timeout_connect(Some(Duration::from_secs(1)));
-        Web { far: config().build().into(), near: near.build().into(), pause }
+        Web { pause }
     }
 
+    /// `far`: through the proxy of the company, when the environment names one. Or else
+    /// it goes straight to the platform itself.
     fn get(&self, url: &str, headers: &[(&str, &str)], far: bool) -> Result<(u16, Json), String> {
-        let agent = if far { &self.far } else { &self.near };
-        self.again(|| ask(agent, url, headers))
+        self.again(|| ask("GET", url, headers, None, far))
     }
 
     fn get_once(&self, url: &str, headers: &[(&str, &str)]) -> Result<(u16, Json), String> {
-        ask(&self.near, url, headers)
+        ask("GET", url, headers, None, false)
     }
 
     fn post(&self, url: &str, form: &[(&str, String)]) -> Result<(u16, Json), String> {
-        let form = || form.iter().map(|(n, v)| (*n, v.as_str()));
-        self.again(|| read(self.far.post(url).send_form(form())))
+        let form: Vec<String> = form.iter().map(|(n, v)| format!("{n}={}", query(v))).collect();
+        self.again(|| ask("POST", url, &[], Some(&form.join("&")), true))
     }
 
     /// Tries again when that can help.
@@ -221,16 +208,21 @@ impl Web {
     }
 }
 
-fn ask(agent: &Agent, url: &str, headers: &[(&str, &str)]) -> Result<(u16, Json), String> {
-    let request = headers.iter().fold(agent.get(url), |r, (name, value)| r.header(*name, *value));
-    read(request.call())
-}
-
-fn read(reply: Result<ureq::http::Response<ureq::Body>, ureq::Error>) -> Result<(u16, Json), String> {
-    let mut reply = reply.map_err(|e| e.to_string())?;
-    let text = reply.body_mut().read_to_string().map_err(|e| e.to_string())?;
+fn ask(method: &str, url: &str, headers: &[(&str, &str)], form: Option<&str>, far: bool) -> Result<(u16, Json), String> {
+    let ask = Ask {
+        method,
+        url,
+        headers: headers.to_vec(),
+        body: form.map(|f| ("application/x-www-form-urlencoded", f)),
+        until: Instant::now() + Duration::from_secs(15),
+        patience: Duration::from_secs(if far { 15 } else { 1 }),
+        // A token goes to this address and to no other.
+        redirects: 0,
+        far,
+    };
+    let came = ask.run().map_err(|e| e.to_string())?;
     // A proxy in between can answer with a page.
-    Ok((reply.status().as_u16(), parse(&text).unwrap_or(Json::Null)))
+    Ok((came.status, parse(&came.text).unwrap_or(Json::Null)))
 }
 
 #[cfg(test)]

@@ -59,6 +59,11 @@
     "description": "A query block, one step per line",
     "body": ["List of ${1:Text} ${2:names} =", "    from ${3:channels}", "    where ${4:id} is more than ${5:1}", "    sort by ${6:name}, a to z", "    select ${7:name}", "$0"]
   },
+  "at the same time": {
+    "prefix": "at the same time",
+    "description": "Lines that do not wait for each other",
+    "body": ["at the same time", "    ${1:Weather} ${2:weather} = ${3:load \"https://...\"}", "    ${4:News} ${5:news} = ${6:load \"https://...\"}", "$0"]
+  },
   "try": {
     "prefix": "try",
     "description": "Calls that can fail, handled together",

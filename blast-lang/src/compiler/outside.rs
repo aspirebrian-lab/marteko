@@ -250,14 +250,14 @@ impl Compiler {
         let blocks = blocks.chain(&programs[0].1.functions).map(|f| (SERVER, f));
         let methods = classes.iter().flat_map(|d| d.methods.iter().map(|f| (d.name.as_str(), f)));
         let loose = programs[1..].iter().flat_map(|(_, p)| &p.functions).map(|f| ("", f));
-        let mut calls: Vec<(String, HashSet<String>)> = Vec::new();
+        let mut calls: HashMap<String, HashSet<String>> = HashMap::new();
         for (class, f) in blocks.chain(methods).chain(loose) {
-            let (asks, starts) = self.calls_of(class, f, &classes);
+            let (asks, starts) = self.calls_of(class, f, &f.body, &classes);
             let key = format!("{class}.{}", f.name);
             if asks {
                 self.outside.insert(key.clone());
             }
-            calls.push((key, starts));
+            calls.insert(key, starts);
         }
         loop {
             let before = self.outside.len();
@@ -267,17 +267,25 @@ impl Compiler {
                 }
             }
             if self.outside.len() == before {
+                self.starts_of = calls;
                 return;
             }
         }
     }
 
-    /// Does this function ask another server itself? And which functions does it start?
-    fn calls_of(&self, class: &str, f: &Function, classes: &[&ClassDef]) -> (bool, HashSet<String>) {
+    /// Does this part of a function ask another server itself? And which functions does
+    /// it start?
+    pub(super) fn calls_of(
+        &self,
+        class: &str,
+        f: &Function,
+        part: &[Stmt],
+        classes: &[&ClassDef],
+    ) -> (bool, HashSet<String>) {
         let info = self.classes.get(class);
         let own = |n: &String| info.is_some_and(|i| i.methods.contains_key(n));
         let mut starts: HashSet<String> = self
-            .starts(f)
+            .starts(part)
             .into_iter()
             .map(|n| if own(&n) { format!("{class}.{n}") } else { format!(".{n}") })
             .collect();
@@ -292,13 +300,17 @@ impl Compiler {
         let mut used: Vec<(Option<String>, String)> = Vec::new();
         usage::visit_stmts(
             &f.body,
-            &mut |s| match s {
-                Stmt::Post { .. } => posts = true,
-                Stmt::Let { ty, name, .. } | Stmt::ForEach { ty, name, .. } => {
+            &mut |s| {
+                if let Stmt::Let { ty, name, .. } | Stmt::ForEach { ty, name, .. } = s {
                     types.push((name.clone(), ty.show()));
                 }
-                _ => {}
             },
+            &mut |_| {},
+        );
+        usage::visit_stmts(
+            part,
+            // Its lines wait for each other, whatever they do.
+            &mut |s| posts |= matches!(s, Stmt::Post { .. } | Stmt::Together { .. }),
             &mut |e| match &e.kind {
                 ExprKind::Load(_) | ExprKind::Send(..) => asks = true,
                 ExprKind::Method(base, name, _) | ExprKind::Field(base, name) => {
@@ -326,7 +338,7 @@ impl Compiler {
         (posts || asks, starts)
     }
 
-    fn reads(&self, owner: &str, function: &str) -> bool {
+    pub(super) fn reads(&self, owner: &str, function: &str) -> bool {
         self.readers.contains(&format!("{owner}.{function}"))
     }
 

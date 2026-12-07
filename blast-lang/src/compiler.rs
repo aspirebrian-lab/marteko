@@ -27,6 +27,7 @@ mod page;
 mod server;
 mod services;
 mod settings;
+mod together;
 mod usage;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -287,6 +288,8 @@ struct Compiler {
     movable: HashSet<String>,
     /// Above 0, nothing is moved (inside a `try` block, whose names live on below it).
     moves_off: usize,
+    /// In a line of `at the same time`: how many scopes are outside it.
+    together: Option<usize>,
     /// The names after `of`, for every type, choice, case and class that has them.
     type_params: HashMap<String, Vec<String>>,
     /// Which of those end up in a value: (type, name).
@@ -350,6 +353,8 @@ struct Compiler {
     apis: HashMap<String, crate::parser::ApiDef>,
     /// The functions that ask another server something: `Shop.pay`.
     outside: HashSet<String>,
+    /// Which functions each function can start.
+    starts_of: HashMap<String, HashSet<String>>,
     /// The code asks other servers something, and these types come back.
     goes_outside: bool,
     asked_types: BTreeSet<String>,
@@ -585,6 +590,7 @@ fn compile_with(c: &mut Compiler, programs: &[(String, Program)]) -> Result<Comp
         c.learn_apis(programs);
         c.find_outside(programs);
         c.check_waiting(programs)?;
+        c.check_together(programs)?;
         c.lines = c.lines(programs);
         for d in programs.iter().flat_map(|(_, p)| &p.types) {
             let fields = d.fields.iter().map(|f| f.comment.clone()).collect();
@@ -767,7 +773,7 @@ fn indent(depth: usize) -> String {
     "    ".repeat(depth)
 }
 
-fn stmt_tok(stmt: &Stmt) -> &Token {
+pub(crate) fn stmt_tok(stmt: &Stmt) -> &Token {
     match stmt {
         Stmt::Let { tok, .. }
         | Stmt::Set { tok, .. }
@@ -782,6 +788,7 @@ fn stmt_tok(stmt: &Stmt) -> &Token {
         | Stmt::Stop { tok }
         | Stmt::Repeat { tok, .. }
         | Stmt::Try { tok, .. }
+        | Stmt::Together { tok, .. }
         | Stmt::Fail { tok, .. }
         | Stmt::Post { tok, .. }
         | Stmt::Announce { tok, .. }
@@ -1327,10 +1334,16 @@ impl Compiler {
             };
             let failed = code.is_err();
             out.push_str(&self.tolerate(code)?);
-            if failed && let Stmt::Let { ty, name, tok, .. } = stmt {
+            let made = match stmt {
+                Stmt::Together { body, .. } => body.as_slice(),
+                _ => std::slice::from_ref(stmt),
+            };
+            for stmt in made.iter().filter(|_| failed) {
                 // Its value is wrong, but the lines below can still use it.
-                let declared = self.resolve(ty);
-                let _ = declared.and_then(|t| self.declare(name, tok, Var::owned(t, ident(name))));
+                if let Stmt::Let { ty, name, tok, .. } = stmt {
+                    let declared = self.resolve(ty);
+                    let _ = declared.and_then(|t| self.declare(name, tok, Var::owned(t, ident(name))));
+                }
             }
         }
         Ok(out)
@@ -1558,6 +1571,7 @@ impl Compiler {
                 ))
             }
             Stmt::Set { target, value, .. } => {
+                self.check_change(target)?;
                 if let ExprKind::Name(n) = &target.kind
                     && let Some((before, loops)) = self.lookup(n).and_then(|v| v.narrowed.clone())
                 {
@@ -1587,7 +1601,10 @@ impl Compiler {
                 let code = self.expect(value, &ty)?;
                 Ok(format!("{pad}{path} = {code};\n"))
             }
-            Stmt::Add { items, list, .. } => {
+            Stmt::Add { items, list, stored, .. } => {
+                self.check_change(list)?;
+                // Each one gets its id.
+                items.iter().filter(|_| *stored).try_for_each(|item| self.check_change(item))?;
                 if let Some(code) = self.stored_add(items, list, &pad) {
                     return code;
                 }
@@ -1620,6 +1637,7 @@ impl Compiler {
                 Ok(out)
             }
             Stmt::Remove { item, list, .. } => {
+                self.check_change(list)?;
                 if let Some(code) = self.stored_remove(item, list, &pad) {
                     return code;
                 }
@@ -1654,6 +1672,7 @@ impl Compiler {
                 ))
             }
             Stmt::Update { item, list, .. } => {
+                self.check_change(list)?;
                 if let Some(code) = self.stored_update(item, list, &pad) {
                     return code;
                 }
@@ -1818,8 +1837,7 @@ impl Compiler {
                     (None, _) => Err(tok_err(tok, "`return` is only for functions")
                         .help("to end the program, write `stop`")),
                     (Some(Type::Nothing), None) => {
-                        let code = if self.can_fail { " Ok(())" } else { "" };
-                        Ok(format!("{pad}return{code};\n"))
+                        Ok(format!("{pad}{};\n", self.leave(&wrap("()"))))
                     }
                     (Some(Type::Nothing), Some(v)) if self.sends.is_some() => {
                         Err(err(v, "`answer listen` does not return, it sends")
@@ -1843,7 +1861,7 @@ impl Compiler {
                     (Some(t), Some(v)) => {
                         let t = t.clone();
                         let code = self.expect(v, &t)?;
-                        Ok(format!("{pad}return {};\n", wrap(&code)))
+                        Ok(format!("{pad}{};\n", self.leave(&wrap(&code))))
                     }
                 }
             }
@@ -1908,6 +1926,7 @@ impl Compiler {
                 fails: (fails_tok, block),
                 tok,
             } => self.try_block(body, fails_tok, block, tok, depth),
+            Stmt::Together { body, tok } => self.at_the_same_time(body, tok, depth),
             Stmt::Log { user, tok } => self.log(user.as_ref(), tok, &pad),
             Stmt::Announce { event, value, tok } => self.announce(event, value, tok, depth),
             Stmt::Send { value, tok } => self.send(value, tok, depth),
@@ -1980,7 +1999,11 @@ impl Compiler {
         match message {
             Some(m) => {
                 let code = self.expect(m, &Type::Text)?;
-                Ok(format!("{pad}return Err({code});\n"))
+                Ok(format!("{pad}{};\n", self.leave(&format!("Err({code})"))))
+            }
+            // It can be the error of a block around this line, which others use too.
+            None if self.in_handler > 0 && self.together.is_some() => {
+                Ok(format!("{pad}{};\n", self.leave("Err(error.clone())")))
             }
             None if self.in_handler > 0 => Ok(format!("{pad}return Err(error);\n")),
             None => Err(tok_err(
@@ -2765,6 +2788,10 @@ impl Compiler {
                 h.code
             ));
         }
+        if self.can_fail && self.together.is_some() {
+            let leave = self.leave("Err(__error)");
+            return Ok(format!("match {call} {{ Ok(__value) => __value, Err(__error) => {leave} }}"));
+        }
         if self.can_fail {
             return Ok(format!("{call}?"));
         }
@@ -2806,6 +2833,7 @@ impl Compiler {
         // Rust does not lend something out twice. When an input uses what the
         // function belongs to, it is worked out first.
         let root = base.split('.').next().unwrap_or(base);
+        self.check_changer(expr, &key)?;
         let reads = self.readers.contains(&key);
         let mut first = String::new();
         if inputs.iter().any(|code| code.contains(&format!("{root}."))) {

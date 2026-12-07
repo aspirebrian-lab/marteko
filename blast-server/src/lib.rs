@@ -4,7 +4,9 @@
 //! - `http.rs`: reads requests and writes replies
 //! - `shared.rs` (Windows) and `threads.rs` (other systems): the connections
 //! - `settings.rs` and `azure.rs`: what is different everywhere, and secrets
-//! - `outside.rs`: asks other servers something
+//! - `fibers.rs`: how an answer waits without a thread (Windows)
+//! - `outside.rs` and `client.rs`: asks other servers something
+//! - `together.rs`: work that waits at the same time
 //! - `clock.rs`: work that starts by itself
 //! - `limits.rs`: how often one visitor may use an answer
 //! - `live.rs`: who listens to live news
@@ -19,12 +21,16 @@
 
 #[cfg(feature = "secrets")]
 mod azure;
+#[cfg(feature = "client")]
+mod client;
 mod clock;
 #[cfg(any(windows, feature = "database"))]
 mod database;
 #[cfg(all(test, any(windows, feature = "database")))]
 mod database_tests;
 mod docs;
+#[cfg(windows)]
+mod fibers;
 mod http;
 mod limits;
 mod live;
@@ -41,10 +47,11 @@ mod sqlite;
 mod tests;
 #[cfg(any(not(windows), test))]
 mod threads;
+mod together;
 
 use std::any::Any;
 use std::collections::HashMap;
-use std::sync::{Arc, PoisonError, RwLock, RwLockReadGuard, RwLockWriteGuard};
+use std::sync::{Arc, Mutex, PoisonError, RwLock, RwLockReadGuard, RwLockWriteGuard};
 
 use blast::json::{Json, JsonValue, parse};
 #[cfg(any(windows, feature = "database"))]
@@ -60,8 +67,9 @@ pub use login::{Password, quick_passwords};
 #[cfg(any(windows, feature = "database"))]
 pub use login::{log_in, log_out, visitor};
 #[cfg(feature = "outside")]
-pub use outside::{Call, open, part, query};
+pub use {client::query, outside::{Call, open, part}};
 pub use rules::Rule;
+pub use together::{Work, one_by_one, together};
 pub use settings::{Secret, Setting, SettingType, Settings};
 #[cfg(any(windows, feature = "database"))]
 pub use sqlite::{Connection, Row, Value};
@@ -178,27 +186,37 @@ pub fn change<T: ?Sized>(lock: &RwLock<T>) -> RwLockWriteGuard<'_, T> {
 }
 
 /// What the server keeps, shared by everyone who asks something.
-pub struct Kept<S>(RwLock<S>);
+pub struct Kept<S> {
+    now: RwLock<S>,
+    /// A copy of `now`, until it changes.
+    copy: Mutex<Option<Arc<S>>>,
+}
 
 impl<S> Kept<S> {
     pub fn new(kept: S) -> Kept<S> {
-        Kept(RwLock::new(kept))
+        Kept { now: RwLock::new(kept), copy: Mutex::new(None) }
     }
 
     pub fn read(&self) -> RwLockReadGuard<'_, S> {
-        read(&self.0)
+        read(&self.now)
     }
 
     pub fn change(&self) -> RwLockWriteGuard<'_, S> {
-        change(&self.0)
+        let now = change(&self.now);
+        // Nobody can make a new one before this change is done.
+        let old = self.copy.lock().unwrap_or_else(PoisonError::into_inner).take();
+        drop(old);
+        now
     }
 
     /// As it is now, for an answer that takes a while: others can go on changing it.
-    pub fn copy(&self) -> S
+    pub fn copy(&self) -> Arc<S>
     where
         S: Clone,
     {
-        self.read().clone()
+        let now = self.read();
+        let mut copy = self.copy.lock().unwrap_or_else(PoisonError::into_inner);
+        copy.get_or_insert_with(|| Arc::new(now.clone())).clone()
     }
 }
 
@@ -529,13 +547,4 @@ impl Schema {
 pub fn before_call() {
     #[cfg(any(windows, feature = "database"))]
     database::pause();
-}
-
-/// Who can be trusted with HTTPS. Windows knows the certificates of the company, and a
-/// small container has none.
-#[cfg(any(feature = "secrets", feature = "outside"))]
-fn tls() -> ureq::tls::TlsConfig {
-    use ureq::tls::{RootCerts, TlsConfig};
-    let roots = if cfg!(windows) { RootCerts::PlatformVerifier } else { RootCerts::WebPki };
-    TlsConfig::builder().root_certs(roots).build()
 }

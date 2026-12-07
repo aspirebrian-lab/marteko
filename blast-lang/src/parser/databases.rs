@@ -113,7 +113,7 @@ fn mark(stmts: &mut [Stmt], lists: &[String]) {
                 branches.iter_mut().for_each(|(_, block)| mark(block, lists));
                 otherwise.iter_mut().for_each(|block| mark(block, lists));
             }
-            Stmt::ForEach { body, .. } | Stmt::Repeat { body, .. } => mark(body, lists),
+            Stmt::ForEach { body, .. } | Stmt::Repeat { body, .. } | Stmt::Together { body, .. } => mark(body, lists),
             Stmt::Call { fails, .. } => fails.iter_mut().for_each(|(_, b)| mark(b, lists)),
             Stmt::Try { body, fails, .. } => {
                 mark(body, lists);

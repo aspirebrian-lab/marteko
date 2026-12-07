@@ -314,7 +314,7 @@ impl Compiler {
         let mut readers: HashMap<&str, HashSet<String>> = HashMap::new();
         for f in &def.methods {
             let changed = usage::changed_names(&f.body);
-            let mut names = self.starts(f);
+            let mut names = self.starts(&f.body);
             let mut on_expr = |e: &Expr| {
                 if let ExprKind::Call(n, _) | ExprKind::Name(n) = &e.kind {
                     names.insert(n.clone());

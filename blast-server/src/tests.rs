@@ -384,18 +384,19 @@ mod connections {
     fn waiting_for_another_server() {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let server = Server { port: listener.local_addr().unwrap().port(), lines: Lines::default() };
-        static GO: std::sync::RwLock<()> = std::sync::RwLock::new(());
-        let closed = GO.write().unwrap();
+        static GO: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
         std::thread::spawn(move || {
             let respond = |r: &Request| {
                 if r.path == "/slow" {
-                    crate::shared::wait(|| drop(GO.read().unwrap()));
+                    while !GO.load(std::sync::atomic::Ordering::Relaxed) {
+                        crate::fibers::sleep(Duration::from_millis(20));
+                    }
                 }
                 Response::json(200, "1".into())
             };
             crate::shared::run(&listener, Box::new(respond))
         });
-        let mut slow: Vec<Visitor> = (0..300).map(|_| server.visit()).collect();
+        let mut slow: Vec<Visitor> = (0..3000).map(|_| server.visit()).collect();
         slow.iter_mut().for_each(|v| v.write("GET /slow HTTP/1.1
 Host: x
 
@@ -408,7 +409,7 @@ Host: x
 ");
 
         assert_eq!(quick.line(), "HTTP/1.1 200 OK");
-        drop(closed);
+        GO.store(true, std::sync::atomic::Ordering::Relaxed);
         for mut v in slow {
             assert_eq!(v.line(), "HTTP/1.1 200 OK");
         }
@@ -578,6 +579,23 @@ Host: x
         }
     }
 
+    /// They all come at the same moment, before the server looks.
+    #[cfg(windows)]
+    #[test]
+    fn a_crowd_at_the_door() {
+        for at in ["127.0.0.1:0", "[::1]:0"] {
+            let listener = crate::shared::open(at.parse().unwrap()).unwrap();
+            let address = listener.local_addr().unwrap();
+
+            let begin = Instant::now();
+            let all: Vec<TcpStream> = (0..500).map(|_| TcpStream::connect(address).unwrap()).collect();
+
+            assert!(begin.elapsed() < Duration::from_millis(400), "{:?}", begin.elapsed());
+            assert_eq!(crate::shared::open(address).unwrap_err().kind(), std::io::ErrorKind::AddrInUse);
+            drop(all);
+        }
+    }
+
     /// Only with shared threads: a thread for everyone has a lower limit, and
     /// hears later that someone left.
     #[cfg(windows)]
@@ -597,4 +615,14 @@ Host: x
         drop(all);
         server.wait_for_listeners(0);
     }
+}
+
+#[test]
+fn a_copy_of_what_the_server_keeps() {
+    let kept = Kept::new(1);
+    let (old, same) = (kept.copy(), kept.copy());
+    *kept.change() = 2;
+
+    assert!(Arc::ptr_eq(&old, &same));
+    assert_eq!((*old, *kept.copy()), (1, 2));
 }

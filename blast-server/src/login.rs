@@ -68,7 +68,7 @@ const STAYS: i64 = 30 * 24 * 60 * 60;
 
 /// What `log in` and `log out` want. It happens after the answer worked.
 #[cfg(any(windows, feature = "database"))]
-struct Wish {
+pub(crate) struct Wish {
     db: Database,
     /// The list, and the id in it. `None`: log out.
     user: Option<(&'static str, u64)>,
@@ -78,8 +78,13 @@ struct Wish {
 enum Wish {}
 
 thread_local! {
-    /// A request stays on one thread.
+    /// A request stays on one thread, or one fiber.
     static WISH: RefCell<Option<Wish>> = const { RefCell::new(None) };
+}
+
+/// For `fibers.rs` and `together.rs`: this thread goes on with something else.
+pub(crate) fn swap(wish: Option<Wish>) -> Option<Wish> {
+    WISH.replace(wish)
 }
 
 /// A new request: what one before it wanted, and did not get, is gone.

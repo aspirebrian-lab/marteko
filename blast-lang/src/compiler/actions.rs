@@ -11,7 +11,7 @@ use super::*;
 use crate::parser::{Answer, AnswerKind, Listener};
 use server::SERVER;
 
-const ACTION: &str = "__action_";
+pub(super) const ACTION: &str = "__action_";
 
 /// Every function of the server that is not written with `function`.
 pub(super) fn functions(p: &Program) -> impl Iterator<Item = &Function> {
@@ -177,12 +177,12 @@ impl Compiler {
     }
 
     /// Every function that this one can start.
-    pub(super) fn starts(&self, f: &Function) -> HashSet<String> {
-        let mut names: HashSet<String> = usage::name_counts(&f.body).into_keys().collect();
+    pub(super) fn starts(&self, part: &[Stmt]) -> HashSet<String> {
+        let mut names: HashSet<String> = usage::name_counts(part).into_keys().collect();
         let mut actions = HashSet::new();
         let mut events = HashSet::new();
         usage::visit_stmts(
-            &f.body,
+            part,
             &mut |s| {
                 if let Stmt::Announce { event, .. } = s {
                     events.extend(self.events.get(event).into_iter().flatten().cloned());
@@ -210,7 +210,7 @@ impl Compiler {
         for (i, (_, p)) in programs.iter().enumerate() {
             let own = p.functions.iter().filter(|_| i == 0);
             for f in functions(p).chain(own) {
-                starts.insert(&f.name, self.starts(f));
+                starts.insert(&f.name, self.starts(&f.body));
             }
         }
         let again = |name: &str| {
@@ -303,6 +303,13 @@ impl Compiler {
         self.in_server(tok, "announce")?;
         if !self.events.contains_key(event) {
             return Err(self.not_an_event(event, &value.tok));
+        }
+        if let Some(block) = self.events[event].iter().find(|b| !self.reads(SERVER, b)) {
+            let at = Expr { kind: ExprKind::Name(event.into()), tok: tok.clone() };
+            self.check_changer(&at, &format!("{SERVER}.{block}")).map_err(|_| {
+                err(&at, format!("a block that waits for {event} changes what the server keeps, and other lines are busy at the same time"))
+                    .help(together::BELOW)
+            })?;
         }
         let (code, _) = self.expr(value, None)?;
         Ok(format!(

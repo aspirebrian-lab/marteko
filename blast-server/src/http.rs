@@ -4,6 +4,8 @@
 
 use std::io;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr, TcpListener, TcpStream};
+#[cfg(windows)]
+use std::net::ToSocketAddrs;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -300,7 +302,7 @@ impl Arriving {
 }
 
 /// The head ends with an empty line. Gives where the content starts.
-fn end_of_head(bytes: &[u8]) -> Option<usize> {
+pub(crate) fn end_of_head(bytes: &[u8]) -> Option<usize> {
     let mut line = 0;
     while let Some(length) = bytes[line..].iter().position(|b| *b == b'\n') {
         let next = line + length + 1;
@@ -413,6 +415,23 @@ pub(crate) fn answer(step: &Step, respond: &Respond, out: &mut Vec<u8>) -> After
     after
 }
 
+#[cfg(windows)]
+fn open(host: &str, port: u16) -> io::Result<TcpListener> {
+    let mut problem = io::Error::other("this name has no address");
+    for at in (host, port).to_socket_addrs()? {
+        match crate::shared::open(at) {
+            Err(e) => problem = e,
+            open => return open,
+        }
+    }
+    Err(problem)
+}
+
+#[cfg(not(windows))]
+fn open(host: &str, port: u16) -> io::Result<TcpListener> {
+    TcpListener::bind((host, port))
+}
+
 /// Answers every request, forever. Gives a message when it cannot start.
 pub fn listen(
     name: &str,
@@ -424,7 +443,7 @@ pub fn listen(
     let number: u16 = port
         .parse()
         .map_err(|_| format!("PORT is `{port}`, and that is not a port number"))?;
-    let listener = TcpListener::bind((host.as_str(), number)).map_err(|e| match e.kind() {
+    let listener = open(&host, number).map_err(|e| match e.kind() {
         io::ErrorKind::AddrInUse => format!(
             "Port {number} is in use already. Stop the other server, or set PORT to another number."
         ),

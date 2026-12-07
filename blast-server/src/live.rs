@@ -64,7 +64,7 @@ fn deliver(mailbox: &Mutex<Mailbox>, json: String) {
 
 /// News that waits until the database has stored what it is about.
 #[derive(Default)]
-struct Held {
+pub(crate) struct Held {
     /// How much was sent already, when there was a pause.
     sent: usize,
     news: Vec<(Arc<Mutex<Mailbox>>, String)>,
@@ -72,6 +72,11 @@ struct Held {
 
 thread_local! {
     static HELD: RefCell<Option<Held>> = const { RefCell::new(None) };
+}
+
+/// For `together.rs`: this thread goes on with something else.
+pub(crate) fn swap(held: Option<Held>) -> Option<Held> {
+    HELD.replace(held)
 }
 
 /// From here on, the news of this thread waits.

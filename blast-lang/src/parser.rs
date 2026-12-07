@@ -487,6 +487,11 @@ pub enum Stmt {
         fails: Handler,
         tok: Token,
     },
+    /// `at the same time` with a block: every line runs while the others wait.
+    Together {
+        body: Vec<Stmt>,
+        tok: Token,
+    },
     /// `fail "message"`, or a bare `fail` inside `if it fails` to pass the error on.
     Fail {
         message: Option<Expr>,
@@ -726,6 +731,7 @@ pub const STATEMENT_WORDS: &[&str] = &[
     "function",
     "class",
     "try",
+    "at the same time",
     "fail",
     "post",
     "reload",
@@ -2334,6 +2340,28 @@ fn parse_statement(lines: &[Line], i: &mut usize, in_function: bool) -> Result<S
                 body,
                 tok: first.clone(),
             })
+        }
+        // `at with 1` is still a call to your own function.
+        "at" if toks.get(1).is_some_and(|t| t.is("the") || t.is("same")) => {
+            c.next();
+            for word in ["the", "same", "time"] {
+                c.expect_word(word)
+                    .map_err(|e| e.help("write `at the same time`, with the lines below it, indented"))?;
+            }
+            c.end()?;
+            let body = parse_block(lines, i, line, in_function)?;
+            for stmt in &body {
+                if !matches!(stmt, Stmt::Let { .. } | Stmt::Call { .. } | Stmt::Post { .. }) {
+                    let at = crate::compiler::stmt_tok(stmt);
+                    return Err(tok_error(at, "this line does not fit in `at the same time`")
+                        .help("every line here makes a value or calls a function: `Weather weather = load \"...\"`; put the rest in a function, or below the block"));
+                }
+            }
+            if body.len() < 2 {
+                return Err(tok_error(first, "there is only one line in this block")
+                    .help("add another line that can run at the same time, or remove `at the same time`"));
+            }
+            Ok(Stmt::Together { body, tok: first.clone() })
         }
         "try" => {
             c.next();

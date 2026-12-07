@@ -5,7 +5,7 @@
 //!
 //! An answer or action that changes something is a [`Unit`]: it has the writing
 //! connection until it is done, and everything it changed is stored together, or
-//! nothing is. A request stays on one thread, so that thread remembers its unit:
+//! nothing is. A request stays on one thread (or fiber), so that thread remembers its unit:
 //! every class that is used on the way takes part in it by itself.
 
 use std::cell::RefCell;
@@ -190,7 +190,7 @@ thread_local! {
     static NOW: RefCell<Option<Now>> = const { RefCell::new(None) };
 }
 
-struct Now {
+pub(crate) struct Now {
     /// `None` until the unit uses the database: what it does before that, like
     /// making a password unreadable, keeps nobody waiting.
     writer: Option<Connection>,
@@ -199,6 +199,11 @@ struct Now {
     depth: usize,
     /// Who gets the writer back.
     db: Database,
+}
+
+/// For `together.rs`: this thread goes on with something else.
+pub(crate) fn swap(now: Option<Now>) -> Option<Now> {
+    NOW.replace(now)
 }
 
 /// This thread is going to wait for another server. Whatever that one does cannot be

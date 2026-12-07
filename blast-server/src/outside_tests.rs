@@ -173,7 +173,7 @@ fn what_is_wrong_is_clear_and_has_no_address() {
     assert_eq!(wrong("shop.com", "/?key=k1"), "the address of the other server does not start with https:// or http://");
     let mut bad = call("GET", &format!("http://{closed}"), "/");
     bad.headers = vec![("X-Key", "k1\r\nX-Other: 1".into())];
-    assert_eq!(number(bad).unwrap_err(), "the address or a header for Shop is not right");
+    assert_eq!(number(bad).unwrap_err(), "a header for Shop is not right");
 }
 
 #[test]

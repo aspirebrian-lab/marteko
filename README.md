@@ -395,6 +395,31 @@ Weather weather = load "{url of api}/today?city={city}"
         fail "the weather is not there now"
 ```
 
+Two calls that do not need each other (`Task.WhenAll`):
+
+```
+at the same time
+    Weather weather = load "{url of api}/today"
+        if it fails
+            fail "no weather"
+    News news = in press latest
+```
+
+- Below the block, both are there. It takes as long as the slowest line.
+- When a line leaves with `fail` or `return`, the others stop. A connection that is being
+  made is finished first.
+- A line makes a value or calls a function. It cannot use a name from another line, or
+  change something that others use: the compiler says so.
+- Every line stores in the database on its own. What one line stored stays when another
+  one fails.
+- It helps when lines wait, for another server. It does not make calculations faster.
+- In a test, the lines run one by one, from top to bottom.
+
+There is no `async` or `await`. On Windows, an answer that waits for another server gives
+its thread to someone else. On other systems, every connection still has its own thread.
+
+About all calls:
+
 - `load`, `post ... to`, `put ... to`, `patch ... to` and `delete`. What is sent and what
   comes back is JSON. A Text can also be a page or a plain text.
 - A call can always fail, so the compiler asks what to do then: `if it fails`, or

@@ -234,7 +234,7 @@
       "name": "keyword.control.handler.exit.blast"
     },
     "control": {
-      "match": "\\b(if|else|for each|repeat|times|try|check|is a|is an|is not a|is not an|otherwise|when)\\b",
+      "match": "\\b(if|else|for each|repeat|times|try|at the same time|check|is a|is an|is not a|is not an|otherwise|when)\\b",
       "name": "keyword.control.blast"
     },
     "operator-word": {

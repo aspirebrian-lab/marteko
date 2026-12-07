@@ -101,8 +101,8 @@ fn run() -> Result<(), String> {
     for visitors in VISITORS {
         println!("\n  {visitors} at the same time");
         println!(
-            "  {:<10} {:>12} {:>12} {:>8}   {:>22}   {:>22}",
-            "task", "BLAST /s", ".NET /s", "BLAST", "BLAST 50% / 99% / max", ".NET 50% / 99% / max"
+            "  {:<10} {:>12} {:>12} {:>8}   {:>22}   {:>22}   {:>12}",
+            "task", "BLAST /s", ".NET /s", "BLAST", "BLAST 50% / 99% / max", ".NET 50% / 99% / max", "work"
         );
         for (name, method, path, body) in tasks() {
             let request = request(method, path, body);
@@ -110,8 +110,10 @@ fn run() -> Result<(), String> {
             // In turns, so a busy moment of the computer hits both.
             for _ in 0..ROUNDS {
                 for (s, best) in servers.iter().zip(&mut best) {
-                    let now = load(s.port, &request, visitors, MEASURE)
+                    let before = s.worked();
+                    let mut now = load(s.port, &request, visitors, MEASURE)
                         .map_err(|e| format!("{}, `{name}`: {e}", s.name))?;
+                    now.work = (s.worked() - before).as_secs_f64() * 1e6 / now.count as f64;
                     if best.as_ref().is_none_or(|b| now.per_second > b.per_second) {
                         *best = Some(now);
                     }
@@ -121,19 +123,21 @@ fn run() -> Result<(), String> {
                 return Err("nothing was measured".into());
             };
             println!(
-                "  {name:<10} {:>12.0} {:>12.0} {:>7.2}x   {:>22}   {:>22}",
+                "  {name:<10} {:>12.0} {:>12.0} {:>7.2}x   {:>22}   {:>22}   {:>5.0} / {:.0}",
                 blast.per_second,
                 dotnet.per_second,
                 blast.per_second / dotnet.per_second,
                 blast.waits(),
-                dotnet.waits()
+                dotnet.waits(),
+                blast.work,
+                dotnet.work
             );
         }
         for s in &servers {
             println!("  {:<6} uses {}", s.name, s.memory());
         }
     }
-    println!("\n  The best of {ROUNDS} rounds. The waiting time is in microseconds.\n");
+    println!("\n  The best of {ROUNDS} rounds. The waiting time is in microseconds, and so is\n  the work: the processor time of BLAST / .NET for one request.\n");
     Ok(())
 }
 
@@ -297,6 +301,30 @@ impl Server {
         Ok((status, body))
     }
 
+    /// The processor time it used until now.
+    fn worked(&self) -> Duration {
+        #[cfg(windows)]
+        {
+            use std::ffi::c_void;
+            use std::os::windows::io::AsRawHandle;
+            unsafe extern "system" {
+                fn GetProcessTimes(process: *mut c_void, start: *mut u64, end: *mut u64, kernel: *mut u64, user: *mut u64) -> i32;
+            }
+            let [mut start, mut end, mut kernel, mut user] = [0; 4];
+            // SAFETY: the process is ours, and a FILETIME is as large as a u64.
+            unsafe { GetProcessTimes(self.child.as_raw_handle().cast(), &mut start, &mut end, &mut kernel, &mut user) };
+            Duration::from_nanos((kernel + user) * 100)
+        }
+        #[cfg(not(windows))]
+        {
+            // In steps of 10 ms, after the name between ( and ).
+            let stat = std::fs::read_to_string(format!("/proc/{}/stat", self.child.id())).unwrap_or_default();
+            let after = stat.rsplit(')').next().unwrap_or_default();
+            let steps = after.split_whitespace().skip(11).take(2).filter_map(|n| n.parse::<u64>().ok());
+            Duration::from_millis(steps.sum::<u64>() * 10)
+        }
+    }
+
     /// The memory it uses now.
     fn memory(&self) -> String {
         let pid = self.child.id();
@@ -392,11 +420,14 @@ impl Visitor {
 
 struct Load {
     per_second: f64,
+    count: usize,
     /// Half of the visitors waited less than this, in microseconds.
     half: u32,
     /// And 99% less than this.
     most: u32,
     longest: u32,
+    /// Processor time of the server for one request, in microseconds.
+    work: f64,
 }
 
 impl Load {
@@ -420,7 +451,8 @@ fn load(port: u16, request: &[u8], visitors: usize, time: Duration) -> Result<Lo
                     let mut visitor = visitor?;
                     let mut waits = Vec::with_capacity(1 << 16);
                     let begin: &Instant = clock.get_or_init(Instant::now);
-                    let mut before = Duration::ZERO;
+                    // It only waits for the server from its own first turn.
+                    let mut before = begin.elapsed();
                     loop {
                         visitor.ask(request)?;
                         let now = begin.elapsed();
@@ -449,5 +481,7 @@ fn load(port: u16, request: &[u8], visitors: usize, time: Duration) -> Result<Lo
         half: at(0.5),
         most: at(0.99),
         longest: at(1.0),
+        count: waits.len(),
+        work: 0.0,
     })
 }

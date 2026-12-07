@@ -211,8 +211,8 @@ Requests per second:
   computer, so this says little about a server of its own.
 - **99% of 512 visitors** wait at most 3 to 8 ms with BLAST, and 11 to 25 ms with
   .NET. The single longest wait jumps around for both, up to 470 ms for BLAST and
-  160 ms for .NET. Why is not known yet; giving the thread that accepts
-  connections priority did not help.
+  160 ms for .NET. Part of it came from this tool: see the last
+  measurement.
 - Memory: 7 to 12 MB for BLAST, 49 to 113 MB for .NET.
 
 ## With a database, 7 December 2026
@@ -278,3 +278,29 @@ Requests per second:
 - The first version did 0.17x: the library looked up the address of the other server at
   every call, and all calls waited for one list of connections.
 - Not measured: HTTPS, and Linux.
+
+## Waiting without a thread, 7 December 2026
+
+On Windows, an answer that waits for another server now gives its thread to someone else.
+BLAST also has its own HTTP client, and copies what the server keeps only after a change.
+Measuring showed that those last two made it faster with 512 visitors; the first one helps
+when thousands wait. The tool has a new column, `work`: the processor time for one request.
+
+| Task | 1 visitor: BLAST | .NET | 64 visitors: BLAST | .NET | 512 visitors: BLAST | .NET |
+| --- | --- | --- | --- | --- | --- | --- |
+| far | 16,815 | 11,363 | 149,045 | 125,804 | 131,164 | 122,391 |
+| far slow | 20 | 20 | 1,264 | 1,251 | 9,997 | 9,988 |
+
+- **1.48x with 1 visitor, 1.18x with 64, and 1.07x with 512.** It was 0.91x with 512.
+- **2000 visitors and a slow server**: 34,449 for BLAST and 30,365 for .NET, in one round.
+  Before, BLAST did 19,804.
+- 99% of 512 visitors wait at most 10 ms with BLAST and 25 ms with .NET for `far`.
+- **The single longest wait is still an open question**: about 1 second for BLAST in most
+  runs with 512 visitors, and 30 to 36 ms in others. For .NET it is 50 to 120 ms. Room for
+  4096 visitors at the door (it was 128) did not end it, and neither did more priority for
+  the thread that makes a connection.
+- For `hello`, the long wait came from this tool: it counted time before a visitor had its
+  first turn. Now it is 21 ms for BLAST and 43 ms for .NET.
+- Memory with 512 visitors: 55 MB for BLAST, 222 MB for .NET.
+- Some runs stopped at 512 visitors with a network error of Windows (10054 or 10055), for
+  BLAST and for .NET. Why is not known.
