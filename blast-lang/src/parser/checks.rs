@@ -84,6 +84,10 @@ pub enum TestStep {
     That(Expr),
     /// `it fails`, or `it fails with "write something first"`.
     Fails(Option<Expr>, Token),
+    /// `fake MailSender mail`, in `arrange`.
+    Fake(Fake),
+    /// `send of mail ran once`
+    Ran(Ran),
 }
 
 const RULES: &str = "write `is not empty`, `is at least 18`, `is at most 500 letters`, `contains \"@\"` or `starts with \"+\"`, with a comma between two rules";
@@ -288,7 +292,7 @@ pub(super) fn parse_test(lines: &[Line], i: &mut usize) -> Result<TestDef, Error
     Ok(TestDef { name, function })
 }
 
-fn different_indent(line: &Line, indent: usize) -> Error {
+pub(super) fn different_indent(line: &Line, indent: usize) -> Error {
     Error::new(
         line.number,
         1,
@@ -342,6 +346,8 @@ fn parse_asserts(lines: &[Line], i: &mut usize, parent: &Line) -> Result<Vec<Stm
             c.next();
             let message = if c.eat_word("with") { Some(c.expr()?) } else { None };
             TestStep::Fails(message, tok.clone())
+        } else if fakes::starts_ran(line) {
+            TestStep::Ran(fakes::parse_ran(&mut c)?)
         } else {
             TestStep::That(c.expr()?)
         };

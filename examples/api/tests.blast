@@ -41,3 +41,18 @@ uses: ChannelGuard guard
         in guard mustExist with 9
     assert
         it fails with "there is no channel 9"
+
+// A fake stands in for a contract, everywhere in this test. So this one needs no
+// real channels
+test "it looks for the channel before it saves"
+uses: MessageStore messages
+    arrange
+        fake ChannelStore channels
+            exists gives false
+        NewMessage sent = new NewMessage with author "Bo", text "hi"
+    act
+        run SendMessage with 1, sent
+    assert
+        it fails with "there is no channel 1"
+        exists of channels ran with 1
+        in messages inChannel with 1 has no items

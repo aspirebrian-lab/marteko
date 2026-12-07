@@ -15,7 +15,7 @@ use server::SERVER;
 pub(super) const TEST: &str = "__test";
 
 /// Starts every `Err` of `assert`, to tell it from something that failed.
-const WRONG: &str = "\\u{1}";
+pub(super) const WRONG: &str = "\\u{1}";
 
 /// Runs every test and says how it went. Exit code 3: a test failed.
 const RUNNER: &str = r#"static __LINE: ::std::sync::atomic::AtomicUsize = ::std::sync::atomic::AtomicUsize::new(0);
@@ -249,7 +249,8 @@ impl Compiler {
                 let run = if self.server_mode {
                     // Every test has its own server, with new services.
                     format!(
-                        "|| {{ let mut __new = None; __fresh(&mut __new); __new.expect(\"the server did not start\").{}(&__Request::default()) }}",
+                        "|| {{ let mut __new = None; __fresh(&mut __new, {}); __new.expect(\"the server did not start\").{}(&__Request::default()) }}",
+                        fakes::wanted(f),
                         f.name
                     )
                 } else {
@@ -296,6 +297,8 @@ impl Compiler {
                     "{pad}let __failed: Option<String> = '__act: {{\n{code}{pad}    None\n{pad}}};\n"
                 ))
             }
+            TestStep::Fake(fake) => self.fake(fake, depth),
+            TestStep::Ran(ran) => self.fake_ran(ran, depth),
             TestStep::That(expr) => self.assert_that(expr, depth),
             TestStep::Fails(None, _) => Ok(format!(
                 "{pad}if __failed.is_none() {{ return Err(String::from(\"{WRONG}it did not fail\")); }}\n"

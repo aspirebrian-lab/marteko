@@ -281,11 +281,15 @@ impl Compiler {
                 routes.push_str(&self.tolerate(route).map_err(|e| e.in_file(file))?);
             }
         }
+        if !self.faked.is_empty() {
+            kept.push("__fakes".into());
+        }
         let kept = format!("{SERVER} {{ {} }}", kept.join(", "));
         if self.testing {
             // `stop` can end it early.
             return Ok(format!(
-                "fn __fresh(__out: &mut Option<{SERVER}>) {{\n{out}    *__out = Some({kept});\n}}\n\n"
+                "{}fn __fresh(__out: &mut Option<{SERVER}>, __fakes: __Fakes) {{\n{out}    *__out = Some({kept});\n}}\n\n",
+                self.fake_defs()
             ));
         }
         let (name, _) = p.server.as_ref().expect("checked in check_files");

@@ -18,6 +18,7 @@ use generics::{Bindings, Can, rust_args, rust_bounds};
 
 pub(crate) mod actions;
 mod checks;
+mod fakes;
 mod generics;
 pub mod index;
 mod page;
@@ -312,6 +313,10 @@ struct Compiler {
     testing: bool,
     /// The text of every file, to show the line where a test failed.
     sources: Vec<String>,
+    /// For `blast test`: the contracts that a test has a `fake` for.
+    faked: BTreeSet<String>,
+    /// The fakes in the test that is being compiled: name and contract.
+    fakes_here: HashMap<String, String>,
 }
 
 /// The Rust code BLAST made, and whether it is a page app.
@@ -516,6 +521,7 @@ fn compile_with(c: &mut Compiler, programs: &[(String, Program)]) -> Result<Comp
         c.classes.insert(def.name.clone(), info);
         c.learn_actions(programs)?;
         c.learn_services(programs)?;
+        c.learn_fakes(programs)?;
         c.check_endless(programs)?;
         c.find_readers(&all);
         c.lines = c.lines(programs);
@@ -525,6 +531,7 @@ fn compile_with(c: &mut Compiler, programs: &[(String, Program)]) -> Result<Comp
         }
         Some(def)
     } else {
+        c.learn_fakes(programs)?;
         None
     };
 
@@ -702,6 +709,8 @@ fn stmt_tok(stmt: &Stmt) -> &Token {
         | Stmt::Check { tok, .. } => tok,
         Stmt::Call { expr, .. } | Stmt::Test(TestStep::That(expr)) => &expr.tok,
         Stmt::Test(TestStep::Line(tok) | TestStep::ActFails(_, tok) | TestStep::Fails(_, tok)) => tok,
+        Stmt::Test(TestStep::Fake(fake)) => &fake.tok,
+        Stmt::Test(TestStep::Ran(ran)) => &ran.tok,
     }
 }
 
@@ -1080,6 +1089,7 @@ impl Compiler {
         self.class = class.map(str::to_string);
         self.scopes = vec![HashMap::new()];
         self.services_here.clear();
+        self.fakes_here.clear();
         if let Some(c) = class {
             for (name, ty, readonly) in &self.classes[c].fields {
                 let mut var = Var::new(ty.clone(), format!("self.{}", ident(name)));

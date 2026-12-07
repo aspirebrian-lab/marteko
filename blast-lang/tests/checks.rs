@@ -190,12 +190,16 @@ fn half_typed() {
     let source = "server Shop\ntype Item\n    Text name is not empty, is at most 5 letters\n    Number price is at least -1\n\
         action Pay\ninput: Item item\ncan fail\n    fail \"no\"\n\
         answer post \"/x\"\ninput: Item item\ncan fail\n    run Pay with item\n\
-        test \"paying\"\n    arrange\n        Item item = new Item with name \"a\", price 1\n    act\n        run Pay with item\n    assert\n        it fails with \"no\"\n        name of item is \"a\"\n";
-    assert_eq!(analyze(files(&[("app.blast", source)])).error, None);
+        test \"paying\"\n    arrange\n        Item item = new Item with name \"a\", price 1\n    act\n        run Pay with item\n    assert\n        it fails with \"no\"\n        name of item is \"a\"\n\
+        one for everyone: Real as Clock\ntest \"time\"\n    arrange\n        fake Clock clock\n            now gives 1\n            set fails with \"no\"\n    act\n        in clock set with 1\n    assert\n        it fails\n        set of clock ran with 1\n        now of clock never ran\n";
+    let other = "contract Clock\nfunction now\nreturns: Number\nfunction set\ninput: Number n\ncan fail\n";
+    let real = "class Real\nacts as: Clock\nfunction now\nreturns: Number\n    return 1\nfunction set\ninput: Number n\ncan fail\n    fail \"no\"\n";
+    let files = |source: &str| files(&[("app.blast", source), ("b.blast", other), ("c.blast", real)]);
+    assert_eq!(analyze(files(source)).error, None);
     for end in 0..source.len() {
-        analyze(files(&[("app.blast", &source[..end])]));
+        analyze(files(&source[..end]));
         // One letter is missing.
-        analyze(files(&[("app.blast", &format!("{}{}", &source[..end], &source[end + 1..]))]));
+        analyze(files(&format!("{}{}", &source[..end], &source[end + 1..])));
     }
 }
 
@@ -444,7 +448,7 @@ fn the_tests_of_the_example() {
     files.sort_by_key(|(name, _)| name != "api.blast");
     let list: Vec<(&str, &str)> = files.iter().map(|(n, s)| (n.as_str(), s.as_str())).collect();
     let (said, code) = run("example", &list);
-    assert!(said.ends_with("4 tests, all good.\n"), "{said}");
+    assert!(said.ends_with("5 tests, all good.\n"), "{said}");
     assert_eq!(code, 0);
 }
 
@@ -466,4 +470,231 @@ fn what_an_editor_shows() {
     assert_eq!(name.code, "Text name is not empty, is at most 5 letters");
     assert_eq!(seen.hover(0, 14, 10).unwrap().code, "Number two");
     assert_eq!(seen.definition(0, 14, 17).unwrap().line, 10);
+}
+
+/// A shop that sends mail, in three ways.
+const MAILS: &str = r#"contract MailSender
+
+function send
+input: Text address, Number size
+can fail
+
+function waiting
+input: List of Text names
+returns: Number
+
+contract Clock
+
+function now
+returns: Number
+
+"#;
+
+const MAILING: &str = r#"class RealMail
+acts as: MailSender
+
+function send
+input: Text address, Number size
+can fail
+    fail "a test never sends real mail"
+
+function waiting
+input: List of Text names
+returns: Number
+    return count of names
+
+class RealClock
+acts as: Clock
+
+function now
+returns: Number
+    return 99
+
+class Letters
+uses: MailSender mail, Clock clock
+
+function write
+input: Text address
+returns: Number
+can fail
+    Number size = in clock now
+    in mail send with address, size
+    return in mail waiting with list address, "b"
+"#;
+
+fn mailing(life: &str, clock: &str) -> String {
+    format!(
+        "server Shop\n{life}: RealMail as MailSender\n{clock}: RealClock as Clock\none for everyone: Letters\naction Order\ninput: Text address\nuses: Letters letters, MailSender mail\nreturns: Number\ncan fail\n    Number first = in letters write with address\n    in mail send with \"boss\", 1\n    return first\nanswer post \"/x\"\ninput: Text address\nreturns: Number\ncan fail\n    return run Order with address\n"
+    )
+}
+
+#[test]
+fn fakes() {
+    let tests = r#"test "everything goes to the fake"
+    arrange
+        Number many = 2
+        fake MailSender mail
+            waiting gives many + 1
+        fake Clock clock
+            now gives 7
+        Text address = "bo"
+    act
+        Number waiting = run Order with address
+    assert
+        waiting is 3
+        send of mail ran 2 times
+        send of mail ran with address, 7
+        send of mail ran with "boss", 1
+        waiting of mail ran with list "bo", "b"
+        waiting of mail ran once
+        now of clock ran 1 time
+
+test "a fake can fail"
+uses: MailSender same
+    arrange
+        fake MailSender mail
+            send fails with "no internet"
+    act
+        run Order with "bo"
+    assert
+        it fails with "no internet"
+        send of mail ran with "bo", 99
+        waiting of mail never ran
+
+test "without a fake it is the real one"
+    act
+        run Order with "bo"
+    assert
+        it fails with "a test never sends real mail"
+
+test "the test itself can use it"
+uses: MailSender same
+    arrange
+        fake MailSender mail
+            waiting gives 5
+        in same send with "a", 1
+    act
+        Number n = in mail waiting with list "a"
+    assert
+        n is 5
+        send of mail ran once
+
+test "says what ran"
+uses: MailSender same
+    arrange
+        fake MailSender mail
+        in same send with "a", 1
+        in same send with "b", 2
+    act
+        in same send with "c", 3
+    assert
+        send of mail ran with "x", 3
+
+test "says how often"
+    arrange
+        fake MailSender mail
+    act
+        in mail send with "c", 3
+    assert
+        send of mail never ran
+
+test "nothing ran"
+    arrange
+        fake MailSender mail
+    act
+        Number n = 1
+    assert
+        send of mail ran with "x", 3
+
+test "does not know"
+    arrange
+        fake MailSender mail
+    act
+        Number n = run Order with "bo"
+    assert
+        n is 1
+"#;
+    let server = format!("{}one per request: Other\n", mailing("one for everyone", "new every time"));
+    let other = "class Other\nfunction one\nreturns: Number\n    return 1\n";
+    let (said, code) = run(
+        "fakes",
+        &[("app.blast", &server), ("a.blast", MAILS), ("b.blast", MAILING), ("c.blast", tests), ("d.blast", other)],
+    );
+    assert_eq!(
+        said,
+        r#"
+  ok    everything goes to the fake
+  ok    a fake can fail
+  ok    without a fake it is the real one
+  ok    the test itself can use it
+  FAIL  says what ran
+        c.blast:59  send of mail ran with "x", 3
+        it ran with:
+          "a", 1
+          "b", 2
+          "c", 3
+  FAIL  says how often
+        c.blast:67  send of mail never ran
+        it ran 1 time
+  FAIL  nothing ran
+        c.blast:75  send of mail ran with "x", 3
+        it never ran
+  FAIL  does not know
+        c.blast:81  Number n = run Order with "bo"
+        it stopped: `waiting` of the fake MailSender ran, and the test does not say what it gives; write `waiting gives ...` below `fake MailSender`
+
+  4 of 8 tests failed.
+"#
+    );
+    assert_eq!(code, 3);
+}
+
+/// A service that lives for one request is made later, but is the fake too.
+#[test]
+fn a_fake_per_request() {
+    let server = "server Shop\none per request: RealClock as Clock\naction Tell\nuses: Clock clock\nreturns: Number\n    return in clock now\nanswer load \"/x\"\nreturns: Number\n    return run Tell\n";
+    let rest = "class RealClock\nacts as: Clock\nfunction now\nreturns: Number\n    return 99\n\ntest \"fake\"\n    arrange\n        fake Clock clock\n            now gives 1\n    act\n        Number n = run Tell\n    assert\n        n is 1\n        now of clock ran once\n\ntest \"real\"\n    act\n        Number n = run Tell\n    assert\n        n is 99\n";
+    let contract = "contract Clock\nfunction now\nreturns: Number\n";
+    let (said, _) = run("fake-request", &[("app.blast", server), ("a.blast", contract), ("b.blast", rest)]);
+    assert!(said.ends_with("2 tests, all good.\n"), "{said}");
+}
+
+#[test]
+fn how_a_fake_is_written() {
+    let server = mailing("one for everyone", "one for everyone");
+    let with = |arrange: &str, assert: &str| {
+        let test = format!(
+            "test \"a\"\n    arrange\n{arrange}    act\n        Number n = 1\n    assert\n        n is 1\n{assert}"
+        );
+        error_in(&[("app.blast", &server), ("a.blast", MAILS), ("b.blast", MAILING), ("c.blast", &test)])
+    };
+    let wrong = |arrange: &str| with(arrange, "");
+    assert!(wrong("        fake MailSender\n").contains("write `fake MailSender mailSender`"));
+    assert!(wrong("        fake MailSendr mail\n").contains("did you mean `MailSender`?"));
+    assert!(wrong("        fake RealMail mail\n").contains("write `fake MailSender mail`"));
+    assert!(wrong("        fake Letters letters\n").contains("describe its functions in a `contract`"));
+    assert!(wrong("        fake Clock a\n        fake Clock b\n").contains("has a fake Clock already"));
+    assert!(wrong("        Number a = 1\n        fake Clock a\n").contains("`a` exists already"));
+    assert!(wrong("        fake Clock a\n        Number a = 1\n").contains("is a service here already"));
+    assert!(wrong("        if 1 is 1\n            fake Clock a\n").contains("stands directly in `arrange`"));
+    let below = |line: &str| wrong(&format!("        fake MailSender mail\n            {line}\n"));
+    assert!(below("waitin gives 1").contains("did you mean `waiting`?"));
+    assert!(below("waiting gives \"a\"").contains("expected a Number"));
+    assert!(below("waiting is 1").contains("write `waiting gives 3`"));
+    assert!(below("waiting fails with \"a\"").contains("cannot fail"));
+    assert!(below("send gives 1").contains("gives nothing back"));
+    assert!(below("send fails").contains("expected `with`"));
+    assert!(below("waiting gives 1\n            waiting gives 2").contains("above this line already"));
+    let ran = |line: &str| with("        fake MailSender mail\n", &format!("        {line}\n"));
+    assert!(ran("send of mial ran once").contains("did you mean `mail`?"));
+    assert!(ran("send of n ran once").contains("`n` is not a fake"));
+    assert!(ran("sent of mail ran once").contains("did you mean `send`?"));
+    assert!(ran("send of mail ran").contains("write `ran once`"));
+    assert!(ran("send of mail ran 2").contains("write `ran once`"));
+    assert!(ran("send of mail ran \"a\" times").contains("expected a Number"));
+    assert!(ran("send of mail ran with \"a\"").contains("its inputs are: Text address, Number size"));
+    assert!(ran("send of mail ran with 1, 2").contains("expected a Text"));
+    // Not in a test, and not on a server.
+    assert!(error("function a\n    fake Clock c\n").contains("directly in `arrange`"));
+    assert!(error(&test("    arrange\n        fake Clock c\n    act\n        Number n = 1\n    assert\n        n is 1\n")).contains("only a server has services to fake"));
 }

@@ -119,6 +119,11 @@
     "description": "Runs every time this event is announced",
     "body": ["when announced ${1:ItemAdded} news", "    $0"]
   },
+  "fake": {
+    "prefix": "fake",
+    "description": "Stands in for a contract in this test",
+    "body": ["fake ${1:ItemStore} ${2:items}", "    ${3:size} gives ${4:3}", "$0"]
+  },
   "test": {
     "prefix": "test",
     "description": "Something that must be true; blast test runs it",

@@ -4,8 +4,10 @@
 use crate::error::{Error, closest};
 use crate::lexer::{Line, StrPart, Tok, Token};
 pub use checks::{Rule, RuleKind, TestDef, TestStep, Unit};
+pub use fakes::{Fake, FakeAnswer, HowRan, Ran};
 
 mod checks;
+mod fakes;
 
 // ----------------------------------------------------------------------
 // The tree
@@ -638,6 +640,7 @@ pub const STATEMENT_WORDS: &[&str] = &[
     "run",
     "send",
     "test",
+    "fake",
 ];
 
 /// What a line in a query block can start with.
@@ -1952,6 +1955,9 @@ fn parse_statement(lines: &[Line], i: &mut usize, in_function: bool) -> Result<S
                 body,
                 tok: first.clone(),
             })
+        }
+        "fake" if second_is_type(line) => {
+            Ok(Stmt::Test(TestStep::Fake(fakes::parse_fake(lines, i, line)?)))
         }
         "print" => {
             c.next();

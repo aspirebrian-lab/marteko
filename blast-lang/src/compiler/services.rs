@@ -159,7 +159,7 @@ impl Compiler {
             let tests = p.tests.iter().map(|t| &t.function);
             let blocks = actions::functions(p).chain(tests).flat_map(|f| &f.uses);
             for f in classes.chain(blocks) {
-                self.check_used(f, programs).map_err(|e| e.in_file(file))?;
+                self.check_used(&f.ty.show(), f.ty.token(), &f.name, programs).map_err(|e| e.in_file(file))?;
             }
         }
         for s in &programs[0].1.services {
@@ -207,37 +207,41 @@ impl Compiler {
     }
 
     /// The contract or class after `uses:`. `Err` when it is not a service.
-    fn check_used(&self, f: &Field, programs: &[(String, Program)]) -> Result<(), Error> {
-        let name = f.ty.show();
-        if self.services.contains_key(&name) {
+    pub(super) fn check_used(
+        &self,
+        name: &str,
+        tok: &Token,
+        var: &str,
+        programs: &[(String, Program)],
+    ) -> Result<(), Error> {
+        if self.services.contains_key(name) {
             return Ok(());
         }
-        let tok = f.ty.token();
         // Registered, but under the name of its contract.
         let through = self.services.values().filter(|s| s.class == name);
         if let Some(s) = through.min_by_key(|s| s.key()) {
             return Err(
                 tok_err(tok, format!("{name} is used through its contract, {}", s.key()))
-                    .help(format!("write `uses: {} {}`", s.key(), f.name)),
+                    .help(format!("write `uses: {} {var}`", s.key())),
             );
         }
-        let line = if self.contracts.contains_key(&name) {
+        let line = if self.contracts.contains_key(name) {
             let acts = |d: &&ClassDef| d.acts_as.iter().any(|(c, _)| *c == name);
             let class = programs.iter().flat_map(|(_, p)| &p.classes).find(acts);
             let class = class.map_or("MyClass", |d| &d.name);
             format!("one for everyone: {class} as {name}")
-        } else if self.classes.contains_key(&name) {
+        } else if self.classes.contains_key(name) {
             format!("one per request: {name}")
         } else {
             let known = self.contracts.keys().chain(self.classes.keys());
             let known = known.map(String::as_str).filter(|n| *n != server::SERVER);
             let e = tok_err(tok, format!("there is no contract or class `{name}`"));
-            return Err(match closest(&name, known) {
+            return Err(match closest(name, known) {
                 Some(s) => e.help(format!("did you mean `{s}`?")),
                 None => e.help("a service is a `contract` or a `class`, in its own file"),
             });
         };
-        Err(tok_err(tok, format!("the server does not know who gives {}", a(&name)))
+        Err(tok_err(tok, format!("the server does not know who gives {}", a(name)))
             .help(format!("add `{line}` in {}, below `server`", programs[0].0)))
     }
 
@@ -401,7 +405,7 @@ impl Compiler {
     }
 
     /// `fn save(&mut self, __0: &Message)`
-    fn contract_header(&self, contract: &str, name: &str) -> String {
+    pub(super) fn contract_header(&self, contract: &str, name: &str) -> String {
         let sig = &self.contracts[contract][name];
         let mut args = vec![self.receiver(contract, name).to_string()];
         for (i, ((_, ty), by_ref)) in sig.params.iter().zip(&sig.by_ref).enumerate() {
@@ -450,7 +454,7 @@ impl Compiler {
     }
 
     /// The Rust type of a service.
-    fn service_type(&self, key: &str) -> String {
+    pub(super) fn service_type(&self, key: &str) -> String {
         let what = if self.contracts.contains_key(key) {
             format!("dyn {key}")
         } else {
@@ -468,6 +472,7 @@ impl Compiler {
                 .iter()
                 .map(|key| (shared_name(key), self.service_type(key)))
                 .chain(self.lines.iter().cloned())
+                .chain((!self.faked.is_empty()).then(|| ("__fakes".into(), "__Fakes".into())))
                 .collect();
         }
         let uses = &self.classes[class].uses;
@@ -519,14 +524,33 @@ impl Compiler {
             let mut var = Var::new(Type::Named(service.clone(), Vec::new()), "");
             var.note = self.life_note(&service);
             let var = self.index.made(&used.tok, &used.name, var);
-            let here = ServiceVar {
-                service,
-                path: ident(&used.name),
-                def: var.def,
-            };
-            self.services_here.insert(used.name.clone(), here);
+            self.use_service(&used.name, &service, var.def);
         }
         Ok(code)
+    }
+
+    /// From here, `name` is a service.
+    pub(super) fn use_service(&mut self, name: &str, service: &str, def: Option<index::Place>) {
+        let here = ServiceVar {
+            service: service.to_string(),
+            path: ident(name),
+            def,
+        };
+        self.services_here.insert(name.to_string(), here);
+    }
+
+    /// For editors: a name that is a service.
+    pub(super) fn see_service(&self, tok: &Token, name: &str) {
+        let here = &self.services_here[name];
+        let service = &here.service;
+        let mut shown = Var::new(Type::Named(service.clone(), Vec::new()), "");
+        shown.def = here.def;
+        shown.note = if self.fakes_here.contains_key(name) {
+            format!("stands in for {service} in this test")
+        } else {
+            self.life_note(service)
+        };
+        self.index.see_var(tok, name, &shown);
     }
 
     fn life_note(&self, service: &str) -> String {
@@ -571,7 +595,15 @@ impl Compiler {
         let value = self.expr(&service.make, None).map_err(|e| e.in_file(&self.file));
         self.given_services = None;
         (self.file, self.index.file) = (file, i);
-        Ok(format!("::blast_server::service({})", value?.0))
+        let value = format!("::blast_server::service({})", value?.0);
+        let key = service.key();
+        if !self.faked.contains(key) {
+            return Ok(value);
+        }
+        let ty = self.service_type(key);
+        Ok(format!(
+            "match {shared}__fakes.{key}.clone() {{ Some(__fake) => {{ let __fake: {ty} = ::blast_server::service(__fake); __fake }} None => {value} }}"
+        ))
     }
 
     /// The services of one request: each is made when it is needed first.
@@ -643,10 +675,7 @@ impl Compiler {
         want: Option<&Type>,
     ) -> Result<(String, Type), Error> {
         let service = &var.service;
-        let mut shown = Var::new(Type::Named(service.clone(), Vec::new()), "");
-        shown.def = var.def;
-        shown.note = self.life_note(service);
-        self.index.see_var(&base.tok, base_name, &shown);
+        self.see_service(&base.tok, base_name);
         let contract = self.contracts.get(service);
         let sig = match contract {
             Some(functions) => functions.get(name),

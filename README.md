@@ -222,6 +222,21 @@ uses: OrderStore store
 - `it fails`, or `it fails with "say what you want"`, checks that `act` failed.
 - On a server, every test starts with a new one: new services, and everything
   it keeps as it is at the start. A test can `run` actions and use services.
+- `fake` stands in for a contract in the whole test, also inside actions and
+  other services (Moq):
+
+  ```
+  arrange
+      fake MailSender mail
+          waiting gives 3
+          send fails with "no internet"
+  assert
+      send of mail ran once
+      send of mail ran with "bo@shop.be"
+  ```
+
+  Also `ran 2 times` and `never ran`. A function that gives nothing back does
+  nothing; for another one, say what it `gives`.
 - A test of a page app can use everything except the page file itself.
 - `blast run` skips tests, but checks that they are written well.
 
