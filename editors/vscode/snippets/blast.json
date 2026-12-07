@@ -84,6 +84,11 @@
     "description": "What a class must be able to do, like an interface",
     "body": ["contract ${1:ItemStore}", "", "function ${2:save}", "input: ${3:Item} ${4:item}", "$0"]
   },
+  "database": {
+    "prefix": "database",
+    "description": "Lists that stay when the server stops",
+    "body": ["database ${1:ShopData}", "    List of ${2:Item} ${3:items}", "$0"]
+  },
   "service class": {
     "prefix": "acts as",
     "description": "A class that does what a contract says",

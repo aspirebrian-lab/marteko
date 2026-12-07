@@ -1,6 +1,6 @@
 // Run these with: blast test examples\api
 // Tests can be in any file. Every test starts with a new server, so they never
-// get in each other's way. `blast run` skips them
+// get in each other's way: also an empty database, in memory. `blast run` skips them
 
 test "a message gets an id"
 uses: MessageStore messages

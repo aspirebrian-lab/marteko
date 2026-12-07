@@ -11,11 +11,10 @@ server Chat
 // A service is a class that answers can use. You say who gives it, and how
 // long it lives. BLAST makes it, and hands it to everything that `uses:` it
 
-// One for everyone: all visitors share it, so it remembers what they send.
-// Answers ask for a ChannelStore, and do not know it is a MemoryChannels. Want
-// another one later? Change only this line
+// One for everyone: all visitors share it. Answers ask for a ChannelStore, and do
+// not know it is a MemoryChannels. Want another one later? Change only this line
 one for everyone: MemoryChannels as ChannelStore with channels startChannels
-one for everyone: MemoryMessages as MessageStore with messages empty list
+one for everyone: SavedMessages as MessageStore
 
 // One per request: made when a request comes in, and gone after the answer
 one per request: ChannelGuard

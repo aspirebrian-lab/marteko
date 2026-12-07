@@ -126,6 +126,7 @@ pub fn start_file(file: &Path, text: Reader) -> std::path::PathBuf {
                         "type", "choice", "class", "function", "input:", "keep:", "returns:",
                         "can", "page", "show", "listen", "contract", "uses:", "acts", "answer",
                         "sends:", "action", "event", "when", "before", "after", "test",
+                        "database",
                     ]
                     .contains(&first)
             })
@@ -248,7 +249,8 @@ fn build_and_run(
         let framework = crate::new::framework_path();
         let server = framework.with_file_name("blast-server");
         let server = if compiled.server {
-            format!("blast-server = {{ path = '{}' }}\n", server.display())
+            let features = if compiled.database { ", features = [\"database\"]" } else { "" };
+            format!("blast-server = {{ path = '{}'{features} }}\n", server.display())
         } else {
             String::new()
         };
@@ -261,8 +263,13 @@ fn build_and_run(
     write_if_changed(&project.join("Cargo.toml"), &manifest)?;
     write_if_changed(&project.join("src").join("main.rs"), &compiled.rust)?;
 
+    // A database is kept next to the .blast files, wherever this is started from.
+    let data = std::env::var_os("BLAST_DATA").unwrap_or_else(|| {
+        std::path::absolute(dir).unwrap_or_else(|_| dir.to_path_buf()).into_os_string()
+    });
     Command::new("cargo")
         .args(["run", "--quiet", "--manifest-path"])
+        .env("BLAST_DATA", data)
         .arg(project.join("Cargo.toml"))
         .env("CARGO_TARGET_DIR", dir.join(".blast").join("target"))
         .status()

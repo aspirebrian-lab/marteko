@@ -1,33 +1,10 @@
 //! Servers: the rules the compiler checks, and the example API answering
 //! real requests.
 
-use std::io::{BufRead, BufReader, Read, Write};
-use std::net::TcpStream;
-use std::process::{Child, Command, Stdio};
+mod common;
 
 use blast_lang::analysis::analyze;
-
-fn files(list: &[(&str, &str)]) -> Vec<(String, String)> {
-    list.iter()
-        .map(|(n, s)| (n.to_string(), s.to_string()))
-        .collect()
-}
-
-fn error_in(list: &[(&str, &str)]) -> String {
-    let files = files(list);
-    let Err(e) = blast_lang::compile_files(&files) else {
-        panic!("expected an error for:\n{}", files[0].1);
-    };
-    // An editor goes on after an error, but must show the same one.
-    assert_eq!(analyze(files).error.as_ref(), Some(&e));
-    let text = format!("{} | {}", e.message, e.help.unwrap_or_default());
-    assert!(!text.contains("__"), "an internal name is in: {text}");
-    text
-}
-
-fn error(source: &str) -> String {
-    error_in(&[("app.blast", source)])
-}
+use common::{Running, error, error_in, files};
 
 /// A server with these answers.
 fn answer(text: &str) -> String {
@@ -113,103 +90,6 @@ fn reading_goes_together_and_changing_goes_alone() {
         .unwrap_or_else(|e| panic!("{}", e.render("app.blast", &source)));
     assert!(rust.contains("__kept.read().__answer0(&__Request::default())"), "{rust}");
     assert!(rust.contains("__kept.change().__answer1(&__Request::default())"), "{rust}");
-}
-
-/// Stops the server, also when the test fails.
-struct Running(Child, u16);
-
-impl Drop for Running {
-    fn drop(&mut self) {
-        let _ = self.0.kill();
-        let _ = self.0.wait();
-    }
-}
-
-impl Running {
-    /// Builds a server and starts it on a free port. Each test has its own name.
-    fn start(name: &str, files: &[(String, String)]) -> Running {
-        let root = concat!(env!("CARGO_MANIFEST_DIR"), "/..").replace('\\', "/");
-        assert_eq!(analyze(files.to_vec()).error, None);
-        let rust = blast_lang::compile_files(files).unwrap_or_else(|e| panic!("{e:?}"));
-
-        let dir = std::env::temp_dir().join(format!("blast-server-test-{name}"));
-        std::fs::create_dir_all(dir.join("src")).unwrap();
-        std::fs::write(dir.join("src/main.rs"), rust).unwrap();
-        let manifest = format!(
-            "[package]\nname = \"blast-server-test\"\nversion = \"0.1.0\"\nedition = \"2024\"\n[workspace]\n[dependencies]\nblast = {{ path = '{root}/blast' }}\nblast-server = {{ path = '{root}/blast-server' }}\n"
-        );
-        std::fs::write(dir.join("Cargo.toml"), manifest).unwrap();
-        let built = Command::new("cargo")
-            .args(["build", "--quiet", "--offline", "--manifest-path"])
-            .arg(dir.join("Cargo.toml"))
-            .env("CARGO_TARGET_DIR", dir.join("target"))
-            .output()
-            .expect("cargo");
-        let messages = String::from_utf8_lossy(&built.stderr);
-        assert!(built.status.success(), "{messages}");
-        assert!(!messages.contains("warning"), "{messages}");
-
-        let exe = format!("target/debug/blast-server-test{}", std::env::consts::EXE_SUFFIX);
-        let mut child = Command::new(dir.join(exe))
-            .env("PORT", "0")
-            .env_remove("HOST")
-            .env_remove("BLAST_DOCS")
-            .stdout(Stdio::piped())
-            .spawn()
-            .unwrap();
-        let mut line = String::new();
-        let mut out = BufReader::new(child.stdout.take().unwrap());
-        out.read_line(&mut line).unwrap();
-        let port = line.trim().rsplit(':').next().unwrap().parse();
-        // Keep reading, so the server can keep printing.
-        std::thread::spawn(move || std::io::copy(&mut out, &mut std::io::sink()));
-        Running(child, port.unwrap_or_else(|_| panic!("no port in {line:?}")))
-    }
-
-    fn listen(&self, path: &str) -> Live {
-        let mut stream = TcpStream::connect(("127.0.0.1", self.1)).unwrap();
-        stream.set_read_timeout(Some(std::time::Duration::from_secs(10))).unwrap();
-        write!(stream, "GET {path} HTTP/1.1\r\nHost: x\r\n\r\n").unwrap();
-        let mut live = Live(BufReader::new(stream));
-        assert_eq!(live.line(), "HTTP/1.1 200 OK");
-        while !live.line().is_empty() {}
-        live
-    }
-
-    /// "status body"
-    fn ask(&self, method: &str, path: &str, body: &str) -> String {
-        let mut stream = TcpStream::connect(("127.0.0.1", self.1)).unwrap();
-        write!(
-            stream,
-            "{method} {path} HTTP/1.1\r\nHost: x\r\nConnection: close\r\nContent-Length: {}\r\n\r\n{body}",
-            body.len()
-        )
-        .unwrap();
-        let mut reply = String::new();
-        stream.read_to_string(&mut reply).unwrap();
-        let (head, body) = reply.split_once("\r\n\r\n").unwrap();
-        format!("{} {body}", head.split(' ').nth(1).unwrap())
-    }
-}
-
-/// An open `answer listen`.
-struct Live(BufReader<TcpStream>);
-
-impl Live {
-    fn line(&mut self) -> String {
-        let mut line = String::new();
-        self.0.read_line(&mut line).unwrap();
-        line.trim_end().to_string()
-    }
-
-    /// The next news.
-    fn next(&mut self) -> String {
-        loop {
-            if let Some(json) = self.line().strip_prefix("data: ") {
-                return json.to_string();
-            }
-        }
-    }
 }
 
 /// A server with services, where one part is replaced.

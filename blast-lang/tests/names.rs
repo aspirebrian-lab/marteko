@@ -288,8 +288,8 @@ fn half_typed_programs() {
             ("message.blast", read("chat/message.blast")),
         ],
         [
-            "api", "channels", "messages", "stores", "memorymessages", "rules", "memorychannels",
-            "start", "types",
+            "api", "channels", "messages", "stores", "savedmessages", "rules", "memorychannels",
+            "start", "types", "data",
         ]
         .map(|n| (n, read(&format!("api/{n}.blast"))))
         .to_vec(),

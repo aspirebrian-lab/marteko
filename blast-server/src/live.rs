@@ -3,6 +3,7 @@
 //! An announcement only puts the news in the mailbox of everyone who listens, so
 //! it never waits for a slow connection. The connection empties that mailbox.
 
+use std::cell::RefCell;
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
@@ -30,20 +31,67 @@ pub struct Line(Arc<Mutex<Mailbox>>);
 impl Line {
     /// `send message`
     pub fn send<T: JsonValue>(&self, value: &T) {
-        let mut mailbox = lock(&self.0);
-        if mailbox.closed {
-            return;
+        let json = value.to_json_string();
+        let now = HELD.with_borrow_mut(|held| match held {
+            Some(held) => {
+                held.push((self.0.clone(), json));
+                None
+            }
+            None => Some(json),
+        });
+        if let Some(json) = now {
+            deliver(&self.0, json);
         }
-        if mailbox.news.len() == MAX_WAITING {
-            mailbox.closed = true;
-            return;
-        }
-        mailbox.news.push_back(value.to_json_string());
-        if mailbox.news.len() == 1
-            && let Some(wake) = &mailbox.wake
-        {
-            wake();
-        }
+    }
+}
+
+fn deliver(mailbox: &Mutex<Mailbox>, json: String) {
+    let mut mailbox = lock(mailbox);
+    if mailbox.closed {
+        return;
+    }
+    if mailbox.news.len() == MAX_WAITING {
+        mailbox.closed = true;
+        return;
+    }
+    mailbox.news.push_back(json);
+    if mailbox.news.len() == 1
+        && let Some(wake) = &mailbox.wake
+    {
+        wake();
+    }
+}
+
+/// News that waits until the database has stored what it is about.
+type Held = Vec<(Arc<Mutex<Mailbox>>, String)>;
+
+thread_local! {
+    static HELD: RefCell<Option<Held>> = const { RefCell::new(None) };
+}
+
+/// From here on, the news of this thread waits.
+pub(crate) fn hold() {
+    HELD.set(Some(Vec::new()));
+}
+
+/// How much news is waiting.
+pub(crate) fn held() -> usize {
+    HELD.with_borrow(|held| held.as_ref().map_or(0, Vec::len))
+}
+
+/// It was stored: sends everything that waited.
+pub(crate) fn let_go() {
+    for (mailbox, json) in HELD.take().unwrap_or_default() {
+        deliver(&mailbox, json);
+    }
+}
+
+/// It did not happen: the news after the first `keep` pieces is never sent.
+pub(crate) fn forget(keep: usize, all: bool) {
+    if all {
+        HELD.set(None);
+    } else {
+        HELD.with_borrow_mut(|held| held.iter_mut().for_each(|h| h.truncate(keep)));
     }
 }
 

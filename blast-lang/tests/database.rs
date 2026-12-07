@@ -1,0 +1,371 @@
+//! `database`: the rules the compiler checks, and lists that stay.
+
+mod common;
+
+use blast_lang::analysis::analyze;
+use common::{Running, error, error_in, files, run};
+
+const TYPES: &str = "type Message\n    Text text\n    Id id\n    Id channel_id\n";
+const DATA: &str = "database ChatData\n    List of Message messages\n";
+
+/// A server with a database, and more below it.
+fn server(text: &str) -> String {
+    format!("server Chat\n{TYPES}{DATA}{text}")
+}
+
+/// An answer that uses the database.
+fn answer(body: &str) -> String {
+    server(&format!("answer post \"/x\"\nuses: ChatData\n{body}"))
+}
+
+fn rust(source: &str) -> String {
+    blast_lang::compile(source, "app.blast")
+        .unwrap_or_else(|e| panic!("{}", e.render("app.blast", source)))
+}
+
+/// Every text with SQL in the Rust code.
+fn sql(source: &str) -> Vec<String> {
+    let rust = rust(source).replace("\\\"", "'");
+    let start = rust.find("answer0").unwrap();
+    let mut found = Vec::new();
+    for (i, _) in rust[start..].match_indices("\"SELECT") {
+        let rest = &rust[start + i + 1..];
+        found.push(rest[..rest.find('"').unwrap()].replace('\'', ""));
+    }
+    found
+}
+
+#[test]
+fn database_rules() {
+    let with = |data: &str| {
+        error(&format!("server Chat\n{TYPES}{data}answer post \"/x\"\n    print \"hi\"\n"))
+    };
+    assert!(with("database ChatData\n").contains("database ChatData keeps nothing"));
+    assert!(with("database ChatData\n    Message message\n").contains("write `List of Message message`"));
+    assert!(with("database ChatData\n    List of Text names\n").contains("lists of your own `type`"));
+    assert!(with("database ChatData\n    List of Mesage messages\n").contains("did you mean `Message`?"));
+    assert!(with("database Message\n    List of Message messages\n").contains("`Message` exists already"));
+    let twice = "database ChatData\n    List of Message messages\n    List of Message Messages\n";
+    assert!(with(twice).contains("name"));
+    let twice = "database ChatData\n    List of Message all_ok\n    List of Message all_OK\n";
+    assert!(with(twice).contains("no difference between small and capital"));
+    assert!(with(&format!("{DATA}database More\n    List of Message others\n")).contains("a server has one database"));
+    let no_id = "type Note\n    Text text\ndatabase Notes\n    List of Note notes\n";
+    assert!(with(no_id).contains("add `Id id` below `type Note`"));
+    let number = "type Note\n    Number id\ndatabase Notes\n    List of Note notes\n";
+    assert!(with(number).contains("a database needs an Id"));
+    let choice = "choice Color\n    Red\n    Blue\ntype Note\n    Id id\n    Color color\ndatabase Notes\n    List of Note notes\n";
+    assert!(with(choice).contains("because it holds a Color"));
+    assert!(error(&format!("{TYPES}{DATA}print \"hi\"\n")).contains("only a server has a database"));
+}
+
+#[test]
+fn using_it_rules() {
+    let uses = |line: &str| error(&server(&format!("answer post \"/x\"\n{line}\n    print \"hi\"\n")));
+    assert!(uses("uses: ChatDat").contains("did you mean `ChatData`?"));
+    assert!(uses("uses: ChatData data").contains("write `uses: ChatData`"));
+    assert!(uses("uses: ChatData, ChatData").contains("here twice"));
+    assert!(uses("uses: ChatData\ninput: Text messages").contains("is a list of the database here already"));
+
+    let body = |line: &str| error(&answer(&format!("    {line}\n")));
+    assert!(body("set messages to empty list").contains("changes with `add` and `remove`"));
+    assert!(body("Text messages = \"a\"").contains("is a list of the database here already"));
+    assert!(body("print next id of messages").contains("the database gives every item its id"));
+    assert!(body("add \"a\" to messages").contains("Message"));
+    assert!(body("add new Message with text \"a\" to messages").contains("needs a value for: channel_id"));
+    assert!(body("print count of messages where txt is \"a\"").contains("did you mean `text`?"));
+    assert!(body("print count of messages where text is 5").contains("cannot be compared"));
+    assert!(body("print any in mesages where text is \"a\"").contains("did you mean `messages`?"));
+    assert!(body("Message last = last of messages").contains("if nothing"));
+    assert!(body("List of Message found =\n        from messages\n        sort by text, newest first").contains("a to z"));
+    assert!(body("ChatData data = messages").contains("ChatData is the database"));
+
+    let without = server("answer post \"/x\"\n    print count of messages\n");
+    assert!(error(&without).contains("add `uses: ChatData` below the first line of this answer"));
+    let function = server("function size\nreturns: Number\n    return count of messages\nanswer post \"/x\"\n    print size\n");
+    assert!(error(&function).contains("a function cannot use that"));
+    let own = server("function size\nuses: ChatData\nreturns: Number\n    return 1\nanswer post \"/x\"\n    print size\n");
+    assert!(error(&own).contains("a function has no services of its own"));
+    // Only what is in a database can be made without an id.
+    let other = server("type Note\n    Id id\nanswer post \"/x\"\n    print id of new Note\n");
+    assert!(error(&other).contains("needs a value for: id"));
+
+    let class = |class: &str| {
+        let start = server("one for everyone: Store\nanswer post \"/x\"\n    print \"hi\"\n");
+        error_in(&[("app.blast", &start), ("store.blast", class)])
+    };
+    assert!(
+        class("class Store\nfunction size\nreturns: Number\n    return count of messages\n")
+            .contains("add `uses: ChatData` below `class Store`")
+    );
+    assert!(
+        class("class Store\nuses: ChatData\ninput: Number messages\nkeep: messages\nfunction size\nreturns: Number\n    return 1\n")
+            .contains("is a list of the database here already")
+    );
+    assert!(
+        class("class Store\nuses: Other\nfunction size\nreturns: Number\n    return 1\nclass Other\nfunction a\n    print \"a\"\n")
+            .contains("write `uses: Other other`")
+    );
+    let new = server("answer post \"/x\"\n    Store store = new Store\n");
+    let store = "class Store\nuses: ChatData\nfunction size\nreturns: Number\n    return count of messages\n";
+    assert!(error_in(&[("app.blast", &new), ("store.blast", store)]).contains("so BLAST makes it for you"));
+}
+
+#[test]
+fn what_goes_into_sql() {
+    let all = "SELECT id, text, channel_id FROM messages";
+    let query = |steps: &str| {
+        let source = answer(&format!(
+            "input: Id channel\n    Number size = 3\n    List of Message found =\n        from messages\n{steps}    print count of found\n"
+        ));
+        let found = sql(&source);
+        assert_eq!(found.len(), 1, "{found:?}");
+        found[0].strip_prefix(all).unwrap().trim_start().to_string()
+    };
+    assert_eq!(query("        where channel_id is channel\n"), "WHERE (channel_id = ?) ORDER BY id");
+    assert_eq!(
+        query("        where channel_id is channel and text contains \"a\"\n        where text is not empty\n        sort by id, newest first\n        skip 5\n        take size\n"),
+        "WHERE (channel_id = ?) AND (instr(text, ?) > 0) AND (text <> '') ORDER BY id DESC LIMIT ? OFFSET ?"
+            .replace("''", "")
+    );
+    assert_eq!(query("        sort by text, z to a\n"), "ORDER BY text DESC, id");
+    // Rust does the rest, with as few items as possible.
+    assert_eq!(
+        query("        where channel_id is channel and text ends with \"a\"\n        take 5\n"),
+        "WHERE (channel_id = ?) ORDER BY id"
+    );
+    assert_eq!(query("        take 5\n        where channel_id is 1\n"), "ORDER BY id LIMIT ?");
+    // Nothing that someone sends is ever part of the SQL.
+    let source = answer("input: Text text\n    print count of messages where text is text\n");
+    assert!(blast_lang::compile(&source, "app.blast").is_ok());
+
+    // The database gets an index for what the program searches by.
+    let indexes = |line: &str| {
+        let rust = rust(&answer(&format!("    Id channel = 1\n    print {line}\n")));
+        let start = rust.find("indexes: ").unwrap();
+        rust[start..start + rust[start..].find('\n').unwrap()].to_string()
+    };
+    assert_eq!(indexes("count of messages where channel_id is channel"), "indexes: &[&[\"channel_id\"]],");
+    assert_eq!(
+        indexes("any in messages where text is \"a\" and channel_id is channel"),
+        "indexes: &[&[\"channel_id\", \"text\"]],"
+    );
+    assert_eq!(indexes("any in messages where id is channel"), "indexes: &[],");
+    assert_eq!(indexes("any in messages where channel_id is more than channel"), "indexes: &[],");
+}
+
+/// Asks the same of an ordinary list and of the database.
+#[test]
+fn a_stored_list_is_like_any_other() {
+    let types = "type Place\n    Text street\n    optional Number floor\n\
+        type Item\n    Text name\n    Number amount\n    Decimal price\n    Id id\n    Boolean sold\n\
+        \x20   optional Text note\n    List of Text tags\n    Place place\n    optional Place old\n    Id type\n";
+    let data = "database ShopData\n    List of Item items\n    List of Item others\n";
+    let start = format!("server Shop\n{types}{data}answer post \"/x\"\n    print \"hi\"\n");
+    let some = "function some\nreturns: List of Item\n    Place home = new Place with street \"a 'quote' ?\", floor 2\n    List of Item all = empty list\n    List of Text none = empty list\n    List of Text two = list \"x\", \"y\"\n\
+        \x20   add new Item with id 1, name \"pear\", amount 3, price 1.5, sold true, tags none, place home, type 1 to all\n\
+        \x20   add new Item with id 2, name \"Apple\", amount -2, price 0.1, sold false, note \"\", tags two, place home, old home, type 2 to all\n\
+        \x20   add new Item with id 3, name \"\", amount 3, price 1.5, sold true, note \"né\", tags none, place home, type 1 to all\n\
+        \x20   add new Item with id 4, name \"pea%\", amount 9, price 7.0, sold false, tags none, place home, type 7 to all\n\
+        \x20   return all\n";
+    let conditions = [
+        "amount is 3",
+        "amount is not limit",
+        "3 is less than amount",
+        "amount is at least limit and sold",
+        "amount is at most 3 or sold is false",
+        "price is 1.5",
+        "price is not odd",
+        "price is more than odd",
+        "not price is odd",
+        "price is more than amount",
+        "not sold and not amount is 9",
+        "sold is true and name is empty or name is \"pear\"",
+        "name is not empty",
+        "name contains part",
+        "name contains \"\"",
+        "name starts with \"pe\"",
+        "name ends with \"r\"",
+        "name ends with \"r\" and amount is 3",
+        "name contains \"%\"",
+        "name is \"{part}ar\"",
+        "name is part",
+        "name is street of place",
+        "name of item is \"pear\"",
+        "name of item is name",
+        "street of place is street of home",
+        "type is 1",
+        "type is wanted",
+        "tags contains \"x\"",
+        "id is 2",
+        "count of name is 4",
+        "amount + 1 is 4",
+        "any in others where id is type",
+        "count of tags is 0 and amount is 3",
+    ];
+    let mut test = String::from(
+        "test \"the same\"\nuses: ShopData\n    arrange\n        List of Item plain = some\n        Number limit = 3\n        Text part = \"pe\"\n\
+         \x20       Id wanted = 2\n        Decimal zero = 0.0\n        Decimal odd = zero / zero\n        Place home = new Place with street \"a 'quote' ?\"\n\
+         \x20       for each Item one in plain\n            add one to items\n            if sold of one\n                add one to others\n\
+         \x20   act\n        Number size = count of items\n    assert\n        size is 4\n        items is plain\n",
+    );
+    // Everything is worked out above `act`, and compared below `assert`.
+    let mut both = |i: String, ty: &str, code: &dyn Fn(&str) -> String| {
+        let make = ["items", "plain"].map(|l| format!("        {ty} {l}{i} = {}\n", code(l))).concat();
+        test = test.replace("    act\n", &format!("{make}    act\n"));
+        test.push_str(&format!("        items{i} is plain{i}\n"));
+    };
+    for (i, cond) in conditions.iter().enumerate() {
+        both(format!("count{i}"), "Number", &|l| format!("count of {l} where {cond}"));
+        both(format!("any{i}"), "Boolean", &|l| format!("any in {l} where {cond}"));
+        both(format!("all{i}"), "Boolean", &|l| format!("all in {l} where {cond}"));
+        both(format!("query{i}"), "List of Item", &|l| format!("\n            from {l}\n            where {cond}"));
+    }
+    for (i, steps) in [
+        "where amount is 3\nsort by name",
+        "sort by name, z to a\ntake 2",
+        "sort by amount, highest first",
+        "sort by price, lowest first\nsort by name",
+        "sort by id, newest first\nskip 1\ntake 2",
+        "take 3\nskip 1",
+        "take -1",
+        "skip -1",
+        "skip 99",
+        "take 2\nwhere sold",
+        "where name ends with \"r\" or sold\nsort by amount\ntake 1",
+        "sort by count of name\nwhere sold",
+        "sort by amount\nwhere sold\nwhere tags contains \"x\"\ntake 3",
+    ]
+    .iter()
+    .enumerate()
+    {
+        let steps: String = steps.lines().map(|l| format!("\n            {l}")).collect();
+        both(format!("steps{i}"), "List of Item", &|l| format!("\n            from {l}{steps}"));
+    }
+    let list = [("app.blast", start.as_str()), ("some.blast", some), ("tests.blast", &test)];
+    let (said, code) = run("stored", &list);
+    assert_eq!((said.contains("1 test, all good"), code), (true, 0), "{said}");
+}
+
+#[test]
+fn every_test_has_its_own_database() {
+    let start = server(
+        "one for everyone: SavedMessages as MessageStore\n\
+         action Send\ninput: Text text\nuses: MessageStore store\nreturns: Message\ncan fail\n\
+         \x20   Message message = in store save with text\n    if text is \"bad\"\n        fail \"no\"\n    return message\n\
+         action SendTwo\nuses: ChatData\nreturns: Number\n\
+         \x20   Message one = run Send with \"good\"\n        if it fails\n            return 0\n\
+         \x20   Message two = run Send with \"bad\"\n        if it fails\n            return count of messages\n    return 9\n\
+         answer post \"/x\"\n    print \"hi\"\n",
+    );
+    let store = "contract MessageStore\nfunction save\ninput: Text text\nreturns: Message\n";
+    let saved = "class SavedMessages\nacts as: MessageStore\nuses: ChatData\nfunction save\ninput: Text text\nreturns: Message\n\
+        \x20   Message message = new Message with text text, channel_id 1\n    add message to messages\n    return message\n";
+    let tests = "test \"it gets an id\"\nuses: ChatData\n    act\n        Message message = run Send with \"a\"\n    assert\n        id of message is 1\n        messages contains message\n\
+        test \"it starts empty, and all is undone\"\nuses: ChatData\n    act\n        run Send with \"bad\"\n    assert\n        it fails with \"no\"\n        messages has no items\n\
+        test \"only the inner action is undone\"\nuses: ChatData\n    act\n        Number size = run SendTwo\n    assert\n        size is 1\n        count of messages is 1\n\
+        test \"more ways\"\nuses: ChatData\n    arrange\n        Message a = new Message with text \"a\", channel_id 1\n        Message b = new Message with text \"b\", channel_id 2, id 7\n        Message c = new Message with text \"c\", channel_id 2\n        add a, b to messages\n        add c to messages\n        add new Message with text \"d\", channel_id 3 to messages\n        remove a from messages\n\
+        \x20       Message found = find in messages where channel_id is 2\n            if nothing\n                fail\n        Message late = last of messages\n            if nothing\n                fail\n        Message early = first of messages\n            if nothing\n                fail\n        Message odd = find in messages where text ends with \"c\"\n            if nothing\n                fail\n\
+        \x20   act\n        Number size = count of messages\n    assert\n        size is 3\n        id of a is 1\n        id of c is 8\n        found is b\n        early is b\n        odd is c\n        id of late is 9\n        messages contains a is false\n        messages is not empty\n\
+        test \"a fake needs no database\"\nuses: ChatData\n    arrange\n        fake MessageStore store\n            save gives new Message with text \"f\", channel_id 1\n    act\n        Message message = run Send with \"a\"\n    assert\n        id of message is 0\n        messages is empty\n";
+    let tests = tests.replace("if nothing\n                fail\n", "if nothing\n                fail \"not found\"\n");
+    let tests = tests.replace("        messages contains a is false\n", "");
+    let list = [("app.blast", start.as_str()), ("b.blast", store), ("c.blast", saved), ("d.blast", &tests)];
+    let (said, code) = run("own-database", &list);
+    assert_eq!((said.contains("5 tests, all good"), code), (true, 0), "{said}");
+}
+
+/// What one visitor stores is there for another one, and after a restart.
+#[test]
+fn it_stays() {
+    let start = server(
+        "one for everyone: Store\nevent Sent\n    Message message\n\
+         action Send\ninput: Text text\nuses: Store store\nreturns: Message\ncan fail\n\
+         \x20   Message message = in store save with text\n    announce new Sent with message message\n\
+         \x20   if text is \"bad\"\n        fail \"no\"\n    return message\n\
+         when announced Sent news\nuses: ChatData\n    Message copy = new Message with channel_id 2, text text of message of news\n    add copy to messages\n\
+         answer post \"/send\"\ninput: Message sent\nreturns: Message\ncan fail\n    return run Send with text of sent\n\
+         answer load \"/all\"\nuses: ChatData\nreturns: List of Message\n    return messages\n\
+         answer load \"/in/{channel}\"\ninput: Id channel\nuses: ChatData\nreturns: List of Message\n\
+         \x20   List of Message found =\n        from messages\n        where channel_id is channel\n    return found\n\
+         answer post \"/break\"\nuses: ChatData\n    Message twice = new Message with text \"x\", channel_id 5, id 1\n    add new Message with text \"y\", channel_id 5 to messages\n    add twice to messages\n\
+         answer listen \"/live\"\nsends: Text\n    when announced Sent news\n        send text of message of news\n",
+    );
+    let store = "class Store\nuses: ChatData\nfunction save\ninput: Text text\nreturns: Message\n\
+        \x20   Message message = new Message with text text, channel_id 1\n    add message to messages\n    return message\n";
+    // Only what changes the database waits for the others.
+    let list = files(&[("app.blast", &start), ("store.blast", store)]);
+    let rust = blast_lang::compile_files(&list).unwrap();
+    assert_eq!(rust.matches(".begin()").count(), 3, "{rust}");
+
+    let data = std::env::temp_dir().join(format!("blast-database-{}", std::process::id()));
+    std::fs::create_dir_all(&data).unwrap();
+    let exe = Running::build("database", &list);
+    let server = Running::launch(&exe, &data);
+    let mut live = server.listen("/live");
+    let send = |server: &Running, text: &str| {
+        server.ask("POST", "/send", &format!("{{\"id\":0,\"channel_id\":0,\"text\":{text:?}}}"))
+    };
+    let first = "{\"text\":\"a\",\"id\":1,\"channel_id\":1}";
+    assert_eq!(send(&server, "a"), format!("200 {first}"));
+    assert!(send(&server, "bad").starts_with("400 "));
+    // The database refuses the second one, so the first one is undone too.
+    assert!(server.ask("POST", "/break", "").starts_with("500 "));
+    assert_eq!(send(&server, "'); DROP TABLE messages; --").split(' ').next(), Some("200"));
+    assert_eq!(live.next(), "\"a\"");
+    assert_eq!(live.next(), "\"'); DROP TABLE messages; --\"");
+    assert_eq!(server.ask("GET", "/in/5", ""), "200 []");
+    std::thread::scope(|s| {
+        for _ in 0..8 {
+            s.spawn(|| {
+                for _ in 0..10 {
+                    assert!(send(&server, "b").starts_with("200 "));
+                    server.ask("GET", "/all", "");
+                }
+            });
+        }
+    });
+    let all = server.ask("GET", "/all", "");
+    assert_eq!(all.matches("\"id\"").count(), 164);
+    drop(server);
+
+    let server = Running::launch(&exe, &data);
+    assert_eq!(server.ask("GET", "/all", ""), all);
+    assert!(server.ask("GET", "/in/1", "").starts_with(&format!("200 [{first},")));
+    drop(server);
+    std::fs::remove_dir_all(&data).unwrap();
+}
+
+#[test]
+fn what_a_database_is() {
+    let source = "server Chat\ntype Message\n    Id id\n    Text text\n// Everything that stays\ndatabase ChatData\n    List of Message messages\nanswer load \"/x\"\nuses: ChatData\nreturns: Number\n    return count of messages where text is \"a\"\n";
+    let seen = analyze(files(&[("app.blast", source)]));
+    assert_eq!(seen.error, None);
+    let uses = seen.hover(0, 9, 8).unwrap();
+    assert_eq!(
+        (uses.code.as_str(), uses.comment.as_str()),
+        ("database ChatData\n    List of Message messages", "Everything that stays")
+    );
+    let messages = seen.hover(0, 11, 22).unwrap();
+    assert_eq!(
+        (messages.code.as_str(), messages.note.as_str()),
+        ("List of Message messages", "in the database ChatData")
+    );
+    assert_eq!(seen.definition(0, 11, 22).unwrap().line, 7);
+    assert_eq!(seen.hover(0, 11, 38).unwrap().note, "field of Message");
+}
+
+#[test]
+fn half_typed() {
+    let source = answer(
+        "input: Id channel\n    Message message = new Message with text \"a\", channel_id channel\n    add message to messages\n    remove message from messages\n\
+         \x20   List of Message found =\n        from messages\n        where channel_id is channel and text is not empty\n        sort by text\n        take 5\n    print count of found\n\
+         \x20   Message last = last of messages\n        if nothing\n            return\n    print any in messages where id is id of last\n",
+    );
+    assert_eq!(analyze(files(&[("app.blast", &source)])).error, None);
+    for end in 0..source.len() {
+        analyze(files(&[("app.blast", &source[..end])]));
+        // One letter is missing.
+        analyze(files(&[("app.blast", &format!("{}{}", &source[..end], &source[end + 1..]))]));
+    }
+}

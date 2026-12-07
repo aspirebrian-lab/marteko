@@ -1,0 +1,25 @@
+// Keeps the messages in the database. Many visitors can read at the same time, also
+// while someone else writes
+class SavedMessages
+acts as: MessageStore
+// Now `messages` is a name you can use here. It works like any other list
+uses: ChatData
+
+function inChannel
+input: Id channel
+returns: List of Message
+    // BLAST makes SQL from this, so only these messages leave the database. It also
+    // gives the database an index on channel_id, because you search by it
+    List of Message found =
+        from messages
+        where channel_id is channel
+    return found
+
+function save
+input: Id channel, NewMessage sent
+returns: Message
+    // `from sent` copies the fields with the same name: author and text. The id is
+    // left out: the database gives it, and after `add` it is in `message`
+    Message message = new Message from sent with channel_id channel
+    add message to messages
+    return message

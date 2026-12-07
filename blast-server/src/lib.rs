@@ -5,18 +5,25 @@
 //! - `shared.rs` (Windows) and `threads.rs` (other systems): the connections
 //! - `live.rs`: who listens to live news
 //! - `docs.rs`: `/docs` and `/openapi.json`, made from the same description
+//! - `database.rs` and `sqlite.rs`: lists that are kept in a file
 //! - `rules.rs`: what a field must be like, such as `is not empty`
 //! - this file: finds the answer for a request and checks what arrives
 //!
 //! What the server keeps is shared: answers that only read it run at the same
 //! time, an answer that changes it runs alone.
 
+#[cfg(any(windows, feature = "database"))]
+mod database;
+#[cfg(all(test, any(windows, feature = "database")))]
+mod database_tests;
 mod docs;
 mod http;
 mod live;
 mod rules;
 #[cfg(windows)]
 mod shared;
+#[cfg(any(windows, feature = "database"))]
+mod sqlite;
 #[cfg(test)]
 mod tests;
 #[cfg(any(not(windows), test))]
@@ -26,9 +33,16 @@ use std::collections::HashMap;
 use std::sync::{Arc, PoisonError, RwLock, RwLockReadGuard, RwLockWriteGuard};
 
 use blast::json::{Json, JsonValue, parse};
+#[cfg(any(windows, feature = "database"))]
+pub use database::{
+    Column, ColumnKind, Database, Field, Stored, Table, Unit, pack, pack_optional, unpack,
+    unpack_optional,
+};
 pub use http::{Request, Response};
 pub use live::{Line, Lines, Listener, Open};
 pub use rules::Rule;
+#[cfg(any(windows, feature = "database"))]
+pub use sqlite::{Row, Value};
 
 /// Whole numbers above this cannot be told apart in JSON.
 const MAX_WHOLE: f64 = 9_007_199_254_740_991.0;

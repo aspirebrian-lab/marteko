@@ -4,9 +4,12 @@
 use crate::error::{Error, closest};
 use crate::lexer::{Line, StrPart, Tok, Token};
 pub use checks::{Rule, RuleKind, TestDef, TestStep, Unit};
+pub use databases::DatabaseDef;
+pub(crate) use databases::mark_stored;
 pub use fakes::{Fake, FakeAnswer, HowRan, Ran};
 
 mod checks;
+mod databases;
 mod fakes;
 
 // ----------------------------------------------------------------------
@@ -168,6 +171,8 @@ pub struct Function {
     pub can_fail: bool,
     /// `uses: MessageStore store`: the services of an answer.
     pub uses: Vec<Field>,
+    /// `uses: ChatData`: the database.
+    pub data: Vec<(String, Token)>,
     /// `sends: Message`: what `answer listen` sends.
     pub sends: Option<TypeExpr>,
     /// Empty in a contract.
@@ -241,6 +246,8 @@ pub struct ClassDef {
     pub acts_as: Vec<(String, Token)>,
     /// `uses: MessageStore store`
     pub uses: Vec<Field>,
+    /// `uses: ChatData`: the database.
+    pub data: Vec<(String, Token)>,
     pub inputs: Vec<Field>,
     pub keep: Vec<Keep>,
     pub methods: Vec<Function>,
@@ -269,6 +276,7 @@ pub struct Program {
     pub contracts: Vec<ContractDef>,
     /// The names of the types that are an `event`.
     pub events: Vec<(String, Token)>,
+    pub databases: Vec<DatabaseDef>,
     /// `action SendMessage`, as a function called `__action_SendMessage`.
     pub actions: Vec<Function>,
     pub listeners: Vec<Listener>,
@@ -348,6 +356,8 @@ pub enum Stmt {
     Add {
         items: Vec<Expr>,
         list: Expr,
+        /// The list is in a database.
+        stored: bool,
         tok: Token,
     },
     Remove {
@@ -641,6 +651,7 @@ pub const STATEMENT_WORDS: &[&str] = &[
     "send",
     "test",
     "fake",
+    "database",
 ];
 
 /// What a line in a query block can start with.
@@ -683,6 +694,7 @@ pub fn parse(lines: &[Line]) -> Result<Program, Error> {
             let f = parse_labels(lines, &mut i, header, ("__when".into(), l.tok.clone()), Vec::new())?;
             only_uses(&f, "`when announced`", false)?;
             l.function.uses = f.uses;
+            l.function.data = f.data;
             l.function.body = parse_block(lines, &mut i, header, true)?;
             program.listeners.push(l);
         } else if (first.is("before") || first.is("after"))
@@ -723,6 +735,8 @@ pub fn parse(lines: &[Line]) -> Result<Program, Error> {
             i += 1;
         } else if first.is("answer") {
             program.answers.push(parse_answer(lines, &mut i)?);
+        } else if first.is("database") {
+            program.databases.push(databases::parse_database(lines, &mut i)?);
         } else if first.is("contract") {
             program.contracts.push(parse_contract(lines, &mut i)?);
         } else if let Some(life) = life_of(line) {
@@ -1043,9 +1057,9 @@ fn parse_header(lines: &[Line], i: &mut usize) -> Result<Function, Error> {
     *i += 1;
     let f = parse_labels(lines, i, header, name, type_params)?;
     no_sends(&f)?;
-    if let Some(used) = f.uses.first() {
+    if let Some(tok) = f.uses.first().map(|u| &u.tok).or(f.data.first().map(|(_, tok)| tok)) {
         return Err(
-            tok_error(&used.tok, "a function has no services of its own").help(
+            tok_error(tok, "a function has no services of its own").help(
                 "`uses:` belongs to an `answer` or a `class`; give this function what it needs with `input:`",
             ),
         );
@@ -1206,6 +1220,7 @@ fn parse_listener(lines: &[Line], i: &mut usize) -> Result<Listener, Error> {
             returns: None,
             can_fail: false,
             uses: Vec::new(),
+            data: Vec::new(),
             sends: None,
             body: Vec::new(),
         },
@@ -1272,6 +1287,7 @@ fn parse_live(
             let mut l = parse_listener(lines, i)?;
             l.function.params.splice(0..0, f.params.iter().cloned());
             l.function.uses.clone_from(&f.uses);
+            l.function.data.clone_from(&f.data);
             l.function.sends.clone_from(&f.sends);
             l.function.body = parse_block(lines, i, line, true)?;
             live.push(l);
@@ -1366,6 +1382,7 @@ fn parse_labels(
 ) -> Result<Function, Error> {
     let mut params = Vec::new();
     let mut uses = Vec::new();
+    let mut data = Vec::new();
     let mut returns = None;
     let mut sends = None;
     let mut can_fail = false;
@@ -1393,7 +1410,7 @@ fn parse_labels(
         if label == "input" {
             params.extend(c.typed_names("a name for this input")?);
         } else if label == "uses" {
-            uses.extend(c.typed_names("a name for this service")?);
+            databases::parse_uses(&mut c, &mut uses, &mut data)?;
         } else if label == "sends" {
             sends = Some(c.type_expr()?);
         } else {
@@ -1410,6 +1427,7 @@ fn parse_labels(
         returns,
         can_fail,
         uses,
+        data,
         sends,
         body: Vec::new(),
     })
@@ -1428,6 +1446,7 @@ fn parse_class(lines: &[Line], i: &mut usize, program: &mut Program) -> Result<C
 
     let mut acts_as = Vec::new();
     let mut uses = Vec::new();
+    let mut data = Vec::new();
     let mut inputs = Vec::new();
     let mut keep = Vec::new();
     while *i < lines.len() {
@@ -1457,7 +1476,7 @@ fn parse_class(lines: &[Line], i: &mut usize, program: &mut Program) -> Result<C
                 continue;
             }
             if label == "uses" {
-                uses.extend(c.typed_names("a name for this service")?);
+                databases::parse_uses(&mut c, &mut uses, &mut data)?;
                 c.end()?;
                 *i += 1;
                 continue;
@@ -1508,6 +1527,7 @@ fn parse_class(lines: &[Line], i: &mut usize, program: &mut Program) -> Result<C
         type_params,
         acts_as,
         uses,
+        data,
         inputs,
         keep,
         methods,
@@ -1998,6 +2018,7 @@ fn parse_statement(lines: &[Line], i: &mut usize, in_function: bool) -> Result<S
             Ok(Stmt::Add {
                 items,
                 list,
+                stored: false,
                 tok: first.clone(),
             })
         }

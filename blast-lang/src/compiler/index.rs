@@ -129,6 +129,12 @@ impl Index {
                     self.describe(key, &f.tok, None, format!("function of {}", d.name));
                 }
             }
+            for d in &p.databases {
+                for f in &d.lists {
+                    let key = format!("{}.{}", d.name, f.name);
+                    self.describe(key, &f.tok, show(f), format!("in the database {}", d.name));
+                }
+            }
             for d in &p.contracts {
                 for f in &d.functions {
                     let key = format!("{}.{}", d.name, f.name);

@@ -43,3 +43,56 @@ can fail
         fail "give it a name"
     set sent to sent + 1
     return new Item from wish with id 1, sold false
+
+// ---------- The database ----------
+
+type Note
+    Id id
+    Number shelf
+    Text text
+
+type NewNote
+    Number shelf
+    Text text
+
+database BenchData
+    List of Note notes
+
+// 10,000 notes to look for, 50 on every shelf
+answer post "/fill"
+uses: BenchData
+    repeat 200 times with Number shelf
+        repeat 50 times with Number n
+            add new Note with shelf shelf, text "note {n}" to notes
+
+// Finds one of them
+answer load "/notes/{wanted}"
+input: Id wanted
+uses: BenchData
+returns: Note
+can fail
+    Note found = find in notes where id is wanted
+        if nothing
+            fail "there is no note {wanted}"
+    return found
+
+// The last 20 of a shelf
+answer load "/shelves/{wanted}"
+input: Number wanted
+uses: BenchData
+returns: List of Note
+    List of Note found =
+        from notes
+        where shelf is wanted
+        sort by id, newest first
+        take 20
+    return found
+
+// Stores one more
+answer post "/notes"
+input: NewNote sent_note
+uses: BenchData
+returns: Note
+    Note note = new Note from sent_note
+    add note to notes
+    return note

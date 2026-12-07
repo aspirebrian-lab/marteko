@@ -86,6 +86,7 @@ pub(crate) fn read(files: &[(String, String)]) -> Result<Read, Error> {
         all.push(lines);
         programs.push((name.clone(), program));
     }
+    parser::mark_stored(&mut programs);
     Ok((all, programs))
 }
 
@@ -106,6 +107,9 @@ fn type_refs<'a>(lines: &'a [Vec<Line>], programs: &'a [(String, Program)]) -> V
             learn(&d.name, &d.tok, &d.type_params, String::new());
         }
         for d in &p.contracts {
+            learn(&d.name, &d.tok, &[], String::new());
+        }
+        for d in &p.databases {
             learn(&d.name, &d.tok, &[], String::new());
         }
         for d in &p.choices {

@@ -94,7 +94,8 @@ single runs jump by several milliseconds on this machine; compare a few runs.
 `server/` holds the same API twice: in BLAST, and as a .NET minimal API with the
 slim builder and generated JSON code. The tool builds both with full
 optimisation, checks that they answer the same, and sends requests over
-connections that stay open. It needs the .NET 10 SDK and takes about 7 minutes.
+connections that stay open. It needs the .NET 10 SDK, gets
+Entity Framework Core from NuGet, and takes roughly 10 minutes.
 
 ```powershell
 cargo run -p blast-bench --release --bin blast-bench-server
@@ -213,3 +214,39 @@ Requests per second:
   160 ms for .NET. Why is not known yet; giving the thread that accepts
   connections priority did not help.
 - Memory: 7 to 12 MB for BLAST, 49 to 113 MB for .NET.
+
+## With a database, 7 December 2026
+
+Three more tasks, against Entity Framework Core 10 with SQLite. .NET gets contexts
+that are used again, compiled queries and no tracking. Both databases have 10,000
+notes, an index on the shelf, a log next to the file (WAL) and
+`synchronous = NORMAL`. `blast-bench-server db` runs only these.
+
+| Task | What it does |
+| --- | --- |
+| `db one` | Finds one note by its id |
+| `db 20` | The last 20 notes of a shelf |
+| `db store` | Stores a note, and sends it back with its id |
+
+Requests per second:
+
+| Task | 1 visitor: BLAST | .NET | 64 visitors: BLAST | .NET | 512 visitors: BLAST | .NET |
+| --- | --- | --- | --- | --- | --- | --- |
+| db one | 23,784 | 6,942 | 282,270 | 76,092 | 252,591 | 72,952 |
+| db 20 | 15,114 | 6,307 | 190,714 | 69,514 | 174,824 | 67,335 |
+| db store | 9,662 | 4,260 | 13,155 | 5,887 | 12,578 | 7,618 |
+
+- **Reading is 2.4 to 3.7x faster than .NET, storing 1.7 to 2.3x.**
+- **The longest wait with 512 readers** is up to 580 ms for BLAST and 36 ms for
+  .NET. It is the same open question as without a database.
+- **Storing with 64 visitors**: 99% wait at most 19 ms with BLAST and 14 ms with .NET.
+  The longest wait is 41 ms for BLAST and 4.5 seconds for .NET.
+- Storing does not get much faster with more visitors: SQLite lets one in at a time.
+- SQLite counts its memory with one lock for all threads. With that on, `db 20` with
+  64 visitors was only 18,510 per second, so BLAST turns it off.
+- 10,000 notes in one answer: 8 ms for BLAST, 662 ms for .NET.
+- Memory: 23 to 28 MB for BLAST, 134 to 202 MB for .NET.
+- Two things happened once in earlier runs and are not explained: .NET gave an error
+  500 while warming up, and a run stopped at 512 visitors because Windows had no room
+  left for connections (error 10055).
+- Not measured: SQLite from .NET without Entity Framework Core, and Linux.

@@ -189,6 +189,52 @@ sends: Text
   At most 16,384 connections are open at the same time on Windows, live ones
   included, and 1024 on other systems.
 
+A database: lists that stay when the server stops (Entity Framework Core). It is
+SQLite, so it is one file and there is nothing to install on Windows; other
+systems need the library `sqlite3`.
+
+```
+database ShopData
+    List of Order orders
+
+action PlaceOrder
+input: NewOrder wish
+uses: ShopData
+returns: Order
+    Order order = new Order from wish
+    add order to orders
+    return order
+
+answer load "/api/customers/{customer}/orders"
+input: Id customer
+uses: ShopData
+returns: List of Order
+    List of Order found =
+        from orders
+        where customer_id is customer
+        sort by id, newest first
+        take 20
+    return found
+```
+
+- `uses: ShopData` has no name behind it: use `orders` itself, like any other
+  list. It works in answers, actions, `when announced`, classes and tests.
+- Every type in it has an `Id id`. Leave it out of `new`: after `add`, it is there.
+- `where`, `sort by`, `take`, `skip`, `find`, `count of`, `any` and `all` become
+  SQL. What SQL cannot do, like `ends with`, Rust does with what is left. What a
+  visitor sends is never part of the SQL text.
+- The compiler sees which fields you search by with `is`, and makes the indexes.
+- There is no `SaveChanges`. An answer or action stores everything when it is done,
+  or nothing when it fails. Live news waits until it is stored.
+- There are no migrations. A new field gets an empty value in what was stored
+  before; a field you remove stays in the file. A field with another type stops
+  the server at the start, with what to do about it.
+- The file is `ShopData.db`, next to your `.blast` files. Without `blast run` it is
+  in the folder where you start the server. `BLAST_DATA` names another folder.
+- Every test starts with an empty database in memory.
+- To change something that is stored: `remove` it, and `add` it again with the
+  same id. One server has one database.
+
 Rules on fields: the server checks them when data comes in (FluentValidation).
 
 ```

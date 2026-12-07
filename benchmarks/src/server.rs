@@ -17,11 +17,14 @@ const ROUNDS: usize = 3;
 /// How many visitors ask at the same time.
 const VISITORS: [usize; 3] = [1, 64, 512];
 
-const TASKS: [(&str, &str, &str, &str); 4] = [
+const TASKS: [(&str, &str, &str, &str); 7] = [
     ("hello", "GET", "/hello", ""),
     ("one item", "GET", "/items/50", ""),
     ("100 items", "GET", "/items", ""),
     ("send", "POST", "/items", r#"{"name":"pen","price":2.5}"#),
+    ("db one", "GET", "/notes/5000", ""),
+    ("db 20", "GET", "/shelves/7", ""),
+    ("db store", "POST", "/notes", r#"{"shelf":0,"text":"a new note"}"#),
 ];
 
 fn main() {
@@ -38,20 +41,41 @@ fn run() -> Result<(), String> {
     println!("\n  Building both servers...");
     let blast = build_blast(here, &out.join("blast"))?;
     let dotnet = build_dotnet(here, &out.join("dotnet"))?;
+    // A new database every time.
+    let data = out.join("data");
+    let _ = std::fs::remove_dir_all(&data);
+    std::fs::create_dir_all(&data).map_err(|e| e.to_string())?;
     let servers = [
-        Server::start("BLAST", Command::new(blast).env("PORT", "8191"), 8191)?,
+        Server::start(
+            "BLAST",
+            Command::new(blast).env("PORT", "8191").env_remove("BLAST_DATA").current_dir(&data),
+            8191,
+        )?,
         Server::start(
             ".NET",
             Command::new(dotnet)
                 .args(["--urls", "http://127.0.0.1:8192"])
-                .env("DOTNET_ENVIRONMENT", "Production"),
+                .env("DOTNET_ENVIRONMENT", "Production")
+                .current_dir(&data),
             8192,
         )?,
     ];
     for s in &servers {
         println!("  {:<6} starts in {:.0} ms, and uses {} then", s.name, ms(s.started), s.memory());
     }
-    for (name, method, path, body) in TASKS {
+    for s in &servers {
+        let begin = Instant::now();
+        let (status, body) = s.ask(&request("POST", "/fill", "{}"))?;
+        if status != 204 {
+            return Err(format!("{} does not fill its database: {body}", s.name));
+        }
+        println!("  {:<6} stores 10,000 notes in {:.0} ms", s.name, ms(begin.elapsed()));
+    }
+    // With names after it, only those: `blast-bench-server db one`.
+    let wanted: Vec<String> = std::env::args().skip(1).collect();
+    let wanted = wanted.join(" ");
+    let tasks = || TASKS.into_iter().filter(|(name, ..)| name.contains(&wanted));
+    for (name, method, path, body) in tasks() {
         let request = request(method, path, body);
         let answers: Vec<(u16, String)> =
             servers.iter().map(|s| s.ask(&request)).collect::<Result<_, _>>()?;
@@ -69,7 +93,7 @@ fn run() -> Result<(), String> {
             "  {:<10} {:>12} {:>12} {:>8}   {:>22}   {:>22}",
             "task", "BLAST /s", ".NET /s", "BLAST", "BLAST 50% / 99% / max", ".NET 50% / 99% / max"
         );
-        for (name, method, path, body) in TASKS {
+        for (name, method, path, body) in tasks() {
             let request = request(method, path, body);
             let mut best: [Option<Load>; 2] = [None, None];
             // In turns, so a busy moment of the computer hits both.
@@ -138,7 +162,7 @@ fn build_blast(here: &Path, dir: &Path) -> Result<std::path::PathBuf, String> {
     let root = here.parent().unwrap().display();
     let manifest = format!(
         "[package]\nname = \"bench-server\"\nversion = \"0.1.0\"\nedition = \"2024\"\n[workspace]\n\
-         [dependencies]\nblast = {{ path = '{root}/blast' }}\nblast-server = {{ path = '{root}/blast-server' }}\n\
+         [dependencies]\nblast = {{ path = '{root}/blast' }}\nblast-server = {{ path = '{root}/blast-server', features = [\"database\"] }}\n\
          [profile.release]\nopt-level = 3\nlto = true\ncodegen-units = 1\n"
     );
     let write = |path: &str, text: String| std::fs::write(dir.join(path), text).map_err(|e| e.to_string());
@@ -301,13 +325,14 @@ impl Visitor {
                 && let Some(at) = now.windows(4).position(|w| w == b"\r\n\r\n")
             {
                 let head = String::from_utf8_lossy(&now[..at]).to_ascii_lowercase();
-                if !head.starts_with("http/1.1 200") {
+                if !head.starts_with("http/1.1 20") {
                     return Err(format!("not a good answer: {head}"));
                 }
                 let length = head
                     .lines()
                     .find_map(|l| l.strip_prefix("content-length:"))
                     .and_then(|l| l.trim().parse::<usize>().ok());
+                let length = length.or(head.starts_with("http/1.1 204").then_some(0));
                 end = Some(length.map(|l| at + 4 + l));
             }
             match end {

@@ -18,6 +18,7 @@ use generics::{Bindings, Can, rust_args, rust_bounds};
 
 pub(crate) mod actions;
 mod checks;
+mod database;
 mod fakes;
 mod generics;
 pub mod index;
@@ -159,6 +160,8 @@ struct Var {
     signal: bool,
     /// A local value this code owns, so its last use can move it instead of copying.
     owned: bool,
+    /// A list of the database.
+    table: bool,
     /// Why it cannot be changed, when that is not the usual reason.
     readonly_why: Option<&'static str>,
     /// Inside `is Circle` below `check`: the name as it was before, and how
@@ -177,6 +180,7 @@ impl Var {
             readonly: false,
             signal: false,
             owned: false,
+            table: false,
             readonly_why: None,
             narrowed: None,
             def: None,
@@ -211,6 +215,8 @@ struct ClassInfo {
     methods: HashMap<String, Signature>,
     /// The services it uses: name, and contract or class.
     uses: Vec<(String, String)>,
+    /// It uses the database.
+    data: bool,
 }
 
 /// The code of an `if it fails` block that is waiting for a call that can fail.
@@ -317,6 +323,11 @@ struct Compiler {
     faked: BTreeSet<String>,
     /// The fakes in the test that is being compiled: name and contract.
     fakes_here: HashMap<String, String>,
+    database: Option<database::Database>,
+    /// The functions that may change the database: `SavedMessages.save`.
+    writers: HashSet<String>,
+    /// What the program searches by: a list of the database, and fields.
+    indexes: BTreeSet<(String, Vec<String>)>,
 }
 
 /// The Rust code BLAST made, and whether it is a page app.
@@ -325,6 +336,8 @@ pub struct Compiled {
     pub page: bool,
     /// A server: the Rust code needs `blast-server`.
     pub server: bool,
+    /// The server has a database: `blast-server` needs its feature for that.
+    pub database: bool,
 }
 
 /// Compiles a program into the text of a Rust `main.rs`. Every program is
@@ -405,6 +418,7 @@ fn compile_with(c: &mut Compiler, programs: &[(String, Program)]) -> Result<Comp
                         fields: Vec::new(),
                         methods: HashMap::new(),
                         uses: Vec::new(),
+                        data: false,
                     },
                 );
             } else if p.contracts.iter().any(|d| &d.name == name) {
@@ -493,6 +507,7 @@ fn compile_with(c: &mut Compiler, programs: &[(String, Program)]) -> Result<Comp
     }
 
     c.learn_rules(programs)?;
+    c.learn_database(programs)?;
     for (file, p) in programs {
         for def in &p.contracts {
             c.learn_contract(def).map_err(|e| e.in_file(file))?;
@@ -523,6 +538,7 @@ fn compile_with(c: &mut Compiler, programs: &[(String, Program)]) -> Result<Comp
         c.learn_services(programs)?;
         c.learn_fakes(programs)?;
         c.check_endless(programs)?;
+        c.find_writers(programs);
         c.find_readers(&all);
         c.lines = c.lines(programs);
         for d in programs.iter().flat_map(|(_, p)| &p.types) {
@@ -639,6 +655,7 @@ fn compile_with(c: &mut Compiler, programs: &[(String, Program)]) -> Result<Comp
             rust: out,
             page: true,
             server: false,
+            database: false,
         });
     }
     c.in_function = None;
@@ -649,6 +666,7 @@ fn compile_with(c: &mut Compiler, programs: &[(String, Program)]) -> Result<Comp
     c.scopes = vec![HashMap::new()];
     if let Some(def) = &server {
         out.push_str(&c.request_def());
+        out.push_str(&c.database_def());
         out.push_str(&c.glue(programs));
         let main = c.server_main(programs, def);
         out.push_str(&main.map_err(|e| e.in_file(start))?);
@@ -659,6 +677,7 @@ fn compile_with(c: &mut Compiler, programs: &[(String, Program)]) -> Result<Comp
             rust: out,
             page: false,
             server: true,
+            database: c.database.is_some(),
         });
     }
     let body = c
@@ -673,6 +692,7 @@ fn compile_with(c: &mut Compiler, programs: &[(String, Program)]) -> Result<Comp
         rust: out,
         page: false,
         server: false,
+        database: false,
     })
 }
 
@@ -742,6 +762,10 @@ impl Compiler {
             _ if self.contracts.contains_key(name) => {
                 return Err(tok_err(tok, format!("{name} is a contract, and a value cannot be one"))
                     .help(format!("an answer or a class of a server can use it: `uses: {name} {}`", lower_first(name))));
+            }
+            _ if self.database.as_ref().is_some_and(|d| d.name == name) => {
+                return Err(tok_err(tok, format!("{name} is the database, and a value cannot be one"))
+                    .help(format!("write `uses: {name}`, and use its lists by their own names")));
             }
             _ => {
                 let all: Vec<&str> = BUILT_IN_TYPES
@@ -892,6 +916,7 @@ impl Compiler {
             fields,
             methods,
             uses,
+            data: !def.data.is_empty(),
         })
     }
 
@@ -1101,10 +1126,11 @@ impl Compiler {
         if self.in_page {
             self.scopes[0] = self.page_scope();
         }
+        self.starts_with = actions::word_of(f);
+        self.enter_data(f, class)?;
         if let Some(c) = class {
             self.enter_class_services(c);
         }
-        self.starts_with = actions::word_of(f);
         self.sends = match &f.sends {
             Some(t) => Some(self.resolve(t)?),
             None => None,
@@ -1113,6 +1139,10 @@ impl Compiler {
         for (p, (name, ty)) in f.params.iter().zip(&sig.params) {
             if f.uses.iter().any(|u| u.name == *name) {
                 return Err(tok_err(&p.tok, format!("`{name}` is a service here already"))
+                    .help("give this input another name"));
+            }
+            if self.lookup(name).is_some_and(|v| v.table) {
+                return Err(tok_err(&p.tok, format!("`{name}` is a list of the database here already"))
                     .help("give this input another name"));
             }
             if self.lookup(name).is_some() || self.services_here.contains_key(name) {
@@ -1144,6 +1174,7 @@ impl Compiler {
         if sig.can_fail && sig.returns == Type::Nothing {
             body.push_str("    Ok(())\n");
         }
+        body = self.as_unit(f, &sig, body);
         let mut args: Vec<String> = sig
             .params
             .iter()
@@ -1306,6 +1337,10 @@ impl Compiler {
     fn declare(&mut self, name: &str, tok: &Token, var: Var) -> Result<(), Error> {
         if self.services_here.contains_key(name) {
             return Err(tok_err(tok, format!("`{name}` is a service here already"))
+                .help("pick another name"));
+        }
+        if self.lookup(name).is_some_and(|v| v.table) {
+            return Err(tok_err(tok, format!("`{name}` is a list of the database here already"))
                 .help("pick another name"));
         }
         if self.lookup(name).is_some() {
@@ -1477,6 +1512,9 @@ impl Compiler {
                 Ok(format!("{pad}{path} = {code};\n"))
             }
             Stmt::Add { items, list, .. } => {
+                if let Some(code) = self.stored_add(items, list, &pad) {
+                    return code;
+                }
                 if let Some((sig, rest, ty)) = self.signal_target(list)? {
                     let Type::List(item_ty) = ty else {
                         return Err(err(
@@ -1506,6 +1544,9 @@ impl Compiler {
                 Ok(out)
             }
             Stmt::Remove { item, list, .. } => {
+                if let Some(code) = self.stored_remove(item, list, &pad) {
+                    return code;
+                }
                 if let Some((sig, rest, ty)) = self.signal_target(list)? {
                     let Type::List(item_ty) = ty else {
                         return Err(err(
@@ -2349,6 +2390,9 @@ impl Compiler {
             return err(expr, format!("`{name}` is a service, so you can only use its functions"))
                 .help(format!("write `in {name} ...` and the name of a function"));
         }
+        if let Some((message, help)) = self.not_used_here(name) {
+            return err(expr, message).help(help);
+        }
         let mut known: Vec<&str> = self
             .scopes
             .iter()
@@ -2442,6 +2486,9 @@ impl Compiler {
 
     /// `find`, `first of`, `last of`: Rust code for an `Option`, and the item type.
     fn maybe(&mut self, expr: &Expr) -> Result<(String, Type), Error> {
+        if let Some(found) = self.stored_maybe(expr) {
+            return found;
+        }
         match &expr.kind {
             ExprKind::Find(list, cond) => {
                 let (lcode, item) = self.list_of(list, "`find`")?;
@@ -2480,7 +2527,7 @@ impl Compiler {
             ExprKind::Name(n) => {
                 let v = self.lookup(n)?;
                 self.index.see_var(&expr.tok, n, v);
-                (!v.signal).then(|| (v.path.clone(), v.ty.clone()))
+                (!v.signal && !v.table).then(|| (v.path.clone(), v.ty.clone()))
             }
             ExprKind::Field(base, field) => {
                 let (path, ty) = self.borrowable(base)?;
@@ -2717,6 +2764,9 @@ impl Compiler {
     }
 
     fn expr(&mut self, expr: &Expr, want: Option<&Type>) -> Result<(String, Type), Error> {
+        if let Some(answer) = self.stored_question(expr) {
+            return answer;
+        }
         match &expr.kind {
             ExprKind::Number(n) => Ok(match want {
                 Some(Type::Id) => {
@@ -2775,6 +2825,10 @@ impl Compiler {
                         let out = (format!("{}.get()", v.path), v.ty.clone());
                         self.reads_signal = true;
                         return Ok(out);
+                    }
+                    if v.table {
+                        // It was read for this line only.
+                        return Ok((v.path.clone(), v.ty.clone()));
                     }
                     if v.owned && self.closures == 0 && self.movable.contains(n) {
                         // Its last use: hand the value over instead of copying it.
@@ -2886,7 +2940,7 @@ impl Compiler {
             ExprKind::Run(name, args) => self.run_action(expr, name, args, want),
             ExprKind::New(type_name, from, given) => {
                 let services = self.given_services.take();
-                let uses = self.classes.get(type_name).is_some_and(|c| !c.uses.is_empty());
+                let uses = self.classes.get(type_name).is_some_and(|c| !c.uses.is_empty() || c.data);
                 if uses && services.is_none() {
                     return Err(err(expr, format!("{} uses services, so BLAST makes it for you", a(type_name)))
                         .help(format!("write `uses: {type_name} {}` in the answer or class that needs it", lower_first(type_name))));
@@ -2938,7 +2992,9 @@ impl Compiler {
                     given.iter().any(|(g, _, _)| g == name)
                         || copied.iter().any(|(_, c)| c.iter().any(|(n, _)| n == name))
                 };
-                let missing: Vec<&str> = fields.iter().filter(|(n, t)| !matches!(t, Type::Maybe(_)) && !there(n)).map(|(n, _)| n.as_str()).collect();
+                // The database fills it in.
+                let no_id = !there("id") && self.is_stored(type_name);
+                let missing: Vec<&str> = fields.iter().filter(|(n, t)| !matches!(t, Type::Maybe(_)) && !there(n) && !(no_id && n == "id")).map(|(n, _)| n.as_str()).collect();
                 if !missing.is_empty() {
                     return Err(err(expr, format!("a new {type_name} needs a value for: {}", missing.join(", ")))
                         .help(format!("add them after `with`, like `{} ...`", missing[0])));
@@ -2958,6 +3014,9 @@ impl Compiler {
                     if matches!(t, Type::Maybe(_)) && !there(n) {
                         parts.push(format!("{}: None", ident(n)));
                     }
+                }
+                if no_id {
+                    parts.push("id: 0".into());
                 }
                 for (name, code) in copied.iter().flat_map(|(_, fields)| fields) {
                     parts.push(format!("{}: {code}", ident(name)));
@@ -3070,8 +3129,21 @@ impl Compiler {
 
     /// A query block: start from a list, then each step changes it.
     fn query(&mut self, source: &Expr, steps: &[Step]) -> Result<(String, Type), Error> {
-        let (src, item) = self.list_of(source, "`from`")?;
-        let mut item = item;
+        let stored = match self.stored_query(source, steps) {
+            Some(query) => Some(query?),
+            None => None,
+        };
+        if let Some((code, item, [])) = stored {
+            return Ok((code, Type::List(Box::new(item))));
+        }
+        let in_database = stored.is_some();
+        let (src, mut item, mut steps) = match stored {
+            Some(query) => query,
+            None => {
+                let (src, item) = self.list_of(source, "`from`")?;
+                (src, item, steps)
+            }
+        };
         // The query works with references to the items, and only copies
         // what is left at the end (or what `select` makes). Numbers are as
         // cheap to copy as a reference, and sort faster as themselves.
@@ -3085,10 +3157,9 @@ impl Compiler {
                     && self.lookup(n).is_some_and(|v| v.owned && !v.signal)
             }
             _ => false,
-        };
+        } || in_database;
         let mut refs = !small && !moved;
         // A first `where` filters while collecting: one pass instead of two.
-        let mut steps = steps;
         let mut filter = String::new();
         if let Some(Step {
             kind: StepKind::Where(cond),
@@ -3291,6 +3362,11 @@ impl Compiler {
     }
 
     fn compare(&mut self, op: Cmp, left: &Expr, right: &Expr) -> Result<(String, Type), Error> {
+        if op == Cmp::Contains
+            && let Some(answer) = self.stored_contains(left, right)
+        {
+            return answer;
+        }
         let (lcode, lty) = self.expr(left, None)?;
         if let Type::Maybe(inner) = &lty {
             return Err(err(

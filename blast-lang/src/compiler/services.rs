@@ -57,9 +57,11 @@ pub(super) fn check_files(programs: &[(String, Program)]) -> Result<(), Error> {
                 .in_file(file));
         }
         if programs[0].1.server.is_none()
-            && let Some(f) = p.classes.iter().find_map(|d| d.uses.first())
+            && let Some(tok) = p.classes.iter().find_map(|d| {
+                d.uses.first().map(|f| &f.tok).or(d.data.first().map(|(_, tok)| tok))
+            })
         {
-            return Err(tok_err(&f.tok, "only a server has services")
+            return Err(tok_err(tok, "only a server has services")
                 .help("write `input:` instead of `uses:`, and keep it with `keep:`")
                 .in_file(file));
         }
@@ -216,6 +218,10 @@ impl Compiler {
     ) -> Result<(), Error> {
         if self.services.contains_key(name) {
             return Ok(());
+        }
+        if let Some(db) = self.database.as_ref().filter(|d| d.name == name) {
+            return Err(tok_err(tok, format!("{name} is the database, and needs no other name"))
+                .help(format!("write `uses: {name}`, and use its lists by their own names, like `{}`", db.first())));
         }
         // Registered, but under the name of its contract.
         let through = self.services.values().filter(|s| s.class == name);
@@ -466,17 +472,20 @@ impl Compiler {
     /// The fields of a class for the services it has: the ones it uses, or for
     /// the server itself, the ones everyone shares.
     pub(super) fn service_fields(&self, class: &str) -> Vec<(String, String)> {
+        let data = || (database::DATA.to_string(), "::blast_server::Database".to_string());
         if class == server::SERVER {
             return self
                 .shared_services()
                 .iter()
                 .map(|key| (shared_name(key), self.service_type(key)))
                 .chain(self.lines.iter().cloned())
+                .chain(self.database.iter().map(|_| data()))
                 .chain((!self.faked.is_empty()).then(|| ("__fakes".into(), "__Fakes".into())))
                 .collect();
         }
-        let uses = &self.classes[class].uses;
-        uses.iter().map(|(n, key)| (ident(n), self.service_type(key))).collect()
+        let info = &self.classes[class];
+        let services = info.uses.iter().map(|(n, key)| (ident(n), self.service_type(key)));
+        services.chain(info.data.then(data)).collect()
     }
 
     fn shared_services(&self) -> Vec<String> {
@@ -586,6 +595,9 @@ impl Compiler {
         let mut given = Vec::new();
         for (name, used) in self.classes[&service.class].uses.clone() {
             given.push((name, self.give(&used, shared)?));
+        }
+        if self.classes[&service.class].data {
+            given.push((database::DATA.into(), format!("{shared}{}.clone()", database::DATA)));
         }
         // What is after `with` stands in the server file, wherever it is made.
         let (file, i) = (self.file.clone(), self.index.file);

@@ -265,7 +265,13 @@ pub(super) fn changed_names(stmts: &[Stmt]) -> HashSet<String> {
         stmts,
         &mut |s| match s {
             Stmt::Set { target, .. } => add(target, &mut from_stmts),
-            Stmt::Add { list, .. } | Stmt::Remove { list, .. } => add(list, &mut from_stmts),
+            Stmt::Add { items, list, stored, .. } => {
+                add(list, &mut from_stmts);
+                // Each one gets its id.
+                let names = items.iter().filter(|e| *stored && matches!(e.kind, ExprKind::Name(_)));
+                names.for_each(|e| add(e, &mut from_stmts));
+            }
+            Stmt::Remove { list, .. } => add(list, &mut from_stmts),
             // `in book size` may be a function of a class, which can change it.
             Stmt::Call { expr, .. } if matches!(expr.kind, ExprKind::Field(..)) => {
                 add(expr, &mut from_stmts)

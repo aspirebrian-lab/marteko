@@ -1,69 +1,9 @@
 //! Rules on the fields of a `type`, and `test` with `arrange`, `act`, `assert`.
 
-use std::process::Command;
+mod common;
 
 use blast_lang::analysis::analyze;
-
-fn files(list: &[(&str, &str)]) -> Vec<(String, String)> {
-    list.iter()
-        .map(|(n, s)| (n.to_string(), s.to_string()))
-        .collect()
-}
-
-fn error_in(list: &[(&str, &str)]) -> String {
-    let files = files(list);
-    let Err(e) = blast_lang::compile_files(&files) else {
-        panic!("expected an error for:\n{}", files[0].1);
-    };
-    // An editor goes on after an error, and `blast test` checks the same, but
-    // all must show the same one.
-    assert_eq!(analyze(files.clone()).error.as_ref(), Some(&e));
-    assert_eq!(blast_lang::compile_tests(&files).err().as_ref(), Some(&e));
-    let text = format!("{} | {}", e.message, e.help.unwrap_or_default());
-    assert!(!text.contains("__"), "an internal name is in: {text}");
-    text
-}
-
-fn error(source: &str) -> String {
-    error_in(&[("app.blast", source)])
-}
-
-/// Runs the tests of a program. Gives what they print, and the exit code.
-fn run(name: &str, list: &[(&str, &str)]) -> (String, i32) {
-    let files = files(list);
-    assert_eq!(analyze(files.clone()).error, None);
-    let compiled = blast_lang::compile_tests(&files)
-        .unwrap_or_else(|e| panic!("{e:?}"))
-        .expect("there are tests");
-    // A normal run does not have them.
-    let normal = blast_lang::compile_files(&files).unwrap();
-    assert!(!normal.contains("__test") && !normal.contains("__LINE"));
-
-    let root = concat!(env!("CARGO_MANIFEST_DIR"), "/..").replace('\\', "/");
-    let dir = std::env::temp_dir().join(format!("blast-checks-test-{name}"));
-    std::fs::create_dir_all(dir.join("src")).unwrap();
-    std::fs::write(dir.join("src/main.rs"), &compiled.rust).unwrap();
-    let mut manifest = String::from(
-        "[package]\nname = \"blast-checks-test\"\nversion = \"0.1.0\"\nedition = \"2024\"\n[workspace]\n[dependencies]\n",
-    );
-    if compiled.server || compiled.page {
-        manifest.push_str(&format!("blast = {{ path = '{root}/blast' }}\n"));
-    }
-    if compiled.server {
-        manifest.push_str(&format!("blast-server = {{ path = '{root}/blast-server' }}\n"));
-    }
-    std::fs::write(dir.join("Cargo.toml"), manifest).unwrap();
-    let out = Command::new("cargo")
-        .args(["run", "--quiet", "--offline", "--manifest-path"])
-        .arg(dir.join("Cargo.toml"))
-        .env("CARGO_TARGET_DIR", dir.join("target"))
-        .output()
-        .expect("cargo");
-    let messages = String::from_utf8_lossy(&out.stderr);
-    assert!(!messages.contains("warning") && !messages.contains("error"), "{messages}");
-    let said = String::from_utf8(out.stdout).unwrap().replace('\r', "");
-    (said, out.status.code().unwrap())
-}
+use common::{error, error_in, files, run};
 
 /// A server with a type that has this field.
 fn field(line: &str) -> String {

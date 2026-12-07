@@ -212,6 +212,7 @@ pub(super) fn class_of(p: &Program) -> Result<ClassDef, Error> {
         type_params: Vec::new(),
         acts_as: Vec::new(),
         uses: Vec::new(),
+        data: Vec::new(),
         inputs,
         keep,
         methods: p.functions.iter().cloned().chain(blocks).collect(),
@@ -262,6 +263,7 @@ impl Compiler {
         let body = self.block(&p.main, 1);
         self.moves_off -= 1;
         let mut out = body?;
+        out.push_str(&self.open_database());
         let shared = self.make_shared(&mut out)?;
         let mut kept: Vec<String> = def
             .inputs
@@ -280,6 +282,9 @@ impl Compiler {
                 let route = self.route(answer, &mut used);
                 routes.push_str(&self.tolerate(route).map_err(|e| e.in_file(file))?);
             }
+        }
+        if self.database.is_some() {
+            kept.push(database::DATA.into());
         }
         if !self.faked.is_empty() {
             kept.push("__fakes".into());

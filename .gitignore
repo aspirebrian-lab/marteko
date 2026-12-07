@@ -2,4 +2,7 @@ target/
 chat-server/data/
 *.wasm
 .blast/
+*.db
+*.db-wal
+*.db-shm
 .hallmark/

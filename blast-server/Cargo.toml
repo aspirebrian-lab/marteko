@@ -8,3 +8,7 @@ license.workspace = true
 [dependencies]
 # For its JSON reader and writer.
 blast = { path = "../blast" }
+
+[features]
+# Windows comes with SQLite. Elsewhere only a server with a `database` needs it.
+database = []

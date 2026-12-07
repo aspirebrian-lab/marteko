@@ -1,12 +1,23 @@
 // The same API as ../server.blast, as a minimal API with everything that makes
 // .NET fast here: the slim builder, generated JSON code and no request logging.
 using System.Text.Json.Serialization;
+using Microsoft.EntityFrameworkCore;
 
 var builder = WebApplication.CreateSlimBuilder(args);
-builder.Logging.ClearProviders();
+builder.Logging.ClearProviders().SetMinimumLevel(LogLevel.Error).AddConsole(o => o.LogToStandardErrorThreshold = LogLevel.Error);
 builder.Services.ConfigureHttpJsonOptions(o =>
     o.SerializerOptions.TypeInfoResolverChain.Insert(0, BenchJson.Default));
+// The fast way to use Entity Framework Core: contexts that are used again, queries
+// that are read once, and nothing that keeps track of what was found.
+builder.Services.AddDbContextPool<BenchData>(o =>
+    o.UseSqlite("Data Source=dotnet.db").AddInterceptors(new Sync()));
 var app = builder.Build();
+using (var scope = app.Services.CreateScope())
+{
+    var db = scope.ServiceProvider.GetRequiredService<BenchData>().Database;
+    db.EnsureCreated();
+    db.ExecuteSqlRaw("PRAGMA journal_mode = WAL");
+}
 
 var items = Enumerable.Range(1, 100)
     .Select(n => new Item((ulong)n, $"item {n}", 2.5, false))
@@ -30,7 +41,89 @@ app.MapPost("/items", IResult (NewItem wish) =>
     return TypedResults.Ok(new Item(1, wish.Name, wish.Price, false));
 });
 
+app.MapPost("/fill", async (BenchData db) =>
+{
+    db.Notes.AddRange(
+        from shelf in Enumerable.Range(1, 200)
+        from n in Enumerable.Range(1, 50)
+        select new Note { Shelf = shelf, Text = $"note {n}" });
+    await db.SaveChangesAsync();
+    return TypedResults.NoContent();
+});
+
+app.MapGet("/notes/{wanted}", async Task<IResult> (long wanted, BenchData db) =>
+    await BenchData.One(db, wanted) is { } found
+        ? TypedResults.Ok(found)
+        : TypedResults.BadRequest(new Problem($"there is no note {wanted}")));
+
+app.MapGet("/shelves/{wanted}", async (long wanted, BenchData db) =>
+{
+    var found = new List<Note>(20);
+    await foreach (var note in BenchData.Shelf(db, wanted))
+        found.Add(note);
+    return TypedResults.Ok(found);
+});
+
+app.MapPost("/notes", async (NewNote sent, BenchData db) =>
+{
+    var note = new Note { Shelf = sent.Shelf, Text = sent.Text };
+    db.Notes.Add(note);
+    await db.SaveChangesAsync();
+    return TypedResults.Ok(note);
+});
+
 app.Run();
+
+class Note
+{
+    public long Id { get; set; }
+    public long Shelf { get; set; }
+    public required string Text { get; set; }
+}
+
+record NewNote(long Shelf, string Text);
+
+class BenchData(DbContextOptions<BenchData> options) : DbContext(options)
+{
+    public DbSet<Note> Notes => Set<Note>();
+
+    public static readonly Func<BenchData, long, Task<Note?>> One = EF.CompileAsyncQuery(
+        (BenchData db, long id) => db.Notes.AsNoTracking().FirstOrDefault(n => n.Id == id));
+
+    public static readonly Func<BenchData, long, IAsyncEnumerable<Note>> Shelf = EF.CompileAsyncQuery(
+        (BenchData db, long shelf) =>
+            db.Notes.AsNoTracking().Where(n => n.Shelf == shelf).OrderByDescending(n => n.Id).Take(20));
+
+    protected override void OnModelCreating(ModelBuilder model) =>
+        model.Entity<Note>().HasIndex(n => n.Shelf);
+}
+
+// Like BLAST: after a power cut the last changes can be gone. Connections are used
+// again, so each one hears this only the first time.
+class Sync : Microsoft.EntityFrameworkCore.Diagnostics.DbConnectionInterceptor
+{
+    static readonly System.Runtime.CompilerServices.ConditionalWeakTable<object, object> Done = [];
+
+    public override void ConnectionOpened(
+        System.Data.Common.DbConnection connection,
+        Microsoft.EntityFrameworkCore.Diagnostics.ConnectionEndEventData data)
+    {
+        if (!Done.TryAdd(((Microsoft.Data.Sqlite.SqliteConnection)connection).Handle!, Done))
+            return;
+        using var command = connection.CreateCommand();
+        command.CommandText = "PRAGMA synchronous = NORMAL";
+        command.ExecuteNonQuery();
+    }
+
+    public override Task ConnectionOpenedAsync(
+        System.Data.Common.DbConnection connection,
+        Microsoft.EntityFrameworkCore.Diagnostics.ConnectionEndEventData data,
+        CancellationToken stop = default)
+    {
+        ConnectionOpened(connection, data);
+        return Task.CompletedTask;
+    }
+}
 
 record Item(ulong Id, string Name, double Price, bool Sold);
 record NewItem(string Name, double Price);
@@ -42,4 +135,7 @@ record Problem(string Error);
 [JsonSerializable(typeof(List<Item>))]
 [JsonSerializable(typeof(NewItem))]
 [JsonSerializable(typeof(Problem))]
+[JsonSerializable(typeof(Note))]
+[JsonSerializable(typeof(List<Note>))]
+[JsonSerializable(typeof(NewNote))]
 partial class BenchJson : JsonSerializerContext;
