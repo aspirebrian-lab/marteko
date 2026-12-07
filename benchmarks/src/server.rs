@@ -3,6 +3,10 @@
 //!
 //! Both are built with full optimisation and get the same requests, over
 //! connections that stay open. First it checks that they answer the same.
+//! Measuring everything also makes the graphs in the README again. `graphs` behind it
+//! only does that, with what was measured before.
+
+mod graphs;
 
 use std::io::{ErrorKind, Read, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream};
@@ -15,7 +19,7 @@ const WARM_UP: Duration = Duration::from_secs(3);
 const MEASURE: Duration = Duration::from_secs(4);
 const ROUNDS: usize = 3;
 /// How many visitors ask at the same time.
-const VISITORS: [usize; 3] = [1, 64, 512];
+const VISITORS: [usize; 6] = [1, 4, 16, 64, 256, 512];
 
 const TASKS: [(&str, &str, &str, &str); 9] = [
     ("hello", "GET", "/hello", ""),
@@ -37,8 +41,15 @@ fn main() {
 }
 
 fn run() -> Result<(), String> {
-    everyone_gets_a_turn();
     let here = Path::new(env!("CARGO_MANIFEST_DIR"));
+    // With names after it, only those: `blast-bench-server db one`.
+    let wanted: Vec<String> = std::env::args().skip(1).collect();
+    let wanted = wanted.join(" ");
+    let (results, pictures) = (here.join("results.csv"), here.join("graphs"));
+    if wanted == "graphs" {
+        return graphs::draw(&results, &pictures);
+    }
+    everyone_gets_a_turn();
     let out = here.parent().unwrap().join("target/bench/server");
     println!("\n  Building both servers...");
     let blast = build_blast(here, &out.join("blast"))?;
@@ -82,9 +93,6 @@ fn run() -> Result<(), String> {
         }
         println!("  {:<6} stores 10,000 notes in {:.0} ms", s.name, ms(begin.elapsed()));
     }
-    // With names after it, only those: `blast-bench-server db one`.
-    let wanted: Vec<String> = std::env::args().skip(1).collect();
-    let wanted = wanted.join(" ");
     let tasks = || TASKS.into_iter().filter(|(name, ..)| name.contains(&wanted));
     for (name, method, path, body) in tasks() {
         let request = request(method, path, body);
@@ -98,7 +106,9 @@ fn run() -> Result<(), String> {
         }
     }
 
+    let mut rows = Vec::new();
     for visitors in VISITORS {
+        let first = rows.len();
         println!("\n  {visitors} at the same time");
         println!(
             "  {:<10} {:>12} {:>12} {:>8}   {:>22}   {:>22}   {:>12}",
@@ -112,6 +122,12 @@ fn run() -> Result<(), String> {
                 for (s, best) in servers.iter().zip(&mut best) {
                     let before = s.worked();
                     let mut now = load(s.port, &request, visitors, MEASURE)
+                        .or_else(|e| {
+                            // Windows sometimes has no room for more connections.
+                            println!("  {}, `{name}`: {e}; once more, in 2 minutes", s.name);
+                            std::thread::sleep(Duration::from_secs(120));
+                            load(s.port, &request, visitors, MEASURE)
+                        })
                         .map_err(|e| format!("{}, `{name}`: {e}", s.name))?;
                     now.work = (s.worked() - before).as_secs_f64() * 1e6 / now.count as f64;
                     if best.as_ref().is_none_or(|b| now.per_second > b.per_second) {
@@ -132,10 +148,27 @@ fn run() -> Result<(), String> {
                 blast.work,
                 dotnet.work
             );
+            for (server, l) in [("BLAST", blast), (".NET", dotnet)] {
+                rows.push(graphs::Row {
+                    task: name.into(),
+                    visitors,
+                    server: server.into(),
+                    per_second: l.per_second,
+                    waits: [l.half, l.most, l.longest],
+                    memory: 0,
+                });
+            }
         }
         for s in &servers {
-            println!("  {:<6} uses {}", s.name, s.memory());
+            let memory = s.memory();
+            println!("  {:<6} uses {memory}", s.name);
+            let megabytes = memory.split(' ').next().and_then(|n| n.parse().ok()).unwrap_or(0);
+            rows[first..].iter_mut().filter(|r| r.server == s.name).for_each(|r| r.memory = megabytes);
         }
+    }
+    if wanted.is_empty() {
+        graphs::save(&results, &rows).map_err(|e| e.to_string())?;
+        graphs::draw(&results, &pictures)?;
     }
     println!("\n  The best of {ROUNDS} rounds. The waiting time is in microseconds, and so is\n  the work: the processor time of BLAST / .NET for one request.\n");
     Ok(())

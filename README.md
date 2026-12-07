@@ -1,15 +1,31 @@
 # BLAST
 
-A readable language that compiles to Rust, and a fast frontend framework. With
-a component library, a design system and a command line tool. No dependencies.
+A readable language that compiles to Rust, for programs, servers and pages. With a fast
+frontend framework, a component library, a design system and a command line tool.
 
-This repository holds the language, the framework, the tools, and examples to
-practise with.
+```kotlin
+server Shop
+
+// Say hello
+answer load "/api/hello/{name}"
+input: Text name
+returns: Text
+    return "Hello {name}"
+```
+
+A server has what .NET needs packages for: services, actions and events, live news, a
+database, logging in, settings with secrets from Azure Key Vault, calls to other servers,
+checks on what arrives, documentation and tests with fakes. Only HTTPS to other servers
+uses code that others made (`rustls`), and only when your server needs it.
+
+[Benchmarks](#benchmarks) | [Install](#install-the-command-line-tool-once) |
+[The language](#the-blast-language) | [Servers](#servers) | [Create an app](#create-an-app) |
+[Known limits](#known-limits-01)
 
 | Folder | What |
 | --- | --- |
 | `blast/` | The framework: reactivity, rendering, components, the browser bridge |
-| `blast-cli/` | The `blast` command: `new`, `dev`, `build`, `run` |
+| `blast-cli/` | The `blast` command: `new`, `dev`, `build`, `run`, `test`, `check`, `rust`, `lsp` |
 | `blast-lang/` | The BLAST language: a compiler from `.blast` files to Rust |
 | `blast-server/` | What a server in BLAST runs on: HTTP, checks on what arrives, `/docs` |
 | `benchmarks/` | BLAST against hand-written Rust and C, and its servers against .NET. See `benchmarks/README.md` |
@@ -27,9 +43,11 @@ blast run examples\api\api.blast                            # an API, on :8080/d
 cd examples\chat; blast dev                                  # the chat, on :3000
 ```
 
+@@BENCH@@
+
 ## Install the command line tool (once)
 
-From this folder:
+You need [Rust](https://rustup.rs). From this folder:
 
 ```powershell
 cargo install --path blast-cli
@@ -39,10 +57,9 @@ cargo install --path blast-cli
 
 ## The BLAST language
 
-A language that reads like sentences and compiles to Rust. Its design, with
-every decision, is in the document "Ontwerp van de BLAST-taal".
+A language that reads like sentences and compiles to Rust.
 
-```
+```kotlin
 type Channel
     Id id
     Text name
@@ -60,16 +77,16 @@ for each Channel channel in channels
 | `blast rust hello.blast` | Show the Rust code BLAST makes |
 | `blast lsp` | The language server: an editor starts it for errors, hover and go to definition |
 
-Phase 1 (done): types, functions, `if`, `for each`, lists, `find` with
+The basics: types, functions, `if`, `for each`, lists, `find` with
 `if nothing`, texts with `{ }`, `print`, query blocks (`from`, `where`,
 `sort by`, `take`, `skip`, `select`, `distinct`), `count of ... where`,
 `any in`, `all in`, `next id of` (a new id for a list), `can fail` with `if it fails`, `try` and `fail`, and
 classes with `input:` and `keep:`. A class goes in its own `.blast` file; only
 the start file has loose code.
 
-Phase 2 (now): pages for the browser: `page`, `show`, `when`, `load`, `post`,
+Pages for the browser: `page`, `show`, `when`, `load`, `post`,
 `reload`, `listen to` for live events, `optional` fields, `with class "x" when ...`,
-and `+`, `-`, `*` for numbers. Next: more pages.
+and `+`, `-`, `*` for numbers. An app has one page for now.
 
 Choice types: `choice Shape` with cases (`Circle` with fields, `Dot` without),
 and `check shape` with an `is Circle` block per case; the compiler refuses a
@@ -83,9 +100,11 @@ what it is where you store it (`Box of Number box`), and a call works it out by
 itself. A function that prints, sorts or compares its `Item` only takes types
 that can do that. They become Rust generics (programs only, not yet on pages).
 
-Servers: `server Chat` with an `answer` per address; `blast run` starts it.
+### Servers
 
-```
+`server Chat` with an `answer` per address; `blast run` starts it.
+
+```kotlin
 server Shop
 
 List of Text orders = empty list
@@ -114,7 +133,7 @@ can fail
 
 Services: classes that answers use, made by BLAST (dependency injection).
 
-```
+```kotlin
 // shop.blast
 server Shop
 one for everyone: MemoryOrders as OrderStore with orders empty list
@@ -141,7 +160,7 @@ returns: Number
 
 Actions and events: what the app can do, apart from the addresses (MediatR).
 
-```
+```kotlin
 event OrderPlaced
     Text order
 
@@ -173,7 +192,7 @@ input: Text order
 
 Live news: the page keeps its connection open, and hears it at once (SignalR).
 
-```
+```kotlin
 answer listen "/api/orders/live"
 sends: Text
     when announced OrderPlaced news
@@ -193,7 +212,7 @@ A database: lists that stay when the server stops (Entity Framework Core). It is
 SQLite, so it is one file and there is nothing to install on Windows; other
 systems need the library `sqlite3`.
 
-```
+```kotlin
 database ShopData
     List of Order orders
 
@@ -241,7 +260,7 @@ returns: List of Order
 
 Logging in (Identity, cookies and `[Authorize]`):
 
-```
+```kotlin
 type User
     Id id
     Text name
@@ -284,7 +303,7 @@ needs: User user where admin
 
 Work that starts by itself (`BackgroundService`, Hangfire):
 
-```
+```kotlin
 every 5 minutes
 uses: ShopData
     print "There are {count of orders} orders"
@@ -306,7 +325,7 @@ every day at 03:00
 
 Not too often (the rate limiter):
 
-```
+```kotlin
 answer post "/api/login"
 input: Login sent
 at most: 5 per minute
@@ -321,7 +340,7 @@ at most: 5 per minute
 Settings (`appsettings.json`, `IOptions` and Key Vault): in the file `app.settings`, next
 to your `.blast` files, with every environment together.
 
-```
+```kotlin
 environments: dev, tst, prd
 
 secrets
@@ -366,7 +385,7 @@ In an answer, an action, a class or a test: `uses: Mail mail`, and then `url of 
 
 Other servers (`HttpClient`, Refit and Polly): describe one with `api`, in its own file.
 
-```
+```kotlin
 api Payments
 uses: Pay pay
 address: url of pay
@@ -389,7 +408,7 @@ Here `Pay` is in `app.settings`, with `Text url` and `Secret key`.
 
 For one call, you do not need an `api`:
 
-```
+```kotlin
 Weather weather = load "{url of api}/today?city={city}"
     if it fails
         fail "the weather is not there now"
@@ -397,7 +416,7 @@ Weather weather = load "{url of api}/today?city={city}"
 
 Two calls that do not need each other (`Task.WhenAll`):
 
-```
+```kotlin
 at the same time
     Weather weather = load "{url of api}/today"
         if it fails
@@ -444,7 +463,7 @@ About all calls:
 
 Rules on fields: the server checks them when data comes in (FluentValidation).
 
-```
+```kotlin
 type NewOrder
     Text name is not empty, is at most 40 letters
     optional Number age is at least 18
@@ -459,7 +478,7 @@ type NewOrder
 
 Tests: in any file of a program, a page app or a server (xUnit).
 
-```
+```kotlin
 test "an order is saved"
 uses: OrderStore store
     arrange
@@ -478,7 +497,7 @@ uses: OrderStore store
 - `fake` stands in for a contract in the whole test, also inside actions and
   other services (Moq):
 
-  ```
+  ```kotlin
   arrange
       fake MailSender mail
           waiting gives 3
@@ -493,9 +512,8 @@ uses: OrderStore store
 - A test of a page app can use everything except the page file itself.
 - `blast run` skips tests, but checks that they are written well.
 
-Speed: `repeat`, `Decimal`, `/` and `round of`; the compiler borrows and moves
-instead of copying. On the benchmarks in `benchmarks/`, BLAST is as fast as
-hand-written Rust (`cargo run -p blast-bench --release`).
+Calculating: `repeat`, `Decimal`, `/` and `round of`. The compiler borrows and moves
+instead of copying.
 
 ## Create an app
 
@@ -531,7 +549,7 @@ Prefer to write the app in Rust? `blast new my-app --rust`.
 
 ### A page in BLAST
 
-```
+```kotlin
 page Home
 
 Number clicks = 0
@@ -607,6 +625,11 @@ Your own CSS always wins over BLAST's, without `!important`.
 
 ## Known limits (0.1)
 
+- A server is only tested and measured on Windows. On other systems, every connection has
+  its own thread, and at most 1024 are open at the same time.
+- A server has no HTTPS of its own: put a web server in front of it.
+- The database is SQLite. Postgres and SQL Server are not there yet.
+- There is no `blast publish` yet, to put a server in a container.
 - Elements are builders (`div().class(...)`), not an HTML-like `view!` macro yet.
 - Web only; desktop and mobile renderers are future work.
 - `blast dev` reloads the page; it does not keep state across reloads.
