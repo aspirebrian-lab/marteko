@@ -1,0 +1,359 @@
+//! A [`Question`] in SQL. Every kind of database has its own words for some things.
+//!
+//! All of them must mean exactly what it means in Rust: a text is the same when all of
+//! its letters are, and texts are in the order of their letters. Every value is apart from
+//! the SQL, so it can never be read as SQL.
+
+use std::fmt::Write;
+
+use crate::question::{ColumnKind, Compare, Most, Question, Side, Table, Test, What};
+
+/// A program only has the kinds that its `app.settings` names.
+#[cfg_attr(not(all(feature = "postgres", feature = "sqlserver")), allow(dead_code))]
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Dialect {
+    Sqlite,
+    Postgres,
+    SqlServer,
+}
+
+use Dialect::*;
+
+/// SQL, with what kind of value belongs in every open place.
+pub(crate) struct Words {
+    pub text: String,
+    #[cfg_attr(not(feature = "far"), allow(dead_code))]
+    pub kinds: Vec<ColumnKind>,
+}
+
+/// Who is logged in. Its name has a `:`, so no list can be called that.
+pub(crate) const LOGINS: &str = "blast:logins";
+
+/// What every column is: not every database can say that.
+pub(crate) const FIELDS: &str = "blast:fields";
+
+struct Writer<'a> {
+    dialect: Dialect,
+    table: &'a Table,
+    kinds: Vec<ColumnKind>,
+}
+
+impl Dialect {
+    /// The name that OpenTelemetry has for it.
+    pub fn name(self) -> &'static str {
+        match self {
+            Sqlite => "sqlite",
+            Postgres => "postgresql",
+            SqlServer => "microsoft.sql_server",
+        }
+    }
+
+    /// A name in SQL. A BLAST name has no quotes in it.
+    pub fn quoted(self, name: &str) -> String {
+        match self {
+            SqlServer => format!("[{name}]"),
+            _ => format!("\"{name}\""),
+        }
+    }
+
+    /// The open place for value `n`, from 1.
+    fn place(self, n: usize) -> String {
+        match self {
+            Sqlite => format!("?{n}"),
+            Postgres => format!("${n}"),
+            SqlServer => format!("@p{n}"),
+        }
+    }
+
+    /// `own_id`: the id of a new item is not null. Only for [`What::Add`].
+    pub fn words(self, q: &Question, own_id: bool) -> Words {
+        let mut w = Writer { dialect: self, table: q.table, kinds: Vec::new() };
+        let text = w.question(q, own_id);
+        Words { text, kinds: w.kinds }
+    }
+}
+
+/// The column that SQL Server searches by instead of a long text.
+pub(crate) fn hash_of(column: &str) -> String {
+    format!("blast:hash:{column}")
+}
+
+/// `SELECT messages`, for who watches the server.
+pub(crate) fn name_of(q: &Question) -> String {
+    let verb = match q.what {
+        What::Items | What::Count | What::Any => "SELECT",
+        What::Add | What::LogIn => "INSERT",
+        What::Update => "UPDATE",
+        What::Remove | What::LogOut | What::CleanLogins => "DELETE",
+    };
+    format!("{verb} {}", q.table.name)
+}
+
+impl Writer<'_> {
+    fn given(&mut self, kind: ColumnKind) -> String {
+        self.kinds.push(kind);
+        self.dialect.place(self.kinds.len())
+    }
+
+    /// The id, and every column.
+    fn fields(&self) -> impl Iterator<Item = (&'static str, ColumnKind)> {
+        [("id", ColumnKind::Whole)].into_iter().chain(self.table.columns.iter().map(|c| (c.name, c.kind)))
+    }
+
+    fn question(&mut self, q: &Question, own_id: bool) -> String {
+        let quoted = |name: &str| self.dialect.quoted(name);
+        let (table, id, logins) = (quoted(q.table.name), quoted("id"), quoted(LOGINS));
+        let (token, until) = (quoted("token"), quoted("until"));
+        match q.what {
+            What::Items => self.items(q, &table),
+            What::Count => {
+                let count = match self.dialect {
+                    SqlServer => "COUNT_BIG",
+                    _ => "COUNT",
+                };
+                format!("SELECT {count}(*) FROM {table}{}", self.all(q.tests))
+            }
+            What::Any => {
+                let some = format!("EXISTS(SELECT 1 FROM {table}{})", self.all(q.tests));
+                match self.dialect {
+                    Sqlite => format!("SELECT {some}"),
+                    _ => format!("SELECT CASE WHEN {some} THEN 1 ELSE 0 END"),
+                }
+            }
+            What::Add => self.add(own_id, &table),
+            What::Update => {
+                let id_is = format!("{id} = {}", self.given(ColumnKind::Whole));
+                let set: Vec<String> = self.table.columns.iter()
+                    .map(|c| format!("{} = {}", self.dialect.quoted(c.name), self.given(c.kind)))
+                    .collect();
+                format!("UPDATE {table} SET {} WHERE {id_is}", set.join(", "))
+            }
+            What::Remove => format!("DELETE FROM {table} WHERE {id} = {}", self.given(ColumnKind::Whole)),
+            What::LogIn => {
+                let kinds = [ColumnKind::Text, ColumnKind::Text, ColumnKind::Whole, ColumnKind::Whole];
+                let columns = [token, quoted("list"), quoted("user"), until].join(", ");
+                let values = kinds.map(|k| self.given(k)).join(", ");
+                format!("INSERT INTO {logins} ({columns}) VALUES ({values})")
+            }
+            What::LogOut => format!("DELETE FROM {logins} WHERE {token} = {}", self.given(ColumnKind::Text)),
+            What::CleanLogins => format!("DELETE FROM {logins} WHERE {until} <= {}", self.given(ColumnKind::Whole)),
+        }
+    }
+
+    fn add(&mut self, own_id: bool, table: &str) -> String {
+        // The first value is the id, also when the database makes it.
+        let fields: Vec<(String, String)> =
+            self.fields().collect::<Vec<_>>().into_iter().map(|(n, k)| (self.dialect.quoted(n), self.given(k))).collect();
+        let leave_out = usize::from(!own_id && self.dialect != Sqlite);
+        let join = |of: fn(&(String, String)) -> &str| {
+            fields[leave_out..].iter().map(of).collect::<Vec<_>>().join(", ")
+        };
+        let (columns, values) = (join(|f| &f.0), join(|f| &f.1));
+        match self.dialect {
+            Sqlite => format!("INSERT INTO {table} ({columns}) VALUES ({values})"),
+            Postgres if columns.is_empty() => format!("INSERT INTO {table} DEFAULT VALUES RETURNING \"id\""),
+            Postgres => format!("INSERT INTO {table} ({columns}) VALUES ({values}) RETURNING \"id\""),
+            SqlServer if columns.is_empty() => format!("INSERT INTO {table} OUTPUT INSERTED.[id] DEFAULT VALUES"),
+            SqlServer => {
+                let insert = format!("INSERT INTO {table} ({columns}) OUTPUT INSERTED.[id] VALUES ({values})");
+                if own_id {
+                    format!("SET IDENTITY_INSERT {table} ON; {insert}; SET IDENTITY_INSERT {table} OFF")
+                } else {
+                    insert
+                }
+            }
+        }
+    }
+
+    fn items(&mut self, q: &Question, table: &str) -> String {
+        let columns: Vec<String> = self.fields().map(|(n, _)| self.dialect.quoted(n)).collect();
+        let columns = columns.join(", ");
+        let tests = self.all(q.tests);
+        let mut order = match q.sort {
+            Some((name, down)) => self.order(name, down),
+            None => String::new(),
+        };
+        if q.sort.is_none_or(|(name, _)| name != "id") {
+            let comma = if order.is_empty() { "" } else { ", " };
+            write!(order, "{comma}{}", self.dialect.quoted("id")).expect("a String takes everything");
+        }
+        let take = match q.most {
+            Most::All => None,
+            Most::One => Some("1".to_string()),
+            Most::Given => Some(self.given(ColumnKind::Whole)),
+        };
+        let skip = q.skip.then(|| self.given(ColumnKind::Whole));
+        let rest = format!("FROM {table}{tests} ORDER BY {order}");
+        match self.dialect {
+            SqlServer => match (take, skip) {
+                (None, None) => format!("SELECT {columns} {rest}"),
+                (Some(take), None) => format!("SELECT TOP ({take}) {columns} {rest}"),
+                (None, Some(skip)) => format!("SELECT {columns} {rest} OFFSET {skip} ROWS"),
+                (Some(take), Some(skip)) => {
+                    format!("SELECT {columns} {rest} OFFSET {skip} ROWS FETCH NEXT {take} ROWS ONLY")
+                }
+            },
+            _ => {
+                let mut out = format!("SELECT {columns} {rest}");
+                match take {
+                    Some(take) => write!(out, " LIMIT {take}").expect("a String takes everything"),
+                    // SQLite has no OFFSET without it.
+                    None if skip.is_some() && self.dialect == Sqlite => out.push_str(" LIMIT -1"),
+                    None => {}
+                }
+                if let Some(skip) = skip {
+                    write!(out, " OFFSET {skip}").expect("a String takes everything");
+                }
+                out
+            }
+        }
+    }
+
+    fn order(&self, name: &str, down: bool) -> String {
+        let column = self.dialect.quoted(name);
+        let down = if down { " DESC" } else { "" };
+        let kind = self.fields().find(|(n, _)| *n == name).map(|(_, kind)| kind);
+        match (self.dialect, kind) {
+            // What is not a number is null, and comes first. See `Compare`.
+            (Postgres, Some(ColumnKind::Decimal)) => {
+                format!("{column}{down} NULLS {}", if down.is_empty() { "FIRST" } else { "LAST" })
+            }
+            // It does not see spaces at the end.
+            (SqlServer, Some(ColumnKind::Text)) => format!("{column}{down}, DATALENGTH({column}){down}"),
+            _ => format!("{column}{down}"),
+        }
+    }
+
+    /// ` WHERE ...`
+    fn all(&mut self, tests: &[Test]) -> String {
+        if tests.is_empty() {
+            return String::new();
+        }
+        let tests: Vec<String> = tests.iter().map(|t| self.test(t)).collect();
+        format!(" WHERE {}", tests.join(" AND "))
+    }
+
+    fn test(&mut self, test: &Test) -> String {
+        match test {
+            Test::And(a, b) => format!("({} AND {})", self.test(a), self.test(b)),
+            Test::Or(a, b) => format!("({} OR {})", self.test(a), self.test(b)),
+            Test::Not(a) => format!("(NOT {})", self.test(a)),
+            Test::Is(field) => {
+                let field = self.dialect.quoted(field);
+                match self.dialect {
+                    Postgres => field,
+                    _ => format!("({field} <> 0)"),
+                }
+            }
+            Test::Compare(how, a, b, kind) => {
+                // A long text does not fit in an index of these, so its hash is there.
+                if self.dialect != Sqlite
+                    && let (Compare::Is, ColumnKind::Text) = (how, kind)
+                    && let (Side::Field(field), Side::Given) | (Side::Given, Side::Field(field)) = (a, b)
+                    && self.table.indexes.iter().any(|i| i.contains(field))
+                {
+                    let given = self.given(ColumnKind::Text);
+                    return match self.dialect {
+                        SqlServer => format!("([{}] = HASHBYTES('SHA2_256', {given}))", hash_of(field)),
+                        // Two texts can have the same one here.
+                        _ => format!("(hashtextextended(\"{field}\", 0) = hashtextextended({given}, 0) AND \"{field}\" = {given})"),
+                    };
+                }
+                let (a, b) = (self.side(*a, *kind), self.side(*b, *kind));
+                self.compare(*how, &a, &b, *kind)
+            }
+            Test::LoggedIn => {
+                let d = self.dialect;
+                format!(
+                    "{} = (SELECT {} FROM {} WHERE {} = {} AND {} = '{}' AND {} > {})",
+                    d.quoted("id"),
+                    d.quoted("user"),
+                    d.quoted(LOGINS),
+                    d.quoted("token"),
+                    self.given(ColumnKind::Text),
+                    d.quoted("list"),
+                    self.table.name,
+                    d.quoted("until"),
+                    self.given(ColumnKind::Whole),
+                )
+            }
+        }
+    }
+
+    fn side(&mut self, side: Side, kind: ColumnKind) -> String {
+        match side {
+            Side::Field(name) => self.dialect.quoted(name),
+            Side::Given => self.given(kind),
+            Side::Whole(n) => n.to_string(),
+            Side::Boolean(b) => match self.dialect {
+                Postgres => b.to_string(),
+                _ => i32::from(b).to_string(),
+            },
+            Side::Empty => "''".into(),
+        }
+    }
+
+    fn compare(&self, how: Compare, a: &str, b: &str, kind: ColumnKind) -> String {
+        let symbol = match how {
+            Compare::Is => "=",
+            Compare::IsNot => "<>",
+            Compare::MoreThan => ">",
+            Compare::LessThan => "<",
+            Compare::AtLeast => ">=",
+            Compare::AtMost => "<=",
+            Compare::Contains | Compare::StartsWith => {
+                let end = if how == Compare::Contains { "> 0" } else { "= 1" };
+                // Where a text starts in another one: 1 is the first letter.
+                return match self.dialect {
+                    Sqlite => format!("(instr({a}, {b}) {end})"),
+                    Postgres => format!("(strpos({a}, {b}) {end})"),
+                    // It does not find an empty text anywhere.
+                    SqlServer => {
+                        format!("(CHARINDEX({b}, {a} COLLATE {BINARY}) {end} OR DATALENGTH({b}) = 0)")
+                    }
+                };
+            }
+        };
+        // Rust knows a Decimal that is not a number, and that is null in a database. It is
+        // not the same as anything, and not more or less.
+        if kind == ColumnKind::Decimal {
+            let not = how == Compare::IsNot;
+            return match self.dialect {
+                Sqlite => format!("ifnull({a} {symbol} {b}, {})", i32::from(not)),
+                Postgres => format!("coalesce({a} {symbol} {b}, {not})"),
+                SqlServer => {
+                    let symbol = if not { "=" } else { symbol };
+                    let (yes, no) = if not { (0, 1) } else { (1, 0) };
+                    format!("(CASE WHEN {a} {symbol} {b} THEN {yes} ELSE {no} END = 1)")
+                }
+            };
+        }
+        let text = kind == ColumnKind::Text;
+        match self.dialect {
+            Postgres if text && !matches!(how, Compare::Is | Compare::IsNot) => {
+                format!("({a} {symbol} {b} COLLATE \"C\")")
+            }
+            // It does not see spaces at the end, so it has to look at the lengths too.
+            SqlServer if text => {
+                let (a_size, b_size) = (format!("DATALENGTH({a})"), format!("DATALENGTH({b})"));
+                let b = format!("{b} COLLATE {BINARY}");
+                match how {
+                    Compare::Is => format!("({a} = {b} AND {a_size} = {b_size})"),
+                    Compare::IsNot => format!("({a} <> {b} OR {a_size} <> {b_size})"),
+                    _ => {
+                        let strict = &symbol[..1];
+                        format!("({a} {strict} {b} OR ({a} = {b} AND {a_size} {symbol} {b_size}))")
+                    }
+                }
+            }
+            _ => format!("({a} {symbol} {b})"),
+        }
+    }
+}
+
+/// How SQL Server has to look at texts: letter by letter.
+pub(crate) const BINARY: &str = "Latin1_General_100_BIN2";
+
+#[cfg(test)]
+#[path = "sql_tests.rs"]
+mod tests;

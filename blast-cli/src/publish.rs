@@ -64,15 +64,16 @@ pub fn run(args: &[String]) -> Result<(), String> {
         println!("\n  Try it with Docker:");
         println!("    docker load -i {}", place.display());
         let port = if compiled.server { " -p 8080:8080" } else { "" };
-        let data = if compiled.database { format!(" -v {short}:{DATA}") } else { String::new() };
+        let data = if compiled.file { format!(" -v {short}:{DATA}") } else { String::new() };
         let environment = if compiled.environment.is_some() { " -e BLAST_ENV=..." } else { "" };
         println!("    docker run --rm{port}{data}{environment} {name}\n");
     }
     if compiled.environment.is_some() {
         println!("  It wants to know where it runs: set BLAST_ENV to a name from app.settings.");
     }
-    if compiled.database {
-        println!("  The database is in {DATA}. Keep that folder on a disk that stays, and run one copy.");
+    if compiled.file {
+        let when = if compiled.postgres || compiled.sqlserver { "With sqlite, the" } else { "The" };
+        println!("  {when} database is in {DATA}. Keep that folder on a disk that stays, and run one copy.");
     }
     Ok(())
 }

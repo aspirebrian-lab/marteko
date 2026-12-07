@@ -12,6 +12,8 @@ use std::hash::{BuildHasher, RandomState};
 use std::time::{Instant, SystemTime};
 
 use blast::json::Json;
+#[cfg(any(windows, feature = "database"))]
+use crate::{question::Question, sql::{Dialect, name_of}};
 
 use crate::http::Request;
 use crate::log::{self, Level, Record};
@@ -201,20 +203,13 @@ pub fn span(action: &'static str) -> Span {
 
 /// A question to the database. The values are not in its text.
 #[cfg(any(windows, feature = "database"))]
-pub(crate) fn database(sql: &'static str) -> Span {
-    let mut span = Span::open(Kind::Client, || name_of(sql));
-    span.value("db.system.name", "sqlite");
-    span.value("db.query.text", sql);
+pub(crate) fn database(dialect: Dialect, q: &Question) -> Span {
+    let mut span = Span::open(Kind::Client, || name_of(q));
+    if span.0.is_some() {
+        span.value("db.system.name", dialect.name());
+        span.value("db.query.text", dialect.words(q, false).text);
+    }
     span
-}
-
-/// `SELECT messages`
-#[cfg(any(windows, feature = "database"))]
-fn name_of(sql: &str) -> String {
-    let verb = sql.split_whitespace().next().unwrap_or("SQL");
-    let start = ["FROM \"", "INTO \"", "UPDATE \""].iter().filter_map(|w| Some(sql.find(w)? + w.len())).min();
-    let table = start.and_then(|at| sql[at..].split('"').next());
-    table.map_or(verb.into(), |table| format!("{verb} {table}"))
 }
 
 /// A question to another server.
@@ -401,14 +396,5 @@ mod tests {
         swap(Some(Place { sampled: false, ..outer }));
         assert_eq!(span("Two").header(), None);
         swap(None);
-    }
-
-    #[test]
-    #[cfg(any(windows, feature = "database"))]
-    fn names_of_questions() {
-        assert_eq!(name_of("SELECT \"id\" FROM \"messages\" WHERE \"id\" = ?"), "SELECT messages");
-        assert_eq!(name_of("INSERT INTO \"users\" (\"id\") VALUES (?)"), "INSERT users");
-        assert_eq!(name_of("UPDATE \"users\" SET \"name\" = ?"), "UPDATE users");
-        assert_eq!(name_of("COMMIT"), "COMMIT");
     }
 }

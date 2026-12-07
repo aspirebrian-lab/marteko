@@ -39,7 +39,7 @@ thread_local! {
 /// What belongs to what a thread works on: an answer, or one line of it.
 pub(crate) struct Context {
     #[cfg(any(windows, feature = "database"))]
-    unit: Option<crate::database::Now>,
+    unit: crate::database::Here,
     news: Option<crate::live::Held>,
     login: Option<login::Wish>,
     place: Option<trace::Place>,
@@ -51,7 +51,7 @@ impl Context {
     pub(crate) fn take() -> Context {
         Context {
             #[cfg(any(windows, feature = "database"))]
-            unit: crate::database::swap(None),
+            unit: crate::database::swap((None, None)),
             news: crate::live::swap(None),
             login: login::swap(None),
             place: trace::swap(None),
@@ -102,7 +102,7 @@ pub(crate) fn go_on() {
 }
 
 /// The block that this is a part of, or null.
-#[cfg(any(windows, feature = "client"))]
+#[cfg(any(windows, feature = "net"))]
 pub(crate) fn current() -> *const Group {
     GROUP.get()
 }

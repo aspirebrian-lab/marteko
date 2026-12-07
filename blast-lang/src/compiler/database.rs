@@ -1,20 +1,20 @@
 //! `database ChatData`: lists that stay when the server stops.
 //!
 //! A list of a database can be used like any other one. When nothing better is
-//! known, it is read as a whole and the rest is ordinary Rust. But what a query
-//! asks mostly fits in SQL, and then only the answer leaves the database
-//! (`database/sql.rs`).
+//! known, it is read as a whole and the rest is ordinary Rust. But mostly a database can
+//! find what is asked itself, and then only the answer leaves it (`database/questions.rs`).
 //!
 //! An answer or an action that changes the database becomes one unit: everything
 //! it changed is stored together, or nothing is.
 
 use super::*;
-use crate::parser::DatabaseDef;
+use crate::parser::{DatabaseDef, DatabaseKind};
 use server::SERVER;
 
 mod login;
-mod sql;
+mod questions;
 pub(super) use login::check_answer as check_login;
+use questions::{Q, kind};
 
 pub(super) struct Database {
     pub name: String,
@@ -36,7 +36,7 @@ impl Database {
 /// The field of the server, and of every class that uses the database.
 pub(super) const DATA: &str = "__data";
 
-/// Two names that are the same for SQLite, which sees no difference between `a`
+/// Two names that are the same for some databases: those see no difference between `a`
 /// and `A`.
 fn same<'a>(names: impl Iterator<Item = &'a str>) -> Option<(&'a str, &'a str)> {
     let mut seen: Vec<&str> = Vec::new();
@@ -57,6 +57,7 @@ impl Compiler {
         if let Some((i, file, def)) = all.next() {
             self.learn_lists(def, i, programs).map_err(|e| e.in_file(file))?;
         }
+        self.check_place(programs)?;
         if let Some((_, file, second)) = all.next() {
             return Err(tok_err(&second.tok, "a server has one database")
                 .help("put every list below the first `database`; then they are stored together too")
@@ -79,6 +80,23 @@ impl Compiler {
             }
         }
         Ok(())
+    }
+
+    /// `database ShopData` in app.settings must be about the database of the program.
+    fn check_place(&self, programs: &[(String, Program)]) -> Result<(), Error> {
+        let Some(place) = self.settings.as_ref().and_then(|s| s.database.as_ref()) else {
+            return Ok(());
+        };
+        if self.database.as_ref().is_some_and(|d| d.name == place.name) {
+            return Ok(());
+        }
+        let e = tok_err(&place.tok, format!("there is no database `{}`", place.name));
+        let e = match &self.database {
+            Some(d) => e.help(format!("the database of this server is called `{}`", d.name)),
+            None => e.help(format!("describe it in a .blast file first: `database {}`, with its lists below it", place.name)),
+        };
+        let (file, _) = programs.iter().find(|(_, p)| p.settings.is_some()).expect("there are settings");
+        Err(e.in_file(file))
     }
 
     /// The names without a service after `uses:`.
@@ -165,8 +183,9 @@ impl Compiler {
                 return Err(tok_err(&l.tok, format!("{name} has a list `{one}` already"))
                     .help(format!("{why}pick another name")));
             }
-            if l.name.to_ascii_lowercase().starts_with("sqlite_") {
-                let message = "SQLite keeps names that start with `sqlite_` for itself";
+            let lower = l.name.to_ascii_lowercase();
+            if let Some(start) = ["sqlite_", "pg_"].into_iter().find(|s| lower.starts_with(s)) {
+                let message = format!("a database keeps names that start with `{start}` for itself");
                 return Err(tok_err(&l.tok, message).help("pick another name"));
             }
             lists.push((l.name.clone(), item));
@@ -308,9 +327,64 @@ impl Compiler {
         } else {
             (sig.returns.rust(), "true")
         };
+        let begin = if self.changes_memory() { "begin_once" } else { "begin" };
         format!(
-            "    let __unit = self.{DATA}.begin();\n    let __out = (|| -> {returns} {{\n{body}    }})();\n    __unit.end({worked});\n    __out\n"
+            "    let __unit = self.{DATA}.{begin}();\n    let __out = (|| -> {returns} {{\n{body}    }})();\n    __unit.end({worked});\n    __out\n"
         )
+    }
+
+    /// Is the database on another computer, in some environment?
+    pub(super) fn is_far(&self) -> bool {
+        self.has_kind(DatabaseKind::Postgres) || self.has_kind(DatabaseKind::SqlServer)
+    }
+
+    /// Does app.settings say where the database is?
+    pub(super) fn has_place(&self) -> bool {
+        self.settings.as_ref().is_some_and(|s| s.database.is_some())
+    }
+
+    /// Does some environment have this kind of database?
+    pub(super) fn has_kind(&self, kind: DatabaseKind) -> bool {
+        let place = self.settings.as_ref().and_then(|s| s.database.as_ref());
+        place.is_some_and(|p| p.places.iter().any(|(k, _)| *k == kind))
+    }
+
+    /// Does this part of the program use a list of the database itself?
+    pub(super) fn uses_lists(&self, part: &[Stmt]) -> bool {
+        let mut found = false;
+        let is_list = |e: &Expr| matches!(&e.kind, ExprKind::Name(n) if self.list_named(n).is_some());
+        let mut lists = false;
+        usage::visit_stmts(
+            part,
+            &mut |s| {
+                if let Stmt::Add { list, .. } | Stmt::Remove { list, .. } | Stmt::Update { list, .. } = s {
+                    lists |= is_list(list);
+                }
+            },
+            &mut |e| found |= is_list(e),
+        );
+        found || lists
+    }
+
+    /// A database on another computer can ask for a unit again. Does this one change
+    /// something in memory, in a service that everyone has? That cannot be done twice.
+    fn changes_memory(&self) -> bool {
+        if !self.is_far() {
+            return false;
+        }
+        let mut todo = vec![&self.current];
+        let mut seen: HashSet<&String> = HashSet::new();
+        while let Some(key) = todo.pop() {
+            if !seen.insert(key) {
+                continue;
+            }
+            let class = key.split('.').next().unwrap_or_default();
+            if class != SERVER && self.classes.contains_key(class) && !self.readers.contains(key) {
+                return true;
+            }
+            todo.extend(self.starts_of.get(key).into_iter().flatten());
+        }
+        false
     }
 
     /// `messages` in code that does not use the database: what is wrong, and help.
@@ -441,7 +515,12 @@ impl Compiler {
             .unwrap();
         }
         // For `.value()` in the questions.
-        out.push_str("#[allow(unused_imports)]\nuse ::blast_server::Field as _;\n\nstatic __TABLES: &[::blast_server::Table] = &[\n");
+        write!(
+            out,
+            "#[allow(unused_imports)]\nuse ::blast_server::{{self as {Q}, Field as _}};\n\nstatic __TABLES: [::blast_server::Table; {}] = [\n",
+            db.lists.len()
+        )
+        .unwrap();
         for (list, item) in &db.lists {
             writeln!(out, "    ::blast_server::Table {{\n        name: {list:?},\n        columns: &[")
                 .unwrap();
@@ -450,25 +529,17 @@ impl Compiler {
                     Type::Maybe(t) => (&**t, true),
                     t => (t, false),
                 };
-                let kind = match inner {
-                    Type::Number | Type::Id => "Whole",
-                    Type::Decimal => "Decimal",
-                    Type::Boolean => "Boolean",
-                    Type::Text => "Text",
-                    Type::Password => "Password",
-                    Type::List(_) => "List",
-                    _ => "Type",
-                };
+                let kind = kind(inner);
                 writeln!(
                     out,
-                    "            ::blast_server::Column {{ name: {name:?}, kind: ::blast_server::ColumnKind::{kind}, optional: {optional} }},"
+                    "            ::blast_server::Column {{ name: {name:?}, kind: {kind}, optional: {optional} }},"
                 )
                 .unwrap();
             }
             let indexes = self.indexes.iter().filter(|(l, _)| l == list);
             let indexes: Vec<String> = indexes.map(|(_, fields)| format!("&{fields:?}")).collect();
             let start = first.get(list).map_or("None".to_string(), |code| {
-                format!("Some(|c| ::blast_server::fill(c, {:?}, {code}))", self.insert_into(list, item))
+                format!("Some(|__first| ::blast_server::fill(__first, {}, {code}))", self.question("Add", list, ""))
             });
             writeln!(
                 out,
@@ -485,8 +556,14 @@ impl Compiler {
     pub(super) fn open_database(&self) -> String {
         let open = match &self.database {
             None => return String::new(),
-            Some(_) if self.testing => "in_memory(__TABLES)".to_string(),
-            Some(db) => format!("open({:?}, __TABLES)", db.name),
+            Some(_) if self.testing => "in_memory(&__TABLES)".to_string(),
+            Some(db) => {
+                let place = match self.settings.as_ref().and_then(|s| s.database.as_ref()) {
+                    Some(_) => "&__SETTINGS.__database",
+                    None => "&::blast_server::Place::Sqlite",
+                };
+                format!("open({:?}, &__TABLES, {place})", db.name)
+            }
         };
         format!("    let {DATA} = ::blast_server::Database::{open};\n")
     }

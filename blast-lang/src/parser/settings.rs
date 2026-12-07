@@ -6,6 +6,10 @@
 //! secrets
 //!     prd = azure "https://my-vault.vault.azure.net"
 //!
+//! database ShopData
+//!     dev = sqlite
+//!     prd = postgres secret "shop-database"
+//!
 //! settings Mail
 //!     Text url = "http://localhost:2525"
 //!         prd = "https://api.mail.com"
@@ -27,6 +31,23 @@ pub struct SettingsFile {
     /// The address of the vault, for every environment (or once, without those).
     pub vaults: Vec<Option<String>>,
     pub groups: Vec<SettingsDef>,
+    pub database: Option<DatabasePlace>,
+}
+
+/// `database ShopData`: where it is. Without this, it is a file.
+#[derive(Clone, Debug)]
+pub struct DatabasePlace {
+    pub name: String,
+    pub tok: Token,
+    /// For every environment, like `vaults`. Its address can also come from outside.
+    pub places: Vec<(DatabaseKind, Option<SettingValue>)>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum DatabaseKind {
+    Sqlite,
+    Postgres,
+    SqlServer,
 }
 
 /// `settings Mail`. Its fields are also a `type`, in `Program::types`.
@@ -105,6 +126,7 @@ fn children(lines: &[Line], i: usize, parent: &Line) -> Result<usize, Error> {
 fn parse_settings(lines: &[Line]) -> Result<(SettingsFile, Vec<TypeDef>), Error> {
     let mut environments: Option<Vec<(String, Token)>> = None;
     let mut vaults = None;
+    let mut database: Option<DatabasePlace> = None;
     let mut groups: Vec<SettingsDef> = Vec::new();
     let mut types = Vec::new();
     let mut i = 0;
@@ -136,6 +158,13 @@ fn parse_settings(lines: &[Line]) -> Result<(SettingsFile, Vec<TypeDef>), Error>
                     .help("write `secrets = azure \"https://my-vault.vault.azure.net\"`, or one for every environment, below it"));
             }
             vaults = Some(given);
+        } else if first.is("database") {
+            if let Some(other) = &database {
+                return Err(tok_error(first, format!("the place of {} is here already", other.name))
+                    .help("a server has one database; put every environment below it"));
+            }
+            let names = environments.as_deref().unwrap_or(&[]);
+            database = Some(parse_place_of(lines, &mut i, names)?);
         } else if first.is("settings") {
             let names = environments.as_deref().unwrap_or(&[]);
             let (group, def) = parse_group(lines, &mut i, names)?;
@@ -143,7 +172,7 @@ fn parse_settings(lines: &[Line]) -> Result<(SettingsFile, Vec<TypeDef>), Error>
             types.push(def);
         } else {
             let e = tok_error(first, "this has no meaning in a settings file");
-            let words = ["settings", "secrets", "environments"];
+            let words = ["settings", "secrets", "environments", "database"];
             return Err(match first.word().and_then(|w| closest(w, words)) {
                 Some(s) => e.help(format!("did you mean `{s}`?")),
                 None => e.help("settings have a name, and are below it: `settings Mail`, and then `Text url = \"...\"`, indented"),
@@ -152,7 +181,7 @@ fn parse_settings(lines: &[Line]) -> Result<(SettingsFile, Vec<TypeDef>), Error>
     }
     let environments = environments.unwrap_or_default();
     let vaults = vaults.unwrap_or_else(|| vec![None; environments.len().max(1)]);
-    Ok((SettingsFile { environments, vaults, groups }, types))
+    Ok((SettingsFile { environments, vaults, groups, database }, types))
 }
 
 /// `environments: dev, tst, prd`
@@ -198,6 +227,83 @@ fn parse_vault(c: &mut Cursor) -> Result<String, Error> {
             "copy the \"Vault URI\" from Azure, like \"https://my-vault.vault.azure.net\"",
         )),
     }
+}
+
+/// `database ShopData`, with where it is in every environment.
+fn parse_place_of(lines: &[Line], i: &mut usize, environments: &[(String, Token)]) -> Result<DatabasePlace, Error> {
+    let header = &lines[*i];
+    let mut c = Cursor::new(&header.tokens, header.number);
+    c.next();
+    let (name, tok) = c
+        .type_name()
+        .map_err(|e| e.say("expected the name of the database here").help("write it like `database ShopData`"))?;
+    *i += 1;
+    if let Some(line) = lines.get(*i).filter(|l| l.indent > 0 && l.tokens[0].is("List")) {
+        return Err(tok_error(&line.tokens[0], "here is only where the database is")
+            .help("its lists belong in a .blast file"));
+    }
+    let given = parse_values(lines, i, header, &mut c, environments, &mut parse_place)?;
+    let places = given.iter().enumerate().map(|(at, place)| {
+        place.clone().ok_or_else(|| match environments.get(at) {
+            Some((place, _)) => tok_error(&tok, format!("where is {name} for {place}?"))
+                .help(format!("add `{place} = {SQLITE}` below it, or `{place} = {FAR}`")),
+            None => tok_error(&tok, format!("where is {name}?"))
+                .help(format!("write `database {name} = {SQLITE}`, or `database {name} = {FAR}`")),
+        })
+    });
+    let places = places.collect::<Result<_, _>>()?;
+    Ok(DatabasePlace { name, tok, places })
+}
+
+const SQLITE: &str = "sqlite";
+const FAR: &str = "postgres secret \"shop-database\"";
+
+/// `sqlite`, `postgres secret "shop-database"` or `sql server secret "shop-database"`
+fn parse_place(c: &mut Cursor) -> Result<(DatabaseKind, Option<SettingValue>), Error> {
+    let kind = match c.peek().and_then(Token::word) {
+        Some("sqlite") => DatabaseKind::Sqlite,
+        Some("postgres") => DatabaseKind::Postgres,
+        Some("sql") => DatabaseKind::SqlServer,
+        other => {
+            let others = ["mysql", "mongodb", "cosmos", "cosmosdb", "dynamodb", "oracle"];
+            let message = match other {
+                Some(w) if others.contains(&w.to_ascii_lowercase().as_str()) => format!("BLAST does not know {w} yet"),
+                _ => "expected a kind of database here".into(),
+            };
+            let e = c.error(message);
+            return Err(match other.and_then(|w| closest(w, ["sqlite", "postgres"])) {
+                Some(s) => e.help(format!("did you mean `{s}`?")),
+                None => e.help("it can be `sqlite`, `postgres` or `sql server`"),
+            });
+        }
+    };
+    c.next();
+    if kind == DatabaseKind::SqlServer && !c.eat_word("server") {
+        return Err(c.error("expected `server` here").help("write `sql server`, also for Azure SQL"));
+    }
+    if c.peek().is_none() {
+        return Ok((kind, None));
+    }
+    if kind == DatabaseKind::Sqlite {
+        return Err(c.error("SQLite has no address")
+            .help("it is a file, in the folder that BLAST_DATA names; write only `sqlite`"));
+    }
+    let tok = c.peek().cloned().expect("there is more");
+    let value = parse_value(c, "Text")?;
+    if let SettingValue::Is(address) = &value
+        && has_password(address)
+    {
+        return Err(tok_error(&tok, "there is a password in this address, and others can read this file")
+            .help(format!("put it in the vault, and its name here: `secret \"shop-database\"`; for your own computer, leave it out here, and put it in {LOCAL_FILE}: the name of the database, and below it `address = \"...\"`")));
+    }
+    Ok((kind, Some(value)))
+}
+
+/// `postgres://me:password@server/shop`, or `Server=...;Password=...`
+fn has_password(address: &str) -> bool {
+    let lower = address.to_ascii_lowercase().replace(' ', "");
+    let login = address.split_once("://").and_then(|(_, rest)| rest.rsplit_once('@'));
+    login.is_some_and(|(login, _)| login.contains(':')) || lower.contains("password=") || lower.contains("pwd=")
 }
 
 /// A text without `{...}` in it.

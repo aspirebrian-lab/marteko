@@ -5,7 +5,7 @@
 //! the server starts, and asks the vault for what is secret.
 
 use super::*;
-use crate::parser::{SettingValue, SettingsFile, value_text};
+use crate::parser::{DatabaseKind, SettingValue, SettingsFile, value_text};
 
 /// Only a server has settings.
 pub(super) fn check_files(programs: &[(String, Program)]) -> Result<(), Error> {
@@ -73,6 +73,16 @@ impl Compiler {
         let groups = &file.expect("there are settings").1.types;
         for s in values {
             let (group, name) = (&s.group.0, &s.name.0);
+            let place = self.settings.as_ref().and_then(|s| s.database.as_ref());
+            if place.is_some_and(|p| p.name == *group) {
+                if name != "address" {
+                    return Err(tok_err(&s.name.1, format!("a database has no `{name}` here"))
+                        .help("write `address = \"...\"`"));
+                }
+                let value = value_text(&s.value, s.minus, "Text")?;
+                self.local_settings.push((format!("{group}__{name}"), value));
+                continue;
+            }
             let Some(def) = groups.iter().find(|d| d.name == *group) else {
                 let e = tok_err(&s.group.1, format!("app.settings has no `settings {group}`"));
                 return Err(match closest(group, groups.iter().map(|d| d.name.as_str())) {
@@ -127,16 +137,18 @@ impl Compiler {
 
     /// Does the server need a vault?
     pub(super) fn has_secrets(&self) -> bool {
-        let Some(SettingsFile { groups, .. }) = self.settings.as_ref().filter(|_| !self.testing) else {
+        let Some(SettingsFile { groups, database, .. }) = self.settings.as_ref().filter(|_| !self.testing) else {
             return false;
         };
         let mut values = groups.iter().flat_map(|g| g.values.iter().flatten());
-        values.any(|v| matches!(v, Some(SettingValue::Secret(_))))
+        let mut places = database.iter().flat_map(|d| d.places.iter().map(|(_, address)| address));
+        let secret = |v: &Option<SettingValue>| matches!(v, Some(SettingValue::Secret(_)));
+        values.any(secret) || places.any(secret)
     }
 
     /// The Rust code that reads the settings, once.
     pub(super) fn settings_def(&self) -> String {
-        let Some(file) = self.settings.as_ref().filter(|s| !s.groups.is_empty()) else {
+        let Some(file) = self.settings.as_ref().filter(|_| self.reads_settings()) else {
             return String::new();
         };
         let names: Vec<&String> = file.environments.iter().map(|(n, _)| n).collect();
@@ -147,14 +159,7 @@ impl Compiler {
             writeln!(fields, "    {name}: {name},").unwrap();
             writeln!(made, "        {name}: {name} {{").unwrap();
             for ((field, _), values) in self.types[name].iter().zip(&g.values) {
-                let values: Vec<String> = values
-                    .iter()
-                    .map(|v| match v {
-                        None => "::blast_server::Setting::Outside".into(),
-                        Some(SettingValue::Is(v)) => format!("::blast_server::Setting::Is({v:?})"),
-                        Some(SettingValue::Secret(v)) => format!("::blast_server::Setting::Secret({v:?})"),
-                    })
-                    .collect();
+                let values: Vec<String> = values.iter().map(setting).collect();
                 writeln!(
                     made,
                     "            {}: __from.get({name:?}, {field:?}, &[{}]),",
@@ -164,6 +169,19 @@ impl Compiler {
                 .unwrap();
             }
             made.push_str("        },\n");
+        }
+        // A test has its own database, in memory.
+        if let Some(database) = file.database.as_ref().filter(|_| !self.testing) {
+            let places: Vec<String> = database
+                .places
+                .iter()
+                .map(|(kind, address)| match kind {
+                    DatabaseKind::Sqlite => format!("(None, {})", setting(address)),
+                    kind => format!("(Some(::blast_server::Place::{kind:?}), {})", setting(address)),
+                })
+                .collect();
+            fields.push_str("    __database: ::blast_server::Place,\n");
+            writeln!(made, "        __database: __from.database({:?}, &[{}]),", database.name, places.join(", ")).unwrap();
         }
         let from = if self.testing {
             "for_tests()".to_string()
@@ -186,9 +204,14 @@ static __SETTINGS: ::std::sync::LazyLock<__Settings> = ::std::sync::LazyLock::ne
         )
     }
 
+    fn reads_settings(&self) -> bool {
+        let file = self.settings.as_ref();
+        file.is_some_and(|s| !s.groups.is_empty() || (s.database.is_some() && !self.testing))
+    }
+
     /// The first line of `main`: what is missing must be known at once.
     pub(super) fn read_settings(&self) -> &'static str {
-        if self.testing || self.settings.as_ref().is_none_or(|s| s.groups.is_empty()) {
+        if self.testing || !self.reads_settings() {
             return "";
         }
         "    ::std::sync::LazyLock::force(&__SETTINGS);\n"
@@ -200,6 +223,15 @@ static __SETTINGS: ::std::sync::LazyLock<__Settings> = ::std::sync::LazyLock::ne
             tok_err(tok, "these settings have no name yet")
                 .help(format!("write `uses: {name} {}`", lower_first(name)))
         })
+    }
+}
+
+/// Rust code for where a value is.
+fn setting(value: &Option<SettingValue>) -> String {
+    match value {
+        None => "::blast_server::Setting::Outside".into(),
+        Some(SettingValue::Is(v)) => format!("::blast_server::Setting::Is({v:?})"),
+        Some(SettingValue::Secret(v)) => format!("::blast_server::Setting::Secret({v:?})"),
     }
 }
 

@@ -1,82 +1,36 @@
 //! `database ChatData`: lists that stay when the server stops.
 //!
-//! SQLite lets one change at a time in, while everyone goes on reading. So there
-//! is one connection that writes, and there are as many that read as needed.
+//! An answer or action that changes something is a [`Unit`]: it has a connection until it is
+//! done, and everything it changed is stored together, or nothing is. A request stays on one
+//! thread (or fiber), so that thread remembers its unit: every class that is used on the
+//! way takes part in it by itself.
 //!
-//! An answer or action that changes something is a [`Unit`]: it has the writing
-//! connection until it is done, and everything it changed is stored together, or
-//! nothing is. A request stays on one thread (or fiber), so that thread remembers its unit:
-//! every class that is used on the way takes part in it by itself.
+//! Units always do the same as when they came one by one:
+//! - SQLite lets one change at a time in, while everyone goes on reading. So there is one
+//!   connection that writes, and there are as many that read as needed.
+//! - Other databases let units work at the same time, and notice when that gives something
+//!   else. Then one of them starts again ([`trying`]), and the visitor only waits a bit
+//!   longer. A unit that cannot start again, because it asked another server something,
+//!   works alone.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
+use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 use std::path::Path;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
+#[cfg(feature = "far")]
+use std::time::{Duration, Instant};
 
 use blast::json::JsonValue;
 
+use crate::link::{Done, Link, Row, Trouble};
 use crate::live;
-use crate::login::{self, Password};
-use crate::sqlite::{Connection, Row, Value};
-use crate::trace;
-
-/// One list in the database.
-pub struct Table {
-    pub name: &'static str,
-    /// Without `id`: every table has that.
-    pub columns: &'static [Column],
-    /// The fields that the program searches by, together.
-    pub indexes: &'static [&'static [&'static str]],
-    /// Puts the first items in it, when the table is new.
-    pub start: Option<Start>,
-}
-
-pub type Start = fn(&mut Connection) -> Result<(), String>;
-
-pub struct Column {
-    pub name: &'static str,
-    pub kind: ColumnKind,
-    pub optional: bool,
-}
-
-#[derive(Clone, Copy, PartialEq)]
-pub enum ColumnKind {
-    Whole,
-    Decimal,
-    Boolean,
-    Text,
-    /// Not a Text: what was stored as that can still be read.
-    Password,
-    /// A list of values or of another type, kept as JSON.
-    List,
-    /// A value of another type, kept as JSON.
-    Type,
-}
-
-impl ColumnKind {
-    fn sql(self) -> &'static str {
-        match self {
-            ColumnKind::Whole => "INTEGER",
-            ColumnKind::Decimal => "REAL",
-            ColumnKind::Boolean => "BOOLEAN",
-            ColumnKind::Text => "TEXT",
-            ColumnKind::Password => "PASSWORD TEXT",
-            ColumnKind::List => "LIST TEXT",
-            ColumnKind::Type => "TYPE TEXT",
-        }
-    }
-
-    /// What a row has that was stored before the field was there.
-    fn empty(self) -> Option<&'static str> {
-        match self {
-            ColumnKind::Whole | ColumnKind::Boolean => Some("0"),
-            ColumnKind::Decimal => Some("0.0"),
-            // No password fits an empty one.
-            ColumnKind::Text | ColumnKind::Password => Some("''"),
-            ColumnKind::List => Some("'[]'"),
-            ColumnKind::Type => None,
-        }
-    }
-}
+use crate::login::Password;
+use crate::place::Place;
+#[cfg(feature = "far")]
+use crate::{place::Address, pool::{Got, Pool}};
+use crate::question::{Question, Table, Value};
+use crate::sql::Dialect;
+use crate::{sqlite, tables, trace};
 
 /// A `type` that is in a database. The first column is its id.
 pub trait Stored: Sized {
@@ -120,7 +74,7 @@ impl Field for f64 {
 
 impl Field for bool {
     fn value(&self) -> Value<'_> {
-        Value::Whole(*self as i64)
+        Value::Boolean(*self)
     }
     fn read(row: &Row, i: usize) -> Self {
         row.whole(i) != 0
@@ -177,275 +131,486 @@ pub fn unpack_optional<T: JsonValue>(row: &Row, i: usize) -> Option<T> {
 pub struct Database(Arc<Inner>);
 
 struct Inner {
-    file: String,
-    /// `None` while someone has it.
-    writer: Mutex<Option<Connection>>,
-    back: Condvar,
-    readers: Mutex<Vec<Connection>>,
+    dialect: Dialect,
+    from: From,
+}
+
+/// Where the connections come from.
+enum From {
+    File {
+        file: String,
+        /// `None` while someone has it.
+        writer: Mutex<Option<Link>>,
+        back: Condvar,
+        readers: Mutex<Vec<Link>>,
+    },
+    #[cfg(feature = "far")]
+    Far { address: Address, pool: Pool<Link> },
 }
 
 const MEMORY: &str = ":memory:";
+/// A connection that did nothing for so long can be closed by the other side.
+#[cfg(feature = "far")]
+const FRESH: Duration = Duration::from_secs(1);
+/// How long a server waits at its start for a database that is not there yet.
+#[cfg(feature = "far")]
+const START: Duration = Duration::from_secs(30);
 
 thread_local! {
     /// The unit that this thread is in.
     static NOW: RefCell<Option<Now>> = const { RefCell::new(None) };
+    /// Can what this thread does start again? Then: how often did it do that already?
+    static TRIED: Cell<Option<u32>> = const { Cell::new(None) };
 }
 
 pub(crate) struct Now {
     /// `None` until the unit uses the database: what it does before that, like
     /// making a password unreadable, keeps nobody waiting.
-    writer: Option<Connection>,
-    /// Units inside units: an action that an answer runs. With a `writer`, every one
+    link: Option<Link>,
+    /// Units inside units: an action that an answer runs. With a `link`, every one
     /// of them has its own savepoint.
     depth: usize,
-    /// Who gets the writer back.
+    /// It cannot start again: it changes something that is not in the database.
+    alone: bool,
+    /// Who gets the connection back.
     db: Database,
 }
 
-/// For `together.rs`: this thread goes on with something else.
-pub(crate) fn swap(now: Option<Now>) -> Option<Now> {
-    NOW.replace(now)
+/// What `together.rs` takes along when this thread goes on with something else.
+pub(crate) type Here = (Option<Now>, Option<u32>);
+
+pub(crate) fn swap(here: Here) -> Here {
+    (NOW.replace(here.0), TRIED.replace(here.1))
+}
+
+/// Says that all of it must start again. Not an error: nobody sees it.
+struct Again;
+
+/// From this time on, a unit works alone, so nobody gets in its way.
+const ALONE_AFTER: u32 = 3;
+const MAX_TRIES: u32 = 6;
+
+/// Does something that can start again when the database asks for that. Only what it does
+/// in the database counts, and that did not happen then.
+pub(crate) fn trying<T>(work: impl Fn() -> T) -> T {
+    let mut count = 0;
+    loop {
+        TRIED.set(Some(count));
+        let done = catch_unwind(AssertUnwindSafe(&work));
+        TRIED.set(None);
+        match done {
+            Ok(done) => return done,
+            // `give_up` stops this after a few times.
+            Err(again) if again.is::<Again>() => count += 1,
+            Err(panic) => resume_unwind(panic),
+        }
+    }
 }
 
 /// This thread is going to wait for another server. Whatever that one does cannot be
 /// undone here, so what the units did until now is stored, and others can write.
 /// When they use the database again, they start again.
 pub(crate) fn pause() {
-    let stored = NOW.with_borrow_mut(|now| {
-        let now = now.as_mut()?;
-        let db = now.db.clone();
-        let Some(writer) = now.writer.take() else {
-            live::send_now();
-            return Some(Ok(()));
-        };
-        let mut writer = Lent(&db, Some(writer));
-        let connection = writer.1.as_mut().expect("it is only taken at the end");
-        let stored = connection.run("COMMIT", &[], |_| {});
-        if stored.is_err() {
-            let _ = connection.run("ROLLBACK", &[], |_| {});
-        } else {
-            // Before the next one can store something: see `Unit::keep`.
-            live::send_now();
+    let db = NOW.with_borrow(|now| now.as_ref().map(|now| now.db.clone()));
+    if let Some(db) = db {
+        let stored = with_now(|now| now.link.as_mut().map_or(Ok(()), Link::commit));
+        stored.unwrap_or_else(|trouble| db.give_up(trouble));
+        // Before the next one can store something: see `Unit::end`.
+        live::send_now();
+        db.release();
+    }
+    TRIED.set(None);
+}
+
+/// Waiting can give this thread to someone else, so the unit is not in its place then.
+fn with_now<T>(work: impl FnOnce(&mut Now) -> T) -> T {
+    struct Back(Option<Now>);
+    impl Drop for Back {
+        fn drop(&mut self) {
+            NOW.set(self.0.take());
         }
-        Some(stored)
-    });
-    must(stored.unwrap_or(Ok(())));
+    }
+    let mut now = Back(NOW.take());
+    work(now.0.as_mut().expect("we are in a unit"))
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-/// Something is wrong with the file or the disk. The visitor gets status 500, and
-/// whoever runs the server sees why.
-fn must<T>(result: Result<T, String>) -> T {
-    result.unwrap_or_else(|e| panic!("the database says: {e}"))
+/// Something is wrong with the file, the disk or the other computer. The visitor gets
+/// status 500, and whoever runs the server sees why.
+fn fail(trouble: &Trouble) -> ! {
+    panic!("the database says: {}", trouble.text)
 }
 
-fn open(file: &str) -> Result<Connection, String> {
-    let mut connection = Connection::open(file)?;
+fn open_file(file: &str) -> Done<Link> {
+    let mut connection = sqlite::Connection::open(file)?;
     // With a log next to the file, reading and writing do not wait for each other.
     // After a power cut the last changes can be gone, but the file is never broken.
     for sql in ["PRAGMA journal_mode = WAL", "PRAGMA synchronous = NORMAL"] {
         connection.run_once(sql, |_| {})?;
     }
-    Ok(connection)
+    Ok(Link::File(connection))
 }
 
 /// Stores a new item, and gives back its id.
-fn insert<T: Stored>(c: &mut Connection, sql: &'static str, item: &T) -> Result<i64, String> {
+fn insert<T: Stored>(c: &mut Link, q: &'static Question, item: &T) -> Done<i64> {
     let mut values = item.values();
     if let Value::Whole(0) = values[0] {
         values[0] = Value::Null;
     }
-    c.run(sql, &values, |_| {})?;
-    Ok(c.last_id())
+    c.add(q, &values)
 }
 
+/// A database that gets its first items.
+pub struct First<'a>(&'a mut Link);
+
 /// The first items of a new list.
-pub fn fill<T: Stored>(c: &mut Connection, sql: &'static str, items: Vec<T>) -> Result<(), String> {
-    items.iter().try_for_each(|item| insert(c, sql, item).map(|_| ()))
+pub fn fill<T: Stored>(first: &mut First, q: &'static Question, items: Vec<T>) -> Result<(), String> {
+    items.iter().try_for_each(|item| insert(first.0, q, item).map(|_| ()).map_err(|t| t.text))
+}
+
+/// Makes every table fit. When this fails, nothing has changed.
+fn prepare(c: &mut Link, all: &[Table], first_items: bool) -> Done<()> {
+    tables::prepare(c)?;
+    for table in all {
+        let new = tables::fit(c, table)?;
+        // A test says itself what it needs.
+        if let Some(start) = table.start.filter(|_| new && first_items) {
+            start(&mut First(c)).map_err(|e| format!("the first items do not fit in `{}`: {e}", table.name))?;
+        }
+    }
+    Ok(())
 }
 
 impl Database {
-    /// Opens `<name>.db` in the folder `BLAST_DATA`, or in the folder where the
-    /// server is started. Makes it when it is not there.
-    pub fn open(name: &str, tables: &[Table]) -> Database {
-        let folder = std::env::var("BLAST_DATA").unwrap_or_default();
-        let file = Path::new(&folder).join(format!("{name}.db"));
-        Database::open_file(&file.to_string_lossy(), tables).unwrap_or_else(|e| {
-            eprintln!("error: cannot use the database {}: {e}", file.display());
+    /// SQLite has the file `<name>.db` in the folder `BLAST_DATA`, or in the folder where
+    /// the server is started. Makes it when it is not there.
+    pub fn open(name: &str, tables: &[Table], place: &Place) -> Database {
+        let stop = |what: String, e: Trouble| -> ! {
+            eprintln!("error: cannot use the database {what}: {}", e.text);
             std::process::exit(1);
-        })
+        };
+        match place {
+            Place::Sqlite => {
+                let folder = std::env::var("BLAST_DATA").unwrap_or_default();
+                let file = Path::new(&folder).join(format!("{name}.db"));
+                Database::open_file(&file.to_string_lossy(), tables)
+                    .unwrap_or_else(|e| stop(file.display().to_string(), e))
+            }
+            #[cfg(feature = "postgres")]
+            Place::Postgres(address) => Address::read(address, 5432)
+                .map_err(Trouble::from)
+                .and_then(|address| Database::open_far(address, Dialect::Postgres, tables))
+                .unwrap_or_else(|e| stop(name.into(), e)),
+            #[cfg(feature = "sqlserver")]
+            Place::SqlServer(address) => Address::read(address, 1433)
+                .map_err(Trouble::from)
+                .and_then(|address| Database::open_far(address, Dialect::SqlServer, tables))
+                .unwrap_or_else(|e| stop(name.into(), e)),
+            #[cfg(not(all(feature = "postgres", feature = "sqlserver")))]
+            _ => stop(name.into(), "this program was made without that kind of database".to_string().into()),
+        }
     }
 
     /// An empty database that nobody else sees: for a test.
     pub fn in_memory(tables: &[Table]) -> Database {
-        must(Database::open_file(MEMORY, tables))
+        Database::open_file(MEMORY, tables).unwrap_or_else(|e| fail(&e))
     }
 
-    pub(crate) fn open_file(file: &str, tables: &[Table]) -> Result<Database, String> {
-        let mut writer = open(file)?;
-        writer.run_once("BEGIN IMMEDIATE", |_| {})?;
-        // When this fails the connection closes, and nothing has changed.
-        for table in tables {
-            let new = fit(&mut writer, table)?;
-            // A test says itself what it needs.
-            if let Some(start) = table.start.filter(|_| new && file != MEMORY) {
-                start(&mut writer)
-                    .map_err(|e| format!("the first items do not fit in `{}`: {e}", table.name))?;
-            }
-        }
-        for sql in login::TABLE {
-            writer.run_once(sql, |_| {})?;
-        }
-        writer.run_once("COMMIT", |_| {})?;
-        Ok(Database(Arc::new(Inner {
+    pub(crate) fn open_file(file: &str, tables: &[Table]) -> Done<Database> {
+        let mut writer = open_file(file)?;
+        writer.begin(true)?;
+        prepare(&mut writer, tables, file != MEMORY)?;
+        writer.commit()?;
+        let from = From::File {
             file: file.to_string(),
             writer: Mutex::new(Some(writer)),
             back: Condvar::new(),
             readers: Mutex::default(),
-        })))
+        };
+        Ok(Database(Arc::new(Inner { dialect: Dialect::Sqlite, from })))
     }
 
-    fn take_writer(&self) -> Connection {
-        let mut writer = lock(&self.0.writer);
-        loop {
-            match writer.take() {
-                Some(connection) => return connection,
-                None => writer = self.0.back.wait(writer).unwrap_or_else(PoisonError::into_inner),
+    #[cfg(feature = "far")]
+    pub(crate) fn open_far(address: Address, dialect: Dialect, tables: &[Table]) -> Done<Database> {
+        let until = Instant::now() + START;
+        let mut told = false;
+        // It can start at the same time as this server.
+        let mut link = loop {
+            match open_link(&address, dialect) {
+                Err(e) if e.again && Instant::now() < until => {
+                    if !std::mem::replace(&mut told, true) {
+                        println!("Waiting for the database at {}: {}", address.host, e.text);
+                    }
+                    std::thread::sleep(Duration::from_secs(1));
+                }
+                opened => break opened?,
+            }
+        };
+        // Another copy of this server can start at the same time.
+        link.begin_setup()?;
+        prepare(&mut link, tables, true)?;
+        link.commit()?;
+        let pool = Pool::new(address.most);
+        // As if someone had opened it.
+        pool.take();
+        pool.give_back(link);
+        Ok(Database(Arc::new(Inner { dialect, from: From::Far { address, pool } })))
+    }
+
+    /// For one use, or for a unit. Waits when others have all of them.
+    fn take(&self, writes: bool) -> Done<Link> {
+        match &self.0.from {
+            // What is in memory belongs to one connection, so that one reads too.
+            From::File { file, writer, back, .. } if writes || file == MEMORY => {
+                let mut writer = lock(writer);
+                loop {
+                    match writer.take() {
+                        Some(link) => return Ok(link),
+                        None => writer = back.wait(writer).unwrap_or_else(PoisonError::into_inner),
+                    }
+                }
+            }
+            From::File { file, readers, .. } => {
+                let reader = lock(readers).pop();
+                reader.map_or_else(|| open_file(file), Ok)
+            }
+            #[cfg(feature = "far")]
+            From::Far { address, pool } => {
+                /// Also when someone else says that we must stop.
+                struct Place<'a>(&'a Pool<Link>);
+                impl Drop for Place<'_> {
+                    fn drop(&mut self) {
+                        self.0.gone();
+                    }
+                }
+                if let Got::Open(mut link, used) = pool.take()
+                    && (used.elapsed() < FRESH || link.is_open())
+                {
+                    return Ok(link);
+                }
+                let place = Place(pool);
+                let link = open_link(address, self.0.dialect)?;
+                std::mem::forget(place);
+                Ok(link)
             }
         }
     }
 
-    fn give_back(&self, writer: Connection) {
-        *lock(&self.0.writer) = Some(writer);
-        self.0.back.notify_one();
+    fn give_back(&self, link: Link, writes: bool) {
+        match &self.0.from {
+            From::File { file, writer, back, .. } if writes || file == MEMORY => {
+                *lock(writer) = Some(link);
+                back.notify_one();
+            }
+            From::File { readers, .. } => lock(readers).push(link),
+            #[cfg(feature = "far")]
+            From::Far { pool, .. } => {
+                if link.is_good() {
+                    pool.give_back(link);
+                } else {
+                    drop(link);
+                    pool.gone();
+                }
+            }
+        }
     }
 
-    /// The writing connection of a unit.
-    fn begun<'a>(&self, now: &'a mut Now) -> Result<&'a mut Connection, String> {
-        if now.writer.is_none() {
-            let mut writer = Lent(self, Some(self.take_writer()));
-            writer.1.as_mut().expect("just taken").run("BEGIN IMMEDIATE", &[], |_| {})?;
-            now.writer = writer.1.take();
+    fn is_far(&self) -> bool {
+        !matches!(self.0.from, From::File { .. })
+    }
+
+    /// The unit does not need its connection any more.
+    fn release(&self) {
+        let link = NOW.with_borrow_mut(|now| now.as_mut().and_then(|now| now.link.take()));
+        if let Some(link) = link {
+            self.give_back(link, true);
+        }
+    }
+
+    /// Nobody knows what the connection of the unit is doing.
+    fn throw_away(&self) {
+        let link = NOW.with_borrow_mut(|now| now.as_mut().and_then(|now| now.link.take()));
+        if link.is_some() {
+            drop(link);
+            #[cfg(feature = "far")]
+            if let From::Far { pool, .. } = &self.0.from {
+                pool.gone();
+            }
+        }
+    }
+
+    /// A unit did not work. Others do not have to wait for that.
+    fn give_up(&self, trouble: Trouble) -> ! {
+        let ended = with_now(|now| now.link.as_mut().is_none_or(|link| link.rollback().is_ok()));
+        if ended || !self.is_far() {
+            self.release();
+        } else {
+            self.throw_away();
+        }
+        if trouble.again && TRIED.get().is_some_and(|n| n < MAX_TRIES) {
+            resume_unwind(Box::new(Again));
+        }
+        fail(&trouble)
+    }
+
+    /// The connection of a unit.
+    fn begun<'a>(&self, now: &'a mut Now) -> Done<&'a mut Link> {
+        if now.link.is_none() {
+            let alone = now.alone || TRIED.get().is_none_or(|n| n >= ALONE_AFTER);
+            let mut lent = Lent { db: self, link: Some(self.take(true)?), writes: true };
+            let link = lent.link.as_mut().expect("just taken");
+            link.begin(alone)?;
             // After a pause, the units that were there already are still inside.
-            let writer = now.writer.as_mut().expect("just taken");
-            for _ in 0..now.depth {
-                writer.run("SAVEPOINT unit", &[], |_| {})?;
+            for depth in 1..=now.depth {
+                link.save(depth)?;
             }
+            now.link = lent.link.take();
         }
-        Ok(now.writer.as_mut().expect("just taken"))
+        Ok(now.link.as_mut().expect("just taken"))
     }
 
     /// Runs `work` in the unit of this thread, or else on its own.
-    fn with<T>(&self, writes: bool, work: impl FnOnce(&mut Connection) -> Result<T, String>) -> T {
-        // `work` only talks to SQLite, so it never gets here again.
-        let result = NOW.with_borrow_mut(|now| match now {
-            Some(now) => Ok(self.begun(now).and_then(work)),
-            None => Err(work),
-        });
-        let work = match result {
-            Ok(done) => return must(done),
-            Err(work) => work,
-        };
-        // What is in memory belongs to one connection, so that one reads too.
-        if writes || self.0.file == MEMORY {
-            let mut writer = Lent(self, Some(self.take_writer()));
-            let result = work(writer.1.as_mut().expect("it is only taken at the end"));
-            drop(writer);
-            return must(result);
+    fn with<T>(&self, writes: bool, mut work: impl FnMut(&mut Link) -> Done<T>) -> T {
+        if NOW.with_borrow(Option::is_some) {
+            // `work` only talks to the database, so it never gets here again.
+            let done = with_now(|now| self.begun(now).and_then(&mut work));
+            return done.unwrap_or_else(|trouble| self.give_up(trouble));
         }
-        let reader = lock(&self.0.readers).pop();
-        let mut reader = reader.unwrap_or_else(|| must(open(&self.0.file)));
-        let result = work(&mut reader);
-        lock(&self.0.readers).push(reader);
-        must(result)
+        let mut tried = false;
+        loop {
+            let done = self.take(writes).and_then(|link| {
+                let mut lent = Lent { db: self, link: Some(link), writes };
+                let link = lent.link.as_mut().expect("it is only taken at the end");
+                let done = work(link)?;
+                link.finish()?;
+                Ok(done)
+            });
+            match done {
+                Ok(done) => return done,
+                // To ask something twice is fine, and to change something twice is not.
+                Err(trouble) if trouble.again && !writes && !tried => tried = true,
+                Err(trouble) => fail(&trouble),
+            }
+        }
     }
 
-    /// The rows that a query gives.
-    pub fn select<T: Stored>(&self, sql: &'static str, values: &[Value]) -> Vec<T> {
-        let _span = trace::database(sql);
+    /// The items that a question gives.
+    pub fn select<T: Stored>(&self, q: &'static Question, values: &[Value]) -> Vec<T> {
+        if q.asks_nothing(values) {
+            return Vec::new();
+        }
+        let _span = trace::database(self.0.dialect, q);
         self.with(false, |c| {
             let mut found = Vec::new();
-            c.run(sql, values, |row| found.push(T::read(row)))?;
+            c.ask(q, values, |row| found.push(T::read(row)))?;
             Ok(found)
         })
     }
 
-    /// The first row, if there is one.
-    pub fn find<T: Stored>(&self, sql: &'static str, values: &[Value]) -> Option<T> {
-        let _span = trace::database(sql);
+    /// The first item, if there is one.
+    pub fn find<T: Stored>(&self, q: &'static Question, values: &[Value]) -> Option<T> {
+        let _span = trace::database(self.0.dialect, q);
         self.with(false, |c| {
             let mut found = None;
-            c.run(sql, values, |row| found = Some(T::read(row)))?;
+            c.ask(q, values, |row| found = Some(T::read(row)))?;
             Ok(found)
         })
     }
 
-    /// A query that gives one number.
-    pub fn number(&self, sql: &'static str, values: &[Value]) -> i64 {
-        let _span = trace::database(sql);
+    /// A question that gives one number.
+    pub fn number(&self, q: &'static Question, values: &[Value]) -> i64 {
+        let _span = trace::database(self.0.dialect, q);
         self.with(false, |c| {
             let mut found = 0;
-            c.run(sql, values, |row| found = row.whole(0))?;
+            c.ask(q, values, |row| found = row.whole(0))?;
             Ok(found)
         })
     }
 
     /// `add message to messages`. Without an id yet, it gets one.
-    pub fn add<T: Stored>(&self, sql: &'static str, item: &mut T) {
-        let _span = trace::database(sql);
-        let id = self.with(true, |c| insert(c, sql, item));
+    pub fn add<T: Stored>(&self, q: &'static Question, item: &mut T) {
+        let _span = trace::database(self.0.dialect, q);
+        let id = self.with(true, |c| insert(c, q, item));
         *item.id() = id as u64;
     }
 
     /// `update message in messages`. When its id is not there, nothing changes.
-    pub fn update<T: Stored>(&self, sql: &'static str, item: &T) {
-        self.change(sql, &item.values());
+    pub fn update<T: Stored>(&self, q: &'static Question, item: &T) {
+        // With only an id, there is nothing to change.
+        if !q.table.columns.is_empty() {
+            self.change(q, &item.values());
+        }
     }
 
-    /// A statement that changes something and gives nothing back.
-    pub fn change(&self, sql: &'static str, values: &[Value]) {
-        let _span = trace::database(sql);
-        self.with(true, |c| c.run(sql, values, |_| {}));
+    /// Changes something and gives nothing back.
+    pub fn change(&self, q: &'static Question, values: &[Value]) {
+        let _span = trace::database(self.0.dialect, q);
+        self.with(true, |c| c.change(q, values));
     }
 
     /// Starts something that is stored as a whole, or not at all.
     pub fn begin(&self) -> Unit {
-        let inside = NOW.with_borrow_mut(|now| {
-            let now = now.as_mut()?;
-            let begun = self.begun(now).and_then(|c| c.run("SAVEPOINT unit", &[], |_| {}));
-            now.depth += 1;
-            Some(begun)
-        });
-        // From here on, a panic gives everything back.
+        self.unit(false)
+    }
+
+    /// The same, for something that cannot start again: it also changes what the server
+    /// keeps in memory.
+    pub fn begin_once(&self) -> Unit {
+        self.unit(true)
+    }
+
+    fn unit(&self, alone: bool) -> Unit {
+        // Once there is a `Unit`, a panic gives everything back.
         let unit = |news| Unit { db: self.clone(), done: false, news };
-        if let Some(started) = inside {
-            let unit = unit(live::held());
-            must(started);
-            return unit;
+        if NOW.with_borrow(Option::is_none) {
+            NOW.set(Some(Now { link: None, depth: 0, alone, db: self.clone() }));
+            live::hold();
+            return unit(0);
         }
-        NOW.set(Some(Now { writer: None, depth: 0, db: self.clone() }));
-        live::hold();
-        unit(0)
+        let news = live::held();
+        let saved = with_now(|now| {
+            now.depth += 1;
+            let depth = now.depth;
+            now.link.as_mut().map_or(Ok(()), |link| link.save(depth))
+        });
+        let unit = unit(news);
+        saved.unwrap_or_else(|trouble| self.give_up(trouble));
+        unit
     }
 }
 
-/// The writing connection, which always comes back.
-struct Lent<'a>(&'a Database, Option<Connection>);
+#[cfg(feature = "far")]
+pub(crate) fn open_link(address: &Address, dialect: Dialect) -> Done<Link> {
+    match dialect {
+        #[cfg(feature = "postgres")]
+        Dialect::Postgres => Ok(Link::Postgres(Box::new(crate::postgres::Connection::open(address)?))),
+        #[cfg(feature = "sqlserver")]
+        Dialect::SqlServer => Ok(Link::SqlServer(Box::new(crate::sqlserver::Connection::open(address)?))),
+        _ => unreachable!("`Database::open` knows which ones there are"),
+    }
+}
+
+/// A connection, which always comes back.
+struct Lent<'a> {
+    db: &'a Database,
+    link: Option<Link>,
+    writes: bool,
+}
 
 impl Drop for Lent<'_> {
     fn drop(&mut self) {
-        if let Some(writer) = self.1.take() {
-            self.0.give_back(writer);
+        if let Some(link) = self.link.take() {
+            self.db.give_back(link, self.writes);
         }
     }
 }
 
-/// An answer or action that changes the database. It has the writing connection from
-/// the first moment that it uses the database. Live news that it sends waits
-/// until everything is stored. When nobody says it worked, nothing happened.
+/// An answer or action that changes the database. It has a connection from the first moment
+/// that it uses the database. Live news that it sends waits until everything is stored.
+/// When nobody says it worked, nothing happened.
 #[must_use]
 pub struct Unit {
     db: Database,
@@ -457,28 +622,29 @@ pub struct Unit {
 impl Unit {
     /// Keeps the changes when it worked, or else forgets them.
     pub fn end(mut self, worked: bool) {
-        if worked {
-            must(self.keep());
-        }
-    }
-
-    fn keep(&mut self) -> Result<(), String> {
-        let whole = NOW.with_borrow_mut(|now| {
-            let now = now.as_mut().expect("we are in a unit");
-            let sql = if now.depth == 0 { "COMMIT" } else { "RELEASE unit" };
-            if let Some(writer) = &mut now.writer {
-                writer.run(sql, &[], |_| {})?;
+        let ended = with_now(|now| {
+            let (depth, Some(link)) = (now.depth, &mut now.link) else {
+                return Ok(());
+            };
+            match (worked, depth) {
+                (true, 0) => link.commit(),
+                (true, _) => link.release(depth),
+                (false, 0) => link.rollback(),
+                (false, _) => link.undo(depth),
             }
-            Ok::<bool, String>(now.depth == 0)
-        })?;
+        });
+        ended.unwrap_or_else(|trouble| self.db.give_up(trouble));
         self.done = true;
-        if whole {
-            // The next one can only store something after this, so the news is in
-            // the same order as what was stored.
+        let whole = NOW.with_borrow(|now| now.as_ref().is_some_and(|now| now.depth == 0));
+        if !worked {
+            live::forget(self.news, whole);
+        } else if whole {
+            // With SQLite the next one can only store something after this, so the news is
+            // in the same order as what was stored.
             live::let_go();
+            TRIED.set(None);
         }
         self.leave();
-        Ok(())
     }
 
     /// Goes back to the unit around this one, or gives the connection back.
@@ -490,123 +656,32 @@ impl Unit {
             }
             _ => now.take(),
         });
-        if let Some(writer) = now.and_then(|now| now.writer) {
-            self.db.give_back(writer);
+        if let Some(link) = now.and_then(|now| now.link) {
+            self.db.give_back(link, true);
         }
     }
 }
 
 impl Drop for Unit {
+    /// After `end` there is nothing to do. So this is a panic, and then nothing may wait:
+    /// this thread cannot do something else now.
     fn drop(&mut self) {
         if self.done {
             return;
         }
-        // When SQLite gave up itself there is nothing left to undo, and it says so.
-        NOW.with_borrow_mut(|now| {
+        if self.db.is_far() {
+            // The other side undoes everything when a connection closes.
+            self.db.throw_away();
+        }
+        let whole = NOW.with_borrow_mut(|now| {
             let now = now.as_mut().expect("we are in a unit");
-            let undo: &[&'static str] =
-                if now.depth == 0 { &["ROLLBACK"] } else { &["ROLLBACK TO unit", "RELEASE unit"] };
-            if let Some(writer) = &mut now.writer {
-                for sql in undo {
-                    let _ = writer.run(sql, &[], |_| {});
-                }
+            if let Some(link) = &mut now.link {
+                // When SQLite gave up itself there is nothing left to undo, and it says so.
+                let _ = if now.depth == 0 { link.rollback() } else { link.undo(now.depth) };
             }
-            live::forget(self.news, now.depth == 0);
+            now.depth == 0
         });
+        live::forget(self.news, whole);
         self.leave();
     }
-}
-
-/// Makes the table, or makes the one that is there fit the type. Nothing that was
-/// stored is removed: a field that is gone from the type stays in the file. Gives
-/// back whether the table is new.
-fn fit(c: &mut Connection, table: &Table) -> Result<bool, String> {
-    let name = table.name;
-    let mut new = true;
-    c.run_once(&format!("PRAGMA table_info(\"{name}\")"), |_| new = false)?;
-    let column = |c: &Column| {
-        let start = match c.kind.empty() {
-            Some(empty) if !c.optional => format!(" DEFAULT {empty}"),
-            _ => String::new(),
-        };
-        format!("\"{}\" {}{start}", c.name, c.kind.sql())
-    };
-    let columns: String = table.columns.iter().map(|c| format!(", {}", column(c))).collect();
-    // `AUTOINCREMENT`: the id of something that was removed is never used again.
-    c.run_once(
-        &format!("CREATE TABLE IF NOT EXISTS \"{name}\" (\"id\" INTEGER PRIMARY KEY AUTOINCREMENT{columns})"),
-        |_| {},
-    )?;
-    // What is there: name, kind, and whether it has a start value.
-    let mut there: Vec<(String, String, bool)> = Vec::new();
-    c.run_once(&format!("PRAGMA table_info(\"{name}\")"), |row| {
-        there.push((row.text(1).into_owned(), row.text(2).into_owned(), !row.is_null(4)));
-    })?;
-    let mut some = false;
-    c.run_once(&format!("SELECT 1 FROM \"{name}\" LIMIT 1"), |_| some = true)?;
-    for new in table.columns {
-        let needed = some && !new.optional;
-        let field = new.name;
-        let Some((_, kind, has_start)) =
-            there.iter().find(|(n, _, _)| n.eq_ignore_ascii_case(field))
-        else {
-            if needed && new.kind.empty().is_none() {
-                return Err(format!(
-                    "`{field}` is new, and what is in `{name}` already has no value for it; make it `optional`"
-                ));
-            }
-            c.run_once(&format!("ALTER TABLE \"{name}\" ADD COLUMN {}", column(new)), |_| {})?;
-            continue;
-        };
-        if kind != new.kind.sql() {
-            return Err(format!(
-                "`{field}` in `{name}` was stored as another type; give the field a new name, or remove the file to start again"
-            ));
-        }
-        if needed && !has_start {
-            // It was optional before.
-            let missing = format!("\"{name}\" WHERE \"{field}\" IS NULL");
-            if let Some(empty) = new.kind.empty() {
-                c.run_once(&format!("UPDATE \"{name}\" SET \"{field}\" = {empty} WHERE \"{field}\" IS NULL"), |_| {})?;
-            } else {
-                let mut without = false;
-                c.run_once(&format!("SELECT 1 FROM {missing} LIMIT 1"), |_| without = true)?;
-                if without {
-                    return Err(format!(
-                        "`{field}` is not optional any more, and something in `{name}` has no value for it"
-                    ));
-                }
-            }
-        }
-    }
-    fit_indexes(c, table)?;
-    Ok(new)
-}
-
-/// Makes what is needed to search fast, and removes what is not needed any more.
-fn fit_indexes(c: &mut Connection, table: &Table) -> Result<(), String> {
-    let name = table.name;
-    let start = format!("blast:{name}:");
-    let mut old = Vec::new();
-    c.run_once(&format!("PRAGMA index_list(\"{name}\")"), |row| {
-        let index = row.text(1).into_owned();
-        if index.starts_with(&start) {
-            old.push(index);
-        }
-    })?;
-    let wanted: Vec<String> =
-        table.indexes.iter().map(|fields| format!("{start}{}", fields.join(","))).collect();
-    for index in old.iter().filter(|i| !wanted.contains(i)) {
-        c.run_once(&format!("DROP INDEX \"{index}\""), |_| {})?;
-    }
-    for (index, fields) in wanted.iter().zip(table.indexes) {
-        c.run_once(
-            &format!(
-                "CREATE INDEX IF NOT EXISTS \"{index}\" ON \"{name}\" (\"{}\")",
-                fields.join("\", \"")
-            ),
-            |_| {},
-        )?;
-    }
-    Ok(())
 }

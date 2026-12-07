@@ -254,7 +254,8 @@ impl Compiler {
         for (class, f) in blocks.chain(methods).chain(loose) {
             let (asks, starts) = self.calls_of(class, f, &f.body, &classes);
             let key = format!("{class}.{}", f.name);
-            if asks {
+            // A database on another computer is another server too.
+            if asks || (self.is_far() && self.uses_lists(&f.body)) {
                 self.outside.insert(key.clone());
             }
             calls.insert(key, starts);
@@ -363,6 +364,11 @@ impl Compiler {
         Ok(())
     }
 
+    /// What takes long.
+    fn asks(&self) -> &'static str {
+        if self.is_far() { "asks another server or a database on another computer" } else { "asks another server" }
+    }
+
     fn waits(&self, f: &Function, what: &str) -> Error {
         let changed = usage::changed_names(&f.body);
         let name = self.classes[SERVER].fields.iter().map(|(n, ..)| n).find(|n| changed.contains(*n));
@@ -370,7 +376,7 @@ impl Compiler {
             Some(n) => (format!("`{n}`"), format!("`{n}`")),
             None => ("what the server keeps".into(), "that".into()),
         };
-        tok_err(&f.tok, format!("this {what} changes {shown} and asks another server, so everyone would wait for that one"))
+        tok_err(&f.tok, format!("this {what} changes {shown} and {}, so everyone would wait for that one", self.asks()))
             .help(format!("keep {it} in a `database`, or in a class with `one for everyone:`; then nobody waits"))
     }
 
@@ -392,14 +398,14 @@ impl Compiler {
             return Ok(());
         };
         if !self.reads(class, changing) {
-            return Err(tok_err(&s.tok, format!("{class} is one for everyone: `{changing}` changes what it keeps, and `{asking}` asks another server, so everyone would wait for that one"))
+            return Err(tok_err(&s.tok, format!("{class} is one for everyone: `{changing}` changes what it keeps, and `{asking}` {}, so everyone would wait for that one", self.asks()))
                 .help(format!("move what it keeps to a class of its own, and let {class} use that")));
         }
         let other = programs.iter().flat_map(|(_, p)| &p.classes).find(|d| {
             d.acts_as.iter().any(|(c, _)| c == key) && !self.reads(&d.name, changing)
         });
         let other = other.map_or("another class", |d| &d.name);
-        Err(tok_err(&s.tok, format!("`{changing}` of {key} changes something in {other}, so it runs for one visitor at a time, and {class} asks another server"))
+        Err(tok_err(&s.tok, format!("`{changing}` of {key} changes something in {other}, so it runs for one visitor at a time, and {class} {}", self.asks()))
             .help(format!("let {other} keep nothing; for a test, `fake {key} {}` is easier than a class", lower_first(key))))
     }
 

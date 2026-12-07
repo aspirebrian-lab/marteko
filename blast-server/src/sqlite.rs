@@ -13,6 +13,9 @@ use std::ptr::{null, null_mut};
 use std::slice;
 use std::sync::Once;
 
+use crate::question::{Question, Value};
+use crate::sql::Dialect;
+
 // Only for its SQLite.
 #[cfg(not(windows))]
 use libsqlite3_sys as _;
@@ -73,18 +76,10 @@ const COUNT_MEMORY: c_int = 9;
 /// How long to wait for another program that uses the same file.
 const PATIENCE_MS: c_int = 5000;
 
-/// Something that goes into the database.
-pub enum Value<'a> {
-    Null,
-    Whole(i64),
-    Real(f64),
-    Text(Cow<'a, str>),
-}
-
 pub struct Connection {
     db: *mut RawDb,
-    /// What was read already, by where its text is: every text is fixed.
-    ready: Vec<(&'static str, *mut RawStatement)>,
+    /// What was read already, by where it is: every text and question is fixed.
+    ready: Vec<(*const u8, *mut RawStatement)>,
 }
 
 // SAFETY: SQLite may move between threads, as long as it is used by one at a time.
@@ -131,27 +126,86 @@ impl Connection {
         if code == OK { Ok(statement) } else { Err(self.error()) }
     }
 
-    /// Runs a statement, and calls `row` for every row it gives. SQLite reads the
-    /// statement only the first time.
-    pub fn run(
-        &mut self,
-        sql: &'static str,
-        values: &[Value],
-        row: impl FnMut(&Row),
-    ) -> Result<(), String> {
-        let known = self.ready.iter().find(|(s, _)| std::ptr::eq(*s, sql));
-        let statement = match known {
-            Some((_, statement)) => *statement,
-            None => {
-                let statement = self.prepare(sql, PERSISTENT)?;
-                self.ready.push((sql, statement));
-                statement
-            }
-        };
+    /// Calls `row` for every row that comes back. SQLite reads a question only the first
+    /// time.
+    pub fn ask(&mut self, q: &'static Question, values: &[Value], row: impl FnMut(&Row)) -> Result<(), String> {
+        let statement = self.ready(std::ptr::from_ref(q).cast(), || Dialect::Sqlite.words(q, true).text.into())?;
         self.step(statement, values, row)
     }
 
-    /// The same, for a statement that runs only once.
+    /// The same, for a fixed text.
+    fn run(&mut self, sql: &'static str) -> Result<(), String> {
+        let statement = self.ready(sql.as_ptr(), || sql.into())?;
+        self.step(statement, &[], |_| {})
+    }
+
+    fn ready(&mut self, at: *const u8, sql: impl FnOnce() -> Cow<'static, str>) -> Result<*mut RawStatement, String> {
+        if let Some((_, statement)) = self.ready.iter().find(|(known, _)| *known == at) {
+            return Ok(*statement);
+        }
+        let statement = self.prepare(&sql(), PERSISTENT)?;
+        self.ready.push((at, statement));
+        Ok(statement)
+    }
+
+    pub fn add(&mut self, q: &'static Question, values: &[Value]) -> Result<i64, String> {
+        self.ask(q, values, |_| {})?;
+        // SAFETY: `db` is open.
+        Ok(unsafe { sqlite3_last_insert_rowid(self.db) })
+    }
+
+    pub fn change(&mut self, q: &'static Question, values: &[Value]) -> Result<(), String> {
+        self.ask(q, values, |_| {})
+    }
+
+    /// Here a unit is always alone.
+    pub fn begin(&mut self, _: bool) -> Result<(), String> {
+        self.run("BEGIN IMMEDIATE")
+    }
+
+    #[cfg(feature = "far")]
+    pub fn begin_setup(&mut self) -> Result<(), String> {
+        self.begin(true)
+    }
+
+    /// For the others: here nothing waits, and nobody leaves.
+    pub fn finish(&mut self) -> Result<(), String> {
+        Ok(())
+    }
+
+    #[cfg(feature = "far")]
+    pub fn is_good(&self) -> bool {
+        true
+    }
+
+    #[cfg(feature = "far")]
+    pub fn is_open(&mut self) -> bool {
+        true
+    }
+
+    pub fn commit(&mut self) -> Result<(), String> {
+        self.run("COMMIT")
+    }
+
+    pub fn rollback(&mut self) -> Result<(), String> {
+        self.run("ROLLBACK")
+    }
+
+    /// The last one with this name counts.
+    pub fn save(&mut self, _: usize) -> Result<(), String> {
+        self.run("SAVEPOINT unit")
+    }
+
+    pub fn release(&mut self, _: usize) -> Result<(), String> {
+        self.run("RELEASE unit")
+    }
+
+    pub fn undo(&mut self, _: usize) -> Result<(), String> {
+        self.run("ROLLBACK TO unit")?;
+        self.run("RELEASE unit")
+    }
+
+    /// SQL that runs only once.
     pub fn run_once(&mut self, sql: &str, row: impl FnMut(&Row)) -> Result<(), String> {
         let statement = self.prepare(sql, 0)?;
         let result = self.step(statement, &[], row);
@@ -175,6 +229,7 @@ impl Connection {
                 match value {
                     Value::Null => sqlite3_bind_null(statement, i),
                     Value::Whole(n) => sqlite3_bind_int64(statement, i, *n),
+                    Value::Boolean(b) => sqlite3_bind_int64(statement, i, i64::from(*b)),
                     Value::Real(n) => sqlite3_bind_double(statement, i, *n),
                     Value::Text(text) => {
                         let len = c_int::try_from(text.len())
@@ -195,12 +250,6 @@ impl Connection {
                 _ => return Err(self.error()),
             }
         }
-    }
-
-    /// The id that the last new row got.
-    pub fn last_id(&self) -> i64 {
-        // SAFETY: `db` is open.
-        unsafe { sqlite3_last_insert_rowid(self.db) }
     }
 }
 

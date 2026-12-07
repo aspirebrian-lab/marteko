@@ -29,10 +29,12 @@ use std::time::Instant;
 use crate::shared::{FOREVER, Overlapped};
 use crate::together::{self, Context, Group};
 
-#[cfg(feature = "client")]
+#[cfg(feature = "net")]
 #[path = "fibers_calls.rs"]
 mod calls;
-#[cfg(feature = "client")]
+#[cfg(feature = "far")]
+pub(crate) use calls::Bell;
+#[cfg(feature = "net")]
 pub(crate) use calls::{elsewhere, read, write};
 
 /// How many there can be in all. Above that, a thread really waits.
@@ -130,7 +132,7 @@ impl Op {
         }
     }
 
-    #[cfg(any(feature = "client", test))]
+    #[cfg(any(feature = "net", test))]
     fn wait(&self, until: Option<Instant>) -> io::Result<usize> {
         self.wait_with(next_fiber(), until)
     }

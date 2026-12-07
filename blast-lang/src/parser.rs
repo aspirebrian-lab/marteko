@@ -9,7 +9,7 @@ pub use checks::{Rule, RuleKind, TestDef, TestStep, Unit};
 pub use databases::DatabaseDef;
 pub(crate) use databases::mark_stored;
 pub use fakes::{Fake, FakeAnswer, HowRan, Ran};
-pub use settings::{FILE, LOCAL_FILE, LocalSetting, SettingValue, SettingsDef, SettingsFile, is_settings};
+pub use settings::{DatabaseKind, FILE, LOCAL_FILE, LocalSetting, SettingValue, SettingsDef, SettingsFile, is_settings};
 pub(crate) use settings::{mark_settings, parse as parse_settings, value_text};
 
 mod apis;

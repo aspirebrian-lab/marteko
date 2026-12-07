@@ -259,8 +259,8 @@ sends: Text
   included, and 1024 on other systems.
 
 A database: lists that stay when the server stops (Entity Framework Core). It is
-SQLite, so it is one file and there is nothing to install on Windows; other
-systems need the library `sqlite3`.
+SQLite at first, so it is one file and there is nothing to install on Windows; other
+systems need the library `sqlite3`. It can also be [Postgres](#where-the-database-is).
 
 ```kotlin
 database ShopData
@@ -289,14 +289,14 @@ returns: List of Order
 - `uses: ShopData` has no name behind it: use `orders` itself, like any other
   list. It works in answers, actions, `when announced`, classes and tests.
 - Every type in it has an `Id id`. Leave it out of `new`: after `add`, it is there.
-- `where`, `sort by`, `take`, `skip`, `find`, `count of`, `any` and `all` become
-  SQL. What SQL cannot do, like `ends with`, Rust does with what is left. What a
+- The database does `where`, `sort by`, `take`, `skip`, `find`, `count of`, `any` and
+  `all` itself. What it cannot do, like `ends with`, Rust does with what is left. What a
   visitor sends is never part of the SQL text.
 - The compiler sees which fields you search by with `is`, and makes the indexes.
 - There is no `SaveChanges`. An answer or action stores everything when it is done,
   or nothing when it fails. Live news waits until it is stored.
 - There are no migrations. A new field gets an empty value in what was stored
-  before; a field you remove stays in the file. A field with another type stops
+  before; a field you remove stays in the database. A field with another type stops
   the server at the start, with what to do about it.
 - The file is `ShopData.db`, next to your `.blast` files. Without `blast run` it is
   in the folder where you start the server. `BLAST_DATA` names another folder.
@@ -307,6 +307,41 @@ returns: List of Order
 - `List of Order orders = firstOrders` says what is in a list when it is new. Later,
   and in tests, BLAST does not look at it.
 - One server has one database.
+
+#### Where the database is
+
+Your code stays the same for every kind of database. Where it is, is in `app.settings`:
+
+```kotlin
+environments: dev, prd
+
+secrets
+    prd = azure "https://shop-prd.vault.azure.net"
+
+database ShopData
+    dev = sqlite
+    prd = postgres secret "shop-database"
+```
+
+- Without environments: `database ShopData = postgres secret "shop-database"`.
+- The secret is the address, as a URL (`postgres://me:password@server/shop`) or the way .NET
+  writes it (`Host=server;Username=me;Password=...;Database=shop`). An address without a
+  password can be in the file itself. `ShopData__address` from outside goes before both.
+- For your own computer: write only `dev = postgres`, and put `ShopData`, with
+  `address = "..."` below it, in `app.local.settings`.
+- BLAST makes the tables and the indexes. The database itself must be there already.
+- The connection is safe (TLS), and the certificate is checked, except on your own computer.
+  `sslmode=no-verify` does not check it, and `sslmode=disable` does without TLS.
+- 30 connections are open at most; `Maximum Pool Size=50` changes that. A connection that
+  breaks is made again. At the start, the server waits 30 seconds for the database.
+- More copies of the server can use one Postgres. Everything is as if one visitor came after
+  the other (`SERIALIZABLE`). When two get in each other's way, BLAST does one of them again.
+  You see nothing of that.
+- A service that changes what it has in memory cannot ask a database on another computer in
+  the same function: everyone would wait. The compiler says so.
+- Tests still have an empty database in memory, so they need no server.
+- Logging in to Postgres is with a name and a password. Entra is not there yet. A text in
+  Postgres cannot have the sign with number 0 in it.
 
 Logging in (Identity, cookies and `[Authorize]`):
 
@@ -634,8 +669,10 @@ In the container, the environment says what is different there:
 | `PORT` | Another port than 8080 |
 | `TZ` | The clock for `every day at 03:00`, like `CET-1CEST,M3.5.0,M10.5.0/3`. Otherwise it is UTC |
 
-The database is in `/data`. Keep that folder on a disk that stays, and run one copy of the
-server: SQLite is one file, and does not go well with a network disk such as Azure Files.
+With SQLite, the database is in `/data`. Keep that folder on a disk that stays, and run one
+copy of the server: SQLite is one file, and does not go well with a network disk such as Azure
+Files. With Postgres there is nothing to keep, and you can run more copies. Live news only
+reaches the visitors of the same copy, and `every` runs on every copy.
 
 For Azure Container Apps, in Bicep:
 
@@ -785,7 +822,8 @@ Your own CSS always wins over BLAST's, without `!important`.
 - A server has no HTTPS of its own: put a web server in front of it.
 - OpenTelemetry goes over HTTP (`http/protobuf`), not over gRPC. On Windows, the last second
   is not sent when the server stops.
-- The database is SQLite. Postgres and SQL Server are not there yet.
+- The database is SQLite or Postgres. SQL Server, MongoDB and others are not there yet. The
+  speed with Postgres is not measured yet.
 - `blast publish` is tested with Docker and its registry, not yet on a real cloud.
 - Elements are builders (`div().class(...)`), not an HTML-like `view!` macro yet.
 - Web only; desktop and mobile renderers are future work.

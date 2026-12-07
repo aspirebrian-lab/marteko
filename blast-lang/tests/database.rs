@@ -23,16 +23,12 @@ fn rust(source: &str) -> String {
         .unwrap_or_else(|e| panic!("{}", e.render("app.blast", source)))
 }
 
-/// Every text with SQL in the Rust code.
-fn sql(source: &str) -> Vec<String> {
-    let rust = rust(source).replace("\\\"", "'");
+/// Every question to the database in the Rust code, without the long names.
+fn questions(source: &str) -> Vec<String> {
+    let rust = rust(source);
     let start = rust.find("answer0").unwrap();
-    let mut found = Vec::new();
-    for (i, _) in rust[start..].match_indices("\"SELECT") {
-        let rest = &rust[start + i + 1..];
-        found.push(rest[..rest.find('"').unwrap()].replace('\'', ""));
-    }
-    found
+    let found = rust[start..].split("const { &").skip(1).map(|q| q[..q.find(" }").unwrap()].to_string());
+    found.map(|q| q.replace("__ask::", "").replace("Side::", "").replace("ColumnKind::", "")).collect()
 }
 
 #[test]
@@ -112,32 +108,50 @@ fn using_it_rules() {
 }
 
 #[test]
-fn what_goes_into_sql() {
-    let all = "SELECT id, text, channel_id FROM messages";
+fn what_the_database_does() {
     let query = |steps: &str| {
         let source = answer(&format!(
-            "input: Id channel\n    Number size = 3\n    List of Message found =\n        from messages\n{steps}    print count of found\n"
+            "input: Id channel
+    Number size = 3
+    List of Message found =
+        from messages
+{steps}    print count of found
+"
         ));
-        let found = sql(&source);
+        let found = questions(&source);
         assert_eq!(found.len(), 1, "{found:?}");
-        found[0].strip_prefix(all).unwrap().trim_start().to_string()
+        let all = found[0].strip_prefix("Question { ").unwrap();
+        all.strip_suffix(", ..Question::new(What::Items, &__TABLES[0])").unwrap().to_string()
     };
-    assert_eq!(query("        where channel_id is channel\n"), "WHERE (channel_id = ?) ORDER BY id");
+    const CHANNEL: &str = r#"Test::Compare(Compare::Is, Field("channel_id"), Given, Whole)"#;
+    assert_eq!(query("        where channel_id is channel
+"), format!("tests: &[{CHANNEL}]"));
     assert_eq!(
-        query("        where channel_id is channel and text contains \"a\"\n        where text is not empty\n        sort by id, newest first\n        skip 5\n        take size\n"),
-        "WHERE (channel_id = ?) AND (instr(text, ?) > 0) AND (text <> '') ORDER BY id DESC LIMIT ? OFFSET ?"
-            .replace("''", "")
+        query("        where channel_id is channel and text contains \"a\"
+        where text is not empty
+        sort by id, newest first
+        skip 5
+        take size
+"),
+        format!(
+            "tests: &[{CHANNEL}, {}, {}], {}",
+            r#"Test::Compare(Compare::Contains, Field("text"), Given, Text)"#,
+            r#"Test::Compare(Compare::IsNot, Field("text"), Empty, Text)"#,
+            r#"sort: Some(("id", true)), most: Most::Given, skip: true"#,
+        )
     );
-    assert_eq!(query("        sort by text, z to a\n"), "ORDER BY text DESC, id");
+    assert_eq!(query("        sort by text, z to a
+"), r#"sort: Some(("text", true))"#);
     // Rust does the rest, with as few items as possible.
     assert_eq!(
-        query("        where channel_id is channel and text ends with \"a\"\n        take 5\n"),
-        "WHERE (channel_id = ?) ORDER BY id"
+        query("        where channel_id is channel and text ends with \"a\"
+        take 5
+"),
+        format!("tests: &[{CHANNEL}]")
     );
-    assert_eq!(query("        take 5\n        where channel_id is 1\n"), "ORDER BY id LIMIT ?");
-    // Nothing that someone sends is ever part of the SQL.
-    let source = answer("input: Text text\n    print count of messages where text is text\n");
-    assert!(blast_lang::compile(&source, "app.blast").is_ok());
+    assert_eq!(query("        take 5
+        where channel_id is 1
+"), "most: Most::Given");
 
     // The database gets an index for what the program searches by.
     let indexes = |line: &str| {
@@ -350,7 +364,7 @@ fn update_rules() {
     let source = answer("input: Message message\n    update message in messages\n    update message in messages\n");
     let rust = rust(&source);
     assert_eq!(rust.matches(".begin()").count(), 1, "{rust}");
-    assert!(rust.contains(r#""UPDATE \"messages\" SET \"text\" = ?2, \"channel_id\" = ?3 WHERE \"id\" = ?1""#), "{rust}");
+    assert_eq!(questions(&source), ["Question::new(What::Update, &__TABLES[0])"; 2]);
     // A function can still have this name.
     let own = "function update\ninput: Text text\n    print text\nupdate with \"a\"\n";
     assert!(blast_lang::compile(own, "app.blast").is_ok());

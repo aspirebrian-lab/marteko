@@ -11,7 +11,11 @@
 //! - `limits.rs`: how often one visitor may use an answer
 //! - `live.rs`: who listens to live news
 //! - `docs.rs`: `/docs` and `/openapi.json`, made from the same description
-//! - `database.rs` and `sqlite.rs`: lists that are kept in a file
+//! - `database.rs`: lists that stay, and what is stored together
+//! - `question.rs` and `sql.rs`: what a program asks, and in the words of each database
+//! - `tables.rs`: makes the tables fit the types
+//! - `link.rs`, `sqlite.rs` and `postgres.rs`: one connection, for each kind of database
+//! - `place.rs` and `pool.rs`: a database far away, and the connections to it
 //! - `login.rs`: who is it, and passwords
 //! - `log.rs`, `trace.rs` and `otlp.rs`: what happens, how long it takes, and who wants to know
 //! - `rules.rs`: what a field must be like, such as `is not empty`
@@ -38,27 +42,45 @@ mod docs;
 mod fibers;
 mod http;
 mod limits;
+#[cfg(any(windows, feature = "database"))]
+mod link;
 mod live;
 mod log;
 mod login;
+#[cfg(feature = "postgres")]
+mod md5;
 #[cfg(feature = "telemetry")]
 mod otlp;
 #[cfg(feature = "outside")]
 mod outside;
+#[cfg_attr(not(feature = "far"), allow(dead_code))]
+mod place;
+#[cfg(feature = "far")]
+mod pool;
+#[cfg(feature = "postgres")]
+mod postgres;
 mod rules;
 mod settings;
 #[cfg(windows)]
 mod shared;
 #[cfg(any(windows, feature = "database"))]
+mod question;
+#[cfg(any(windows, feature = "database"))]
+mod sql;
+#[cfg(any(windows, feature = "database"))]
 mod sqlite;
 #[cfg(not(windows))]
 mod stop;
+#[cfg(any(windows, feature = "database"))]
+mod tables;
 #[cfg(test)]
 mod tests;
 #[cfg(any(not(windows), test))]
 mod threads;
 mod together;
 mod trace;
+#[cfg(feature = "net")]
+mod wire;
 
 /// The one of musl is slow when many threads ask for memory.
 #[cfg(target_env = "musl")]
@@ -73,8 +95,7 @@ use std::sync::{Arc, Mutex, PoisonError, RwLock, RwLockReadGuard, RwLockWriteGua
 use blast::json::{Json, JsonValue, parse};
 #[cfg(any(windows, feature = "database"))]
 pub use database::{
-    Column, ColumnKind, Database, Field, Stored, Table, Unit, fill, pack, pack_optional, unpack,
-    unpack_optional,
+    Database, Field, First, Stored, Unit, fill, pack, pack_optional, unpack, unpack_optional,
 };
 pub use clock::{Job, When};
 pub use http::{Request, Response};
@@ -89,9 +110,12 @@ pub use login::{log_in, log_out, visitor};
 pub use {client::query, outside::{Call, open, part}};
 pub use rules::Rule;
 pub use together::{Work, one_by_one, together};
+pub use place::Place;
 pub use settings::{Secret, Setting, SettingType, Settings};
 #[cfg(any(windows, feature = "database"))]
-pub use sqlite::{Connection, Row, Value};
+pub use link::Row;
+#[cfg(any(windows, feature = "database"))]
+pub use question::{Column, ColumnKind, Compare, Most, Question, Side, Table, Test, Value, What};
 
 /// Whole numbers above this cannot be told apart in JSON.
 const MAX_WHOLE: f64 = 9_007_199_254_740_991.0;
@@ -328,6 +352,18 @@ pub struct App<S> {
     cookie: String,
 }
 
+/// Does it, and does it again when the database asks for that.
+pub(crate) fn start_again<T>(work: impl Fn() -> T) -> T {
+    let work = || {
+        login::forget();
+        work()
+    };
+    #[cfg(any(windows, feature = "database"))]
+    return database::trying(work);
+    #[cfg(not(any(windows, feature = "database")))]
+    work()
+}
+
 impl<S> App<S> {
     pub fn new(server: Server<S>, kept: S, docs: bool) -> App<S> {
         App {
@@ -421,7 +457,7 @@ impl<S> App<S> {
         };
         let inputs = self.inputs(route, &parts, request)?;
         let given = Given { inputs, user };
-        (route.run)(&self.kept, &given)
+        start_again(|| (route.run)(&self.kept, &given))
     }
 
     /// Finds and checks every input.

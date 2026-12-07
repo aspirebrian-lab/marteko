@@ -10,6 +10,8 @@ license.workspace = true
 blast = { path = "../blast" }
 # HTTPS, to ask other servers something. The only code here that others made.
 rustls = { version = "0.23", optional = true, default-features = false, features = ["std", "tls12", "aws_lc_rs"] }
+# How to log in at Postgres. It is a part of `rustls` already.
+aws-lc-rs = { version = "1", optional = true, default-features = false }
 
 [target.'cfg(windows)'.dependencies]
 # Asks Windows which certificates are good.
@@ -26,6 +28,10 @@ libsqlite3-sys = { version = "0.40", optional = true, features = ["bundled"] }
 mimalloc = { version = "0.1", default-features = false }
 
 [features]
+# The kinds of databases that app.settings names.
+postgres = ["far", "dep:aws-lc-rs"]
+sqlserver = ["far"]
+far = ["database", "net"]
 # Windows comes with SQLite. Elsewhere only a server with a `database` needs it.
 database = ["dep:libsqlite3-sys"]
 # Only a server with `secret "..."` in its settings needs it.
@@ -34,4 +40,5 @@ secrets = ["client"]
 outside = ["client"]
 # Sends traces, numbers and the log to another program. `blast publish` always has it.
 telemetry = ["client"]
-client = ["dep:rustls", "dep:rustls-platform-verifier", "dep:webpki-roots"]
+client = ["net"]
+net = ["dep:rustls", "dep:rustls-platform-verifier", "dep:webpki-roots"]

@@ -314,6 +314,8 @@ pub fn make_project(
             let telemetry = suffix == "-publish" || std::env::var_os("OTEL_EXPORTER_OTLP_ENDPOINT").is_some();
             let features = [
                 ("database", compiled.database),
+                ("postgres", compiled.postgres),
+                ("sqlserver", compiled.sqlserver),
                 ("secrets", compiled.secrets),
                 ("outside", compiled.outside),
                 ("telemetry", telemetry),

@@ -11,7 +11,7 @@ use std::fmt::Write as _;
 use crate::error::{Error, closest};
 use crate::lexer::Token;
 use crate::parser::{
-    CheckBranch, ChoiceDef, ClassDef, Cmp, Expr, ExprKind, Field, Function, Handler, MathOp,
+    DatabaseKind, CheckBranch, ChoiceDef, ClassDef, Cmp, Expr, ExprKind, Field, Function, Handler, MathOp,
     Program, Rounding, STATEMENT_WORDS, ServiceDef, SettingsFile, Step, StepKind, Stmt, TestStep, TextPart, TypeDef, TypeExpr,
 };
 use generics::{Bindings, Can, rust_args, rust_bounds};
@@ -374,6 +374,11 @@ pub struct Compiled {
     pub server: bool,
     /// The server has a database: `blast-server` needs its feature for that.
     pub database: bool,
+    /// Some environment keeps the database in a file.
+    pub file: bool,
+    /// Some environment has Postgres or SQL Server: more features.
+    pub postgres: bool,
+    pub sqlserver: bool,
     /// The server has secrets in a vault: the same, with another feature.
     pub secrets: bool,
     /// The server asks other servers something: another feature.
@@ -708,6 +713,9 @@ fn compile_with(c: &mut Compiler, programs: &[(String, Program)]) -> Result<Comp
             page: true,
             server: false,
             database: false,
+            file: false,
+            postgres: false,
+            sqlserver: false,
             secrets: false,
             outside: false,
             environment: None,
@@ -736,6 +744,9 @@ fn compile_with(c: &mut Compiler, programs: &[(String, Program)]) -> Result<Comp
             page: false,
             server: true,
             database: c.database.is_some(),
+            file: c.database.is_some() && (!c.has_place() || c.has_kind(DatabaseKind::Sqlite)),
+            postgres: !c.testing && c.has_kind(DatabaseKind::Postgres),
+            sqlserver: !c.testing && c.has_kind(DatabaseKind::SqlServer),
             secrets: c.has_secrets(),
             outside: c.goes_outside,
             environment: c.settings.as_ref().and_then(|s| Some(s.environments.first()?.0.clone())),
@@ -755,6 +766,9 @@ fn compile_with(c: &mut Compiler, programs: &[(String, Program)]) -> Result<Comp
         page: false,
         server: false,
         database: false,
+        file: false,
+        postgres: false,
+        sqlserver: false,
         secrets: false,
         outside: false,
         environment: None,

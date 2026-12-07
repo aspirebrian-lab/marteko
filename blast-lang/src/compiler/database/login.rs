@@ -89,10 +89,7 @@ impl Compiler {
     /// the visitor may not come in.
     pub(in super::super) fn needs(&mut self, needs: &Needs, ty: &Type) -> Result<String, Error> {
         let (list, item) = self.login_list(ty, &needs.tok)?;
-        let sql = format!(
-            "{} WHERE \"id\" = (SELECT \"user\" FROM \"blast:logins\" WHERE \"token\" = ? AND \"list\" = '{list}' AND \"until\" > ?)",
-            self.select_from(&list, &item)
-        );
+        let q = self.question("Items", &list, &format!("tests: &[{Q}::Test::LoggedIn], most: {Q}::Most::One, "));
         let allowed = match &needs.cond {
             None => String::new(),
             Some(cond) => {
@@ -105,7 +102,7 @@ impl Compiler {
             }
         };
         Ok(format!(
-            "Some(|__kept: &::blast_server::Kept<{SERVER}>, __token| {{ let __db = __kept.read().{DATA}.clone(); let __user: {item} = ::blast_server::visitor(&__db, {sql:?}, __token)?; {allowed}Ok(Box::new(__user)) }})"
+            "Some(|__kept: &::blast_server::Kept<{SERVER}>, __token| {{ let __db = __kept.read().{DATA}.clone(); let __user: {item} = ::blast_server::visitor(&__db, {q}, __token)?; {allowed}Ok(Box::new(__user)) }})"
         ))
     }
 }

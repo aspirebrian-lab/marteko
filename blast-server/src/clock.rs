@@ -7,7 +7,7 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use crate::{App, Kept, log, trace};
+use crate::{App, Kept, log, start_again, trace};
 
 /// One `every` block.
 pub struct Job<S> {
@@ -46,7 +46,7 @@ pub(crate) fn start<S: Send + Sync + 'static>(app: &Arc<App<S>>) -> Result<(), S
 
 /// Whatever goes wrong, the next time comes.
 fn run<S>(job: &Job<S>, kept: &Kept<S>) {
-    trace::job(job.name, || match catch_unwind(AssertUnwindSafe(|| (job.run)(kept))) {
+    trace::job(job.name, || match catch_unwind(AssertUnwindSafe(|| start_again(|| (job.run)(kept)))) {
         Ok(Ok(())) => true,
         Ok(Err(message)) => {
             log::error(format_args!("{message}"));

@@ -129,3 +129,40 @@ pub(crate) fn elsewhere<T: Send>(work: impl FnOnce() -> T + Send) -> T {
         Err(panic) => resume_unwind(panic),
     }
 }
+
+/// Lets a fiber wait until another thread rings.
+#[cfg(feature = "far")]
+pub(crate) struct Bell {
+    op: Op,
+    thread: u32,
+}
+
+// SAFETY: only the thread that made it uses `op`. The others only tell that thread to do so.
+#[cfg(feature = "far")]
+unsafe impl Send for Bell {}
+#[cfg(feature = "far")]
+unsafe impl Sync for Bell {}
+
+#[cfg(feature = "far")]
+impl Bell {
+    /// For this thread.
+    pub(crate) fn new() -> Bell {
+        // SAFETY: only gives a number.
+        Bell { op: Op::new(null_mut()), thread: unsafe { GetCurrentThreadId() } }
+    }
+
+    /// Once. The one who waits keeps it until this is heard.
+    pub(crate) fn ring(&self) {
+        // SAFETY: `wait` goes on after `done_elsewhere`, and not before.
+        unsafe {
+            let thread = OpenThread(THREAD_SET_CONTEXT, 0, self.thread);
+            QueueUserAPC(done_elsewhere, thread, &raw const self.op as usize);
+            CloseHandle(thread);
+        }
+    }
+
+    pub(crate) fn wait(&self) {
+        let waited = self.op.wait(None);
+        debug_assert!(waited.is_ok());
+    }
+}

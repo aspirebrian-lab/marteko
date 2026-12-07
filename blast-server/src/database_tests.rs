@@ -1,10 +1,14 @@
+//! What a database does. With `BLAST_TEST_POSTGRES` and `BLAST_TEST_SQLSERVER`, the address of
+//! a server with nothing important on it, those have to do exactly the same as SQLite.
+
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use crate::database::{Column, ColumnKind, Database, Field, Start, Stored, Table, fill};
+use crate::database::{Database, Field, Stored, fill, trying};
+use crate::link::{Done, Row};
 use crate::live::Lines;
-use crate::sqlite::{Row, Value};
+use crate::question::*;
 
 #[derive(Clone, Debug, PartialEq)]
 struct Note {
@@ -27,9 +31,14 @@ impl Stored for Note {
 
 const TEXT: Column = Column { name: "text", kind: ColumnKind::Text, optional: false };
 const STARS: Column = Column { name: "stars", kind: ColumnKind::Whole, optional: true };
-const NOTES: &[Table] = &[table(&[TEXT, STARS], &[&["text"]])];
-const ALL: &str = "SELECT \"id\", \"text\", \"stars\" FROM \"notes\" ORDER BY \"id\"";
-const ADD: &str = "INSERT INTO \"notes\" (\"id\", \"text\", \"stars\") VALUES (?1, ?2, ?3)";
+static NOTES: [Table; 1] = [table(&[TEXT, STARS], &[&["text"]])];
+const ALL: Question = Question::new(What::Items, &NOTES[0]);
+const ADD: Question = Question::new(What::Add, &NOTES[0]);
+const SAME: Question = Question {
+    tests: &[Test::Compare(Compare::Is, Side::Field("text"), Side::Given, ColumnKind::Text)],
+    ..Question::new(What::Count, &NOTES[0])
+};
+const REMOVE: Question = Question::new(What::Remove, &NOTES[0]);
 
 const fn table(columns: &'static [Column], indexes: &'static [&'static [&'static str]]) -> Table {
     Table { name: "notes", columns, indexes, start: None }
@@ -37,62 +46,143 @@ const fn table(columns: &'static [Column], indexes: &'static [&'static [&'static
 
 fn add(db: &Database, text: &str) -> u64 {
     let mut note = Note { id: 0, text: text.into(), stars: None };
-    db.add(ADD, &mut note);
+    db.add(&ADD, &mut note);
     note.id
 }
 
 fn texts(db: &Database) -> Vec<String> {
-    db.select::<Note>(ALL, &[]).into_iter().map(|n| n.text).collect()
+    db.select::<Note>(&ALL, &[]).into_iter().map(|n| n.text).collect()
 }
 
-/// A file that is gone after the test.
-struct TempFile(PathBuf);
+/// A database that is gone after the test.
+enum Temp {
+    File(PathBuf),
+    #[cfg(feature = "far")]
+    Far(crate::place::Address, crate::sql::Dialect),
+}
 
-impl TempFile {
-    fn new() -> TempFile {
-        static NEXT: AtomicUsize = AtomicUsize::new(0);
-        let name = format!("blast-{}-{}.db", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed));
-        TempFile(std::env::temp_dir().join(name))
+fn next() -> usize {
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    NEXT.fetch_add(1, Ordering::Relaxed)
+}
+
+impl Temp {
+    fn file() -> Temp {
+        Temp::File(std::env::temp_dir().join(format!("blast-{}-{}.db", std::process::id(), next())))
     }
 
     fn open(&self, tables: &[Table]) -> Result<Database, String> {
-        Database::open_file(self.0.to_str().unwrap(), tables)
+        let opened: Done<Database> = match self {
+            Temp::File(file) => Database::open_file(file.to_str().unwrap(), tables),
+            #[cfg(feature = "far")]
+            Temp::Far(address, dialect) => Database::open_far(address.clone(), *dialect, tables),
+        };
+        opened.map_err(|e| e.text)
+    }
+
+    /// On the server in this variable, a new database.
+    #[cfg(feature = "far")]
+    fn far(variable: &str, dialect: crate::sql::Dialect) -> Option<Temp> {
+        let address = std::env::var(variable).ok()?;
+        let mut address = crate::place::Address::read(&address, 0).unwrap();
+        let name = format!("blast_{}_{}", std::process::id(), next());
+        server(&address, dialect, &format!("CREATE DATABASE {name}"));
+        address.database = name;
+        Some(Temp::Far(address, dialect))
     }
 }
 
-impl Drop for TempFile {
+/// Runs SQL that is about a whole database.
+#[cfg(feature = "far")]
+fn server(address: &crate::place::Address, dialect: crate::sql::Dialect, sql: &str) {
+    crate::database::open_link(address, dialect).unwrap().run_once(sql, |_| {}).unwrap();
+}
+
+impl Drop for Temp {
     fn drop(&mut self) {
-        for end in ["", "-wal", "-shm"] {
-            let _ = std::fs::remove_file(format!("{}{end}", self.0.display()));
+        match self {
+            Temp::File(file) => {
+                for end in ["", "-wal", "-shm"] {
+                    let _ = std::fs::remove_file(format!("{}{end}", file.display()));
+                }
+            }
+            #[cfg(feature = "far")]
+            Temp::Far(address, dialect) => {
+                let name = std::mem::replace(&mut address.database, dialect.first_database().into());
+                server(address, *dialect, &dialect.drop_database(&name));
+            }
         }
     }
 }
 
+#[cfg(feature = "far")]
+impl crate::sql::Dialect {
+    fn first_database(self) -> &'static str {
+        if self == crate::sql::Dialect::Postgres { "postgres" } else { "master" }
+    }
+
+    fn drop_database(self, name: &str) -> String {
+        if self == crate::sql::Dialect::Postgres {
+            format!("DROP DATABASE {name} WITH (FORCE)")
+        } else {
+            format!("ALTER DATABASE {name} SET SINGLE_USER WITH ROLLBACK IMMEDIATE; DROP DATABASE {name}")
+        }
+    }
+}
+
+/// Every kind of database that we can reach.
+fn each() -> Vec<Temp> {
+    #[allow(unused_mut)]
+    let mut all = vec![Temp::file()];
+    #[cfg(feature = "postgres")]
+    all.extend(Temp::far("BLAST_TEST_POSTGRES", crate::sql::Dialect::Postgres));
+    #[cfg(feature = "sqlserver")]
+    all.extend(Temp::far("BLAST_TEST_SQLSERVER", crate::sql::Dialect::SqlServer));
+    all
+}
+
 #[test]
 fn keeps_what_was_added() {
-    let file = TempFile::new();
-    let db = file.open(NOTES).unwrap();
-    assert_eq!((add(&db, "a\0é"), add(&db, "")), (1, 2));
-    let mut own = Note { id: 9, text: "c".into(), stars: Some(-3) };
-    db.add(ADD, &mut own);
-    db.change("DELETE FROM \"notes\" WHERE \"id\" = ?1", &[Value::Whole(9)]);
-    drop(db);
-    let db = file.open(NOTES).unwrap();
-    assert_eq!(texts(&db), ["a\0é", ""]);
-    // 9 is gone, and no other note gets its id.
-    assert_eq!(add(&db, "d"), 10);
+    for temp in each() {
+        let db = temp.open(&NOTES).unwrap();
+        assert_eq!((add(&db, "a \n'é\" 🙂"), add(&db, "")), (1, 2));
+        let mut own = Note { id: 9, text: "c".into(), stars: Some(-3) };
+        db.add(&ADD, &mut own);
+        assert_eq!(db.select::<Note>(&ALL, &[])[2], own);
+        db.change(&REMOVE, &[Value::Whole(9)]);
+        drop(db);
+        let db = temp.open(&NOTES).unwrap();
+        assert_eq!(texts(&db), ["a \n'é\" 🙂", ""]);
+        // 9 is gone, and no other note gets its id.
+        assert_eq!(add(&db, "d"), 10);
+    }
+}
+
+#[test]
+fn a_text_can_be_long() {
+    for temp in each() {
+        let db = temp.open(&NOTES).unwrap();
+        let long = "é 🙂 ".repeat(100_000);
+        for text in [&long[..7], &long[..8800], &long] {
+            add(&db, text);
+            assert_eq!(db.number(&SAME, &[Value::Text(text.into())]), 1);
+        }
+        assert_eq!(texts(&db)[2], long);
+    }
 }
 
 #[test]
 fn updates_the_one_with_the_same_id() {
-    const UPDATE: &str = "UPDATE \"notes\" SET \"text\" = ?2, \"stars\" = ?3 WHERE \"id\" = ?1";
-    let db = Database::in_memory(NOTES);
-    add(&db, "a");
-    add(&db, "b");
-    let new = Note { id: 2, text: "c".into(), stars: Some(5) };
-    db.update(UPDATE, &new);
-    db.update(UPDATE, &Note { id: 7, text: "nobody".into(), stars: None });
-    assert_eq!(db.select::<Note>(ALL, &[]), [Note { id: 1, text: "a".into(), stars: None }, new]);
+    const UPDATE: Question = Question::new(What::Update, &NOTES[0]);
+    for temp in each() {
+        let db = temp.open(&NOTES).unwrap();
+        add(&db, "a");
+        add(&db, "b");
+        let new = Note { id: 2, text: "c".into(), stars: Some(5) };
+        db.update(&UPDATE, &new);
+        db.update(&UPDATE, &Note { id: 7, text: "nobody".into(), stars: None });
+        assert_eq!(db.select::<Note>(&ALL, &[]), [Note { id: 1, text: "a".into(), stars: None }, new]);
+    }
 }
 
 #[test]
@@ -103,28 +193,31 @@ fn a_new_list_starts_with_something() {
     fn with(start: Start) -> [Table; 1] {
         [Table { start: Some(start), ..table(&[TEXT, STARS], &[]) }]
     }
-    let file = TempFile::new();
-    // Two with the same id do not fit. Then there is no table either.
-    let Err(e) = file.open(&with(|c| fill(c, ADD, items([3, 3])))) else { panic!("it opened") };
-    assert!(e.contains("the first items do not fit in `notes`"), "{e}");
-    let good = with(|c| fill(c, ADD, items([3, 0])));
-    let db = file.open(&good).unwrap();
-    assert_eq!(texts(&db), ["first 3", "first 0"]);
-    assert_eq!(add(&db, "more"), 5);
-    db.change("DELETE FROM \"notes\"", &[]);
-    drop(db);
-    // Only once, also when everything is removed.
-    assert!(texts(&file.open(&good).unwrap()).is_empty());
-    // A list that was there already is not new.
-    let old = TempFile::new();
-    drop(old.open(NOTES).unwrap());
-    assert!(texts(&old.open(&good).unwrap()).is_empty());
-    assert!(texts(&Database::in_memory(&good)).is_empty());
+    for file in each() {
+        // Two with the same id do not fit. Then there is no table either.
+        let Err(e) = file.open(&with(|c| fill(c, &ADD, items([3, 3])))) else { panic!("it opened") };
+        assert!(e.contains("the first items do not fit in `notes`"), "{e}");
+        let good = with(|c| fill(c, &ADD, items([3, 0])));
+        let db = file.open(&good).unwrap();
+        assert_eq!(texts(&db), ["first 3", "first 0"]);
+        assert_eq!(add(&db, "more"), 5);
+        for id in [3, 4, 5] {
+            db.change(&REMOVE, &[Value::Whole(id)]);
+        }
+        drop(db);
+        // Only once, also when everything is removed.
+        assert!(texts(&file.open(&good).unwrap()).is_empty());
+        // A list that was there already is not new.
+        let old = Temp::file();
+        drop(old.open(&NOTES).unwrap());
+        assert!(texts(&old.open(&good).unwrap()).is_empty());
+        assert!(texts(&Database::in_memory(&good)).is_empty());
+    }
 }
 
 #[test]
 fn a_unit_keeps_nobody_waiting_before_it_uses_the_database() {
-    let db = Database::in_memory(NOTES);
+    let db = Database::in_memory(&NOTES);
     for worked in [true, false] {
         let unit = db.begin();
         std::thread::scope(|s| s.spawn(|| add(&db, "other")).join().unwrap());
@@ -140,7 +233,8 @@ fn a_unit_keeps_nobody_waiting_before_it_uses_the_database() {
 
 #[test]
 fn a_unit_is_stored_as_a_whole_or_not_at_all() {
-    for db in [TempFile::new().open(NOTES).unwrap(), Database::in_memory(NOTES)] {
+    let all = each();
+    for db in all.iter().map(|t| t.open(&NOTES).unwrap()).chain([Database::in_memory(&NOTES)]) {
         let unit = db.begin();
         add(&db, "a");
         let inner = db.begin();
@@ -174,38 +268,52 @@ fn a_unit_is_stored_as_a_whole_or_not_at_all() {
 
 #[test]
 fn the_same_id_twice_is_refused() {
-    let db = Database::in_memory(NOTES);
-    let mut note = Note { id: 1, text: "a".into(), stars: None };
-    db.add(ADD, &mut note);
-    assert!(catch_unwind(AssertUnwindSafe(|| db.add(ADD, &mut note))).is_err());
-    assert_eq!(texts(&db), ["a"]);
+    for temp in each() {
+        let db = temp.open(&NOTES).unwrap();
+        let mut note = Note { id: 1, text: "a".into(), stars: None };
+        db.add(&ADD, &mut note);
+        assert!(catch_unwind(AssertUnwindSafe(|| db.add(&ADD, &mut note))).is_err());
+        assert_eq!(texts(&db), ["a"]);
+    }
 }
 
+/// Two units that looked at the same never both store what comes out of that.
 #[test]
 fn many_threads_read_and_write() {
-    let file = TempFile::new();
-    let db = file.open(NOTES).unwrap();
-    std::thread::scope(|s| {
-        for _ in 0..8 {
-            s.spawn(|| {
-                for _ in 0..50 {
-                    // Nobody else can write between these two.
-                    let unit = db.begin();
-                    let count = texts(&db).len();
-                    add(&db, &count.to_string());
-                    unit.end(true);
-                    assert!(texts(&db).len() > count);
-                }
-            });
-        }
-    });
-    let wanted: Vec<String> = (0..400).map(|n| n.to_string()).collect();
-    assert_eq!(texts(&db), wanted);
+    for temp in each() {
+        let db = temp.open(&NOTES).unwrap();
+        // A unit that can start again, and one that cannot.
+        let db = &db;
+        let count = &|can: bool| {
+            let work = || {
+                let unit = db.begin();
+                let count = texts(db).len();
+                add(db, &count.to_string());
+                unit.end(true);
+                count
+            };
+            if can { trying(work) } else { work() }
+        };
+        std::thread::scope(|s| {
+            for i in 0..8 {
+                s.spawn(move || {
+                    for _ in 0..25 {
+                        let before = count(i % 4 != 0);
+                        assert!(texts(db).len() > before);
+                    }
+                });
+            }
+        });
+        let mut found = texts(db);
+        found.sort_by_key(|t| t.parse::<usize>().unwrap());
+        let wanted: Vec<String> = (0..200).map(|n| n.to_string()).collect();
+        assert_eq!(found, wanted);
+    }
 }
 
 #[test]
 fn news_waits_until_it_is_stored() {
-    let db = Database::in_memory(NOTES);
+    let db = Database::in_memory(&NOTES);
     let lines: Lines<()> = Lines::default();
     let (me, open) = lines.join(());
     let news = || {
@@ -229,44 +337,199 @@ fn news_waits_until_it_is_stored() {
 }
 
 #[test]
-fn the_file_follows_the_type() {
+fn the_tables_follow_the_types() {
     const DONE: Column = Column { name: "done", kind: ColumnKind::Boolean, optional: false };
     const OWNER: Column = Column { name: "owner", kind: ColumnKind::Type, optional: false };
-    let file = TempFile::new();
-    let open = |tables: &[Table]| file.open(tables).map(|db| texts(&db));
-    add(&file.open(NOTES).unwrap(), "a");
-
-    // A new field, and one that is gone.
-    const MORE: &[Table] = &[table(&[TEXT, STARS, DONE], &[&["done", "text"]])];
-    let db = file.open(MORE).unwrap();
-    assert_eq!(db.number("SELECT COUNT(*) FROM \"notes\" WHERE \"done\" = 0", &[]), 1);
-    let index = "SELECT COUNT(*) FROM sqlite_master WHERE name = 'blast:notes:done,text'";
-    assert_eq!(db.number(index, &[]), 1);
-    drop(db);
-    let db = file.open(NOTES).unwrap();
-    assert_eq!(db.number("SELECT COUNT(*) FROM sqlite_master WHERE name LIKE 'blast:notes:%'", &[]), 1);
-    add(&db, "b");
-    drop(db);
-    assert_eq!(open(MORE).unwrap(), ["a", "b"]);
-
-    // Not optional any more.
+    static MORE: [Table; 1] = [table(&[TEXT, STARS, DONE], &[&["done", "text"]])];
+    const NOT_DONE: Question = Question {
+        tests: &[Test::Not(&Test::Is("done"))],
+        ..Question::new(What::Count, &MORE[0])
+    };
     const NEEDED: Column = Column { name: "stars", kind: ColumnKind::Whole, optional: false };
-    let db = file.open(&[table(&[TEXT, NEEDED], &[])]).unwrap();
-    assert_eq!(db.number("SELECT COUNT(*) FROM \"notes\" WHERE \"stars\" = 0", &[]), 2);
-    drop(db);
+    static STARRED: [Table; 1] = [table(&[TEXT, NEEDED], &[])];
+    const NO_STARS: Question = Question {
+        tests: &[Test::Compare(Compare::Is, Side::Field("stars"), Side::Whole(0), ColumnKind::Whole)],
+        ..Question::new(What::Count, &STARRED[0])
+    };
+    for temp in each() {
+        let open = |tables: &[Table]| temp.open(tables).map(|db| texts(&db));
+        add(&temp.open(&NOTES).unwrap(), "a");
 
-    // What cannot be done changes nothing.
-    const OTHER: Column = Column { name: "text", kind: ColumnKind::Whole, optional: false };
-    let error = open(&[table(&[OTHER, STARS], &[])]).unwrap_err();
-    assert!(error.contains("`text` in `notes` was stored as another type"), "{error}");
-    let error = open(&[table(&[TEXT, STARS, OWNER], &[])]).unwrap_err();
-    assert!(error.contains("make it `optional`"), "{error}");
-    assert_eq!(open(NOTES).unwrap(), ["a", "b"]);
+        // A new field, and one that is gone.
+        let db = temp.open(&MORE).unwrap();
+        assert_eq!(db.number(&NOT_DONE, &[]), 1);
+        drop(db);
+        let db = temp.open(&NOTES).unwrap();
+        add(&db, "b");
+        drop(db);
+        assert_eq!(open(&MORE).unwrap(), ["a", "b"]);
+
+        // Not optional any more.
+        assert_eq!(temp.open(&STARRED).unwrap().number(&NO_STARS, &[]), 2);
+
+        // What cannot be done changes nothing.
+        const OTHER: Column = Column { name: "text", kind: ColumnKind::Whole, optional: false };
+        let error = open(&[table(&[OTHER, STARS], &[])]).unwrap_err();
+        assert!(error.contains("`text` in `notes` was stored as another type"), "{error}");
+        let error = open(&[table(&[TEXT, STARS, OWNER], &[])]).unwrap_err();
+        assert!(error.contains("make it `optional`"), "{error}");
+        assert_eq!(open(&NOTES).unwrap(), ["a", "b"]);
+    }
+}
+
+#[test]
+fn indexes_follow_the_program() {
+    let file = Temp::file();
+    let indexes = || {
+        let mut found = Vec::new();
+        #[allow(irrefutable_let_patterns)]
+        let Temp::File(path) = &file else { unreachable!() };
+        let sql = "SELECT name FROM sqlite_master WHERE name LIKE 'blast:notes:%'";
+        let mut c = crate::sqlite::Connection::open(path.to_str().unwrap()).unwrap();
+        c.run_once(sql, |row| found.push(row.text(0).into_owned())).unwrap();
+        found
+    };
+
+    drop(file.open(&[table(&[TEXT, STARS], &[&["stars", "text"]])]).unwrap());
+    assert_eq!(indexes(), ["blast:notes:stars,text"]);
+    drop(file.open(&NOTES).unwrap());
+    assert_eq!(indexes(), ["blast:notes:text"]);
+}
+
+/// Every test means the same as in Rust, with every kind of database.
+#[test]
+fn tests_mean_the_same_everywhere() {
+    const RATE: Column = Column { name: "rate", kind: ColumnKind::Decimal, optional: false };
+    static RATED: [Table; 1] = [table(&[TEXT, RATE], &[])];
+    const ADD: Question = Question::new(What::Add, &RATED[0]);
+    const TEXTS: [&str; 12] = ["", "a", "A", "a ", "a  ", "ab", "b", "é", "e", "a_", "%", "🙂"];
+    const RATES: [f64; 4] = [-1.5, 0.0, 2.5, f64::NAN];
+    struct Rated(u64, String, f64);
+    impl Stored for Rated {
+        fn read(row: &Row) -> Rated {
+            Rated(Field::read(row, 0), Field::read(row, 1), Field::read(row, 2))
+        }
+        fn values(&self) -> Vec<Value<'_>> {
+            vec![self.0.value(), self.1.value(), self.2.value()]
+        }
+        fn id(&mut self) -> &mut u64 {
+            &mut self.0
+        }
+    }
+    macro_rules! test {
+        ($how:expr, $field:literal, $kind:ident, $not:literal) => {
+            const {
+                const T: Test = Test::Compare($how, Side::Field($field), Side::Given, ColumnKind::$kind);
+                &Question { tests: &[if $not { Test::Not(&T) } else { T }], ..Question::new(What::Items, &RATED[0]) }
+            }
+        };
+    }
+    type Holds<T> = fn(&T, &T) -> bool;
+    macro_rules! both {
+        ($how:expr, $holds:expr) => {
+            (
+                [test!($how, "text", Text, false), test!($how, "text", Text, true)],
+                [test!($how, "rate", Decimal, false), test!($how, "rate", Decimal, true)],
+                $holds as Holds<&str>,
+                $holds as Holds<f64>,
+            )
+        };
+    }
+    let all = [
+        both!(Compare::Is, |a, b| a == b),
+        both!(Compare::IsNot, |a, b| a != b),
+        both!(Compare::MoreThan, |a, b| a > b),
+        both!(Compare::LessThan, |a, b| a < b),
+        both!(Compare::AtLeast, |a, b| a >= b),
+        both!(Compare::AtMost, |a, b| a <= b),
+    ];
+    let within: [(&Question, Holds<&str>); 2] = [
+        (test!(Compare::Contains, "text", Text, false), |a, b| a.contains(b)),
+        (test!(Compare::StartsWith, "text", Text, false), |a, b| a.starts_with(b)),
+    ];
+    for temp in each() {
+        let db = temp.open(&RATED).unwrap();
+        for (i, text) in TEXTS.iter().enumerate() {
+            db.add(&ADD, &mut Rated(0, text.to_string(), RATES[i % RATES.len()]));
+        }
+        let ids = |q, value| db.select::<Rated>(q, &[value]).iter().map(|r| r.0).collect::<Vec<_>>();
+        let expected = |holds: &dyn Fn(usize) -> bool| (0..TEXTS.len()).filter(|i| holds(*i)).map(|i| i as u64 + 1).collect::<Vec<_>>();
+        for wanted in TEXTS {
+            for (text_tests, _, holds, _) in &all {
+                for (q, not) in text_tests.iter().zip([false, true]) {
+                    assert_eq!(ids(q, Value::Text(wanted.into())), expected(&|i| holds(&TEXTS[i], &wanted) != not), "{wanted:?}");
+                }
+            }
+            for (q, holds) in &within {
+                assert_eq!(ids(q, Value::Text(wanted.into())), expected(&|i| holds(&TEXTS[i], &wanted)), "{wanted:?}");
+            }
+        }
+        for wanted in RATES {
+            for (_, rate_tests, _, holds) in &all {
+                for (q, not) in rate_tests.iter().zip([false, true]) {
+                    assert_eq!(ids(q, Value::Real(wanted)), expected(&|i| holds(&RATES[i % RATES.len()], &wanted) != not), "{wanted}");
+                }
+            }
+        }
+
+        // The order too, and only a part of it.
+        const SORTED: Question = Question {
+            sort: Some(("text", true)),
+            most: Most::Given,
+            skip: true,
+            ..Question::new(What::Items, &RATED[0])
+        };
+        let mut sorted = TEXTS;
+        sorted.sort_by(|a, b| b.cmp(a));
+        for (take, skip) in [(100, 0), (3, 2), (0, 1), (5, 100)] {
+            let found = db.select::<Rated>(&SORTED, &[Value::Whole(take), Value::Whole(skip)]);
+            let found: Vec<String> = found.into_iter().map(|r| r.1).collect();
+            let wanted: Vec<&str> = sorted.iter().copied().skip(skip as usize).take(take as usize).collect();
+            assert_eq!(found, wanted);
+        }
+        const FIRST: Question = Question { sort: Some(("text", false)), most: Most::Given, ..Question::new(What::Items, &RATED[0]) };
+        const REST: Question = Question { skip: true, ..Question::new(What::Items, &RATED[0]) };
+        const ONE: Question = Question { most: Most::One, ..Question::new(What::Items, &RATED[0]) };
+        const ANY: Question = Question::new(What::Any, &RATED[0]);
+        assert_eq!(db.select::<Rated>(&FIRST, &[Value::Whole(2)])[1].1, "%");
+        assert_eq!(db.select::<Rated>(&REST, &[Value::Whole(10)]).len(), 2);
+        assert_eq!(db.find::<Rated>(&ONE, &[]).unwrap().0, 1);
+        assert_eq!(db.number(&ANY, &[]), 1);
+    }
+}
+
+#[cfg(feature = "far")]
+#[test]
+fn a_lost_connection_comes_back() {
+    for temp in each().into_iter().skip(1) {
+        let db = temp.open(&NOTES).unwrap();
+        add(&db, "a");
+        let Temp::Far(address, dialect) = &temp else { unreachable!() };
+        let close = if *dialect == crate::sql::Dialect::Postgres {
+            "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = current_database() AND pid <> pg_backend_pid()"
+        } else {
+            "DECLARE @s NVARCHAR(MAX) = N''; SELECT @s += N'KILL ' + CONVERT(NVARCHAR(10), session_id) + N';' FROM sys.dm_exec_sessions WHERE database_id = DB_ID() AND session_id <> @@SPID; EXEC (@s)"
+        };
+        // While nobody uses it, and halfway a unit.
+        server(address, *dialect, close);
+        assert_eq!(texts(&db), ["a"]);
+        let first = std::cell::Cell::new(true);
+        trying(|| {
+            let unit = db.begin();
+            add(&db, "b");
+            if first.replace(false) {
+                server(address, *dialect, close);
+            }
+            add(&db, "c");
+            unit.end(true);
+        });
+        assert_eq!(texts(&db), ["a", "b", "c"]);
+    }
 }
 
 #[test]
 fn a_call_to_another_server_keeps_nobody_waiting() {
-    let db = Database::in_memory(NOTES);
+    let db = Database::in_memory(&NOTES);
     let lines: Lines<()> = Lines::default();
     let (me, open) = lines.join(());
     let news = || {

@@ -15,7 +15,11 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use crate::database::{Database, Stored};
 use crate::http::Request;
 #[cfg(any(windows, feature = "database"))]
-use crate::{Problem, sqlite::Value};
+use crate::{Problem, question::{Question, Table, Value, What}};
+
+/// `tables.rs` makes it.
+#[cfg(any(windows, feature = "database"))]
+static LOGINS: Table = Table { name: crate::sql::LOGINS, columns: &[], indexes: &[], start: None };
 
 /// A password that was made unreadable.
 #[derive(Clone, PartialEq)]
@@ -105,15 +109,15 @@ pub(crate) fn finish(request: &Request, name: &str) -> Option<String> {
     let db = &wish.db;
     // A token is never used for two people.
     if let Some(old) = request.cookie(name) {
-        db.change("DELETE FROM \"blast:logins\" WHERE \"token\" = ?", &[text(&kept(old))]);
+        db.change(const { &Question::new(What::LogOut, &LOGINS) }, &[text(&kept(old))]);
     }
     let (token, age) = match wish.user {
         Some((list, id)) => {
             let token = hex(&random::<32>());
             let now = now();
-            db.change("DELETE FROM \"blast:logins\" WHERE \"until\" <= ?", &[Value::Whole(now)]);
+            db.change(const { &Question::new(What::CleanLogins, &LOGINS) }, &[Value::Whole(now)]);
             db.change(
-                "INSERT INTO \"blast:logins\" (\"token\", \"list\", \"user\", \"until\") VALUES (?, ?, ?, ?)",
+                const { &Question::new(What::LogIn, &LOGINS) },
                 &[text(&kept(&token)), text(list), Value::Whole(id as i64), Value::Whole(now + STAYS)],
             );
             (token, STAYS)
@@ -134,11 +138,6 @@ pub(crate) fn finish(_: &Request, _: &str) -> Option<String> {
 mod with_database {
     use super::*;
 
-    pub(crate) const TABLE: [&str; 2] = [
-        "CREATE TABLE IF NOT EXISTS \"blast:logins\" (\"token\" TEXT PRIMARY KEY, \"list\" TEXT NOT NULL, \"user\" INTEGER NOT NULL, \"until\" INTEGER NOT NULL) WITHOUT ROWID",
-        "CREATE INDEX IF NOT EXISTS \"blast:logins:until\" ON \"blast:logins\" (\"until\")",
-    ];
-
     /// `log in user`
     pub fn log_in(db: &Database, list: &'static str, id: u64) {
         assert!(id != 0, "`log in` got someone who is not in `{list}`: `add` comes first");
@@ -153,11 +152,11 @@ mod with_database {
     /// `needs: User user`. The question is: whose token is this, and is it still good?
     pub fn visitor<T: Stored>(
         db: &Database,
-        sql: &'static str,
+        q: &'static Question,
         token: Option<&str>,
     ) -> Result<T, Problem> {
         token
-            .and_then(|token| db.find(sql, &[text(&kept(token)), Value::Whole(now())]))
+            .and_then(|token| db.find(q, &[text(&kept(token)), Value::Whole(now())]))
             .ok_or_else(|| Problem::new(401, "log in first"))
     }
 
@@ -178,8 +177,6 @@ mod with_database {
 #[cfg(any(windows, feature = "database"))]
 pub use with_database::{log_in, log_out, visitor};
 #[cfg(any(windows, feature = "database"))]
-pub(crate) use with_database::TABLE;
-#[cfg(any(windows, feature = "database"))]
 use with_database::{kept, now, text};
 
 // ----------------------------------------------------------------------
@@ -192,7 +189,7 @@ fn hex(bytes: &[u8]) -> String {
 
 /// Bytes that nobody can guess.
 #[cfg(windows)]
-fn random<const N: usize>() -> [u8; N] {
+pub(crate) fn random<const N: usize>() -> [u8; N] {
     #[link(name = "bcryptprimitives", kind = "raw-dylib")]
     unsafe extern "system" {
         fn ProcessPrng(data: *mut u8, length: usize) -> i32;
@@ -205,7 +202,7 @@ fn random<const N: usize>() -> [u8; N] {
 }
 
 #[cfg(not(windows))]
-fn random<const N: usize>() -> [u8; N] {
+pub(crate) fn random<const N: usize>() -> [u8; N] {
     use std::io::Read;
     let mut out = [0; N];
     std::fs::File::open("/dev/urandom")

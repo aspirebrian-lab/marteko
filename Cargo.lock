@@ -65,6 +65,7 @@ version = "0.1.0"
 name = "blast-server"
 version = "0.1.0"
 dependencies = [
+ "aws-lc-rs",
  "blast",
  "libsqlite3-sys",
  "mimalloc",

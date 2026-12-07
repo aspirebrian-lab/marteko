@@ -1,0 +1,201 @@
+//! `database ShopData` in `app.settings`: where the database is.
+
+mod common;
+
+use blast_lang::analysis::analyze;
+use common::{Running, error_in, files, run};
+use std::process::Command;
+
+const APP: &str = "server Shop
+type Pen
+    Id id
+    Text name
+    Number sold
+database ShopData
+    List of Pen pens
+answer load \"/pens\"
+uses: ShopData
+returns: List of Pen
+    return pens
+";
+
+
+/// The error for this `app.settings`.
+fn wrong(settings: &str) -> String {
+    error_in(&[("app.blast", APP), ("app.settings", settings)])
+}
+
+/// The error for the place of the database.
+fn place(place: &str) -> String {
+    wrong(&format!("database ShopData = {place}\n"))
+}
+
+#[track_caller]
+fn says(said: String, part: &str) {
+    assert!(said.contains(part), "{said}");
+}
+
+#[test]
+fn rules() {
+    says(place("postgress"), "did you mean `postgres`?");
+    says(place("mongodb"), "BLAST does not know mongodb yet");
+    says(place("sql"), "write `sql server`, also for Azure SQL");
+    says(place("5"), "it can be `sqlite`, `postgres` or `sql server`");
+    says(place("sqlite \"shop.db\""), "SQLite has no address");
+    says(place("postgres 5"), "this is not a Text");
+    says(place("postgres secret \"a_b\""), "this cannot be the name of a secret");
+    for address in ["postgres://me:hunter2@host/shop", "Server=a;User Id=me;Password=hunter2", "Server=a;PWD = x"] {
+        let said = place(&format!("postgres \"{address}\""));
+        says(said.clone(), "there is a password in this address");
+        assert!(!said.contains("hunter2"), "{said}");
+    }
+    says(wrong("database ShopData\n"), "where is ShopData? | write `database ShopData = sqlite`");
+    says(wrong("environments: dev, prd\ndatabase ShopData\n    dev = sqlite\n"), "where is ShopData for prd?");
+    says(wrong("environments: dev, prd\ndatabase ShopData\n    prod = sqlite\n"), "did you mean `prd`?");
+    says(wrong("database Other = sqlite\n"), "there is no database `Other` | the database of this server is called `ShopData`");
+    says(wrong("database shop = sqlite\n"), "expected the name of the database here");
+    says(wrong("database ShopData = sqlite\ndatabase ShopData = sqlite\n"), "the place of ShopData is here already");
+    says(wrong("database ShopData\n    List of Pen pens\n"), "its lists belong in a .blast file");
+    let none = "server Shop\nanswer load \"/x\"\nreturns: Number\n    return 1\n";
+    says(error_in(&[("app.blast", none), ("app.settings", "database ShopData = sqlite\n")]), "describe it in a .blast file first");
+    let local = |text: &str| {
+        error_in(&[("app.blast", APP), ("app.settings", "database ShopData = postgres\n"), ("app.local.settings", text)])
+    };
+    says(local("ShopData\n    adress = \"a\"\n"), "write `address = \"...\"`");
+    says(local("ShopData\n    address = 5\n"), "this is not a Text");
+}
+
+#[test]
+fn every_environment_has_its_own_place() {
+    let settings = "environments: dev, tst, prd\ndatabase ShopData\n    dev = sqlite\n    tst = postgres \"postgres://host/shop\"\n    prd = sql server secret \"shop\"\n";
+
+    let compiled = blast_lang::compile_app(&files(&[("app.blast", APP), ("app.settings", settings)])).unwrap();
+
+    assert!(compiled.file && compiled.postgres && compiled.sqlserver && compiled.secrets);
+    let part = r#"database("ShopData", &[(None, ::blast_server::Setting::Outside), (Some(::blast_server::Place::Postgres), ::blast_server::Setting::Is("postgres://host/shop")), (Some(::blast_server::Place::SqlServer), ::blast_server::Setting::Secret("shop"))])"#;
+    assert!(compiled.rust.contains(part), "{}", compiled.rust);
+
+    // One place, and the address of somebody's own computer.
+    let local = "ShopData\n    address = \"postgres://me:hunter2@localhost/shop\"\n";
+    let list = files(&[("app.blast", APP), ("app.settings", "database ShopData = postgres\n"), ("app.local.settings", local)]);
+    let compiled = blast_lang::compile_app(&list).unwrap();
+    assert!(!compiled.file && compiled.postgres && !compiled.sqlserver && !compiled.secrets);
+    assert_eq!(compiled.local_settings[0].0, "ShopData__address");
+    assert!(!compiled.rust.contains("hunter2"));
+
+    // Without a place it is a file.
+    let compiled = blast_lang::compile_app(&files(&[("app.blast", APP)])).unwrap();
+    assert!(compiled.file && !compiled.postgres && !compiled.sqlserver);
+}
+
+const COUNTER: &str = "class Counter
+input: Number size
+keep: size
+function more
+    set size to size + 1
+";
+
+/// A database on another computer takes longer, and can ask for everything again.
+#[test]
+fn memory_and_a_far_database() {
+    let app = |code: &str| format!("{APP}one for everyone: Counter with size 0\n{code}");
+    let both = app("answer post \"/x\"\nuses: ShopData, Counter counter\n    add new Pen with name \"a\", sold 0 to pens\n    in counter more\n");
+    let begins = |settings: &str| {
+        let list = files(&[("app.blast", &both), ("counter.blast", COUNTER), ("app.settings", settings)]);
+        let rust = blast_lang::compile_files(&list).unwrap_or_else(|e| panic!("{e:?}"));
+        (rust.matches(".begin()").count(), rust.matches(".begin_once()").count())
+    };
+    assert_eq!(begins("database ShopData = sqlite\n"), (1, 0));
+    assert_eq!(begins("database ShopData = postgres\n"), (0, 1));
+
+    let locked = COUNTER.replace("keep:", "uses: ShopData\nkeep:").replace("size + 1", "count of pens");
+    let list = |settings: &'static str| [("app.blast", both.clone()), ("counter.blast", locked.clone()), ("app.settings", settings.to_string())];
+    let near = list("database ShopData = sqlite\n");
+    let near = near.each_ref().map(|(n, t)| (*n, t.as_str()));
+    assert_eq!(analyze(files(&near)).error, None);
+    let far = list("database ShopData = postgres\n");
+    let far = far.each_ref().map(|(n, t)| (*n, t.as_str()));
+    says(error_in(&far), "a database on another computer");
+}
+
+#[test]
+fn tests_need_no_server() {
+    let test = "test \"it adds\"\nuses: ShopData\n    act\n        add new Pen with name \"a\", sold 1 to pens\n    assert\n        count of pens is 1\n";
+    let list = [("app.blast", APP), ("tests.blast", test), ("app.settings", "database ShopData = postgres secret \"x\"\n")];
+
+    let (said, code) = run("places", &list);
+
+    assert_eq!(code, 0, "{said}");
+}
+
+/// Many visitors at once, in a real database. `BLAST_TEST_POSTGRES` and
+/// `BLAST_TEST_SQLSERVER` say where it is.
+fn in_a_real_one(kind: &str, outside: &str) {
+    let Ok(address) = std::env::var(outside) else {
+        return;
+    };
+    let pens = format!("pens_{}", std::process::id());
+    let code = "answer post \"/sell/{wanted}\"
+input: Text wanted
+uses: ShopData
+returns: Pen
+    Pen pen = find in pens where name is wanted
+        if nothing
+            Pen made = new Pen with name wanted, sold 1
+            add made to pens
+            return made
+    set sold of pen to sold of pen + 1
+    update pen in pens
+    return pen
+answer post \"/break\"
+uses: ShopData
+    Pen pen = new Pen with name \"gone\", sold 0
+    add pen to pens
+    Pen twice = new Pen with name \"twice\", sold 0, id id of pen
+    add twice to pens
+answer load \"/big\"
+input: Number size
+uses: ShopData
+returns: List of Pen
+    List of Pen found =
+        from pens
+        where sold is at least size
+        sort by name, z to a
+        take 2
+    return found
+";
+    let code = format!("{APP}{code}").replace("pens", &pens).replace(&format!("/{pens}"), "/pens");
+    let settings = format!("database ShopData = {kind}\n");
+    let exe = Running::build(&kind.replace(' ', "-"), &files(&[("app.blast", &code), ("app.settings", &settings)]));
+    let data = std::env::temp_dir();
+
+    // Without an address it says what is missing.
+    let out = Command::new(&exe).env_remove("ShopData__address").output().unwrap();
+    let said = String::from_utf8(out.stderr).unwrap();
+    assert!(said.contains("address of ShopData") && said.contains("ShopData__address"), "{said}");
+
+    let server = Running::launch_with(&exe, &data, &[("ShopData__address", &address)]);
+    std::thread::scope(|s| {
+        for _ in 0..8 {
+            s.spawn(|| {
+                for i in 0..20 {
+                    let said = server.ask("POST", ["/sell/red", "/sell/blue"][i % 2], "");
+                    assert!(said.starts_with("200 "), "{said}");
+                }
+            });
+        }
+    });
+    assert!(server.ask("POST", "/break", "").starts_with("500 "));
+    drop(server);
+
+    let server = Running::launch_with(&exe, &data, &[("ShopData__address", &address)]);
+    let all = server.ask("GET", "/pens", "");
+    assert_eq!((all.matches("\"sold\":80").count(), all.matches("\"id\"").count()), (2, 2), "{all}");
+    assert!(server.ask("GET", "/big?size=80", "").find("red") < server.ask("GET", "/big?size=80", "").find("blue"));
+    assert_eq!(server.ask("GET", "/big?size=81", ""), "200 []");
+}
+
+#[test]
+fn in_postgres() {
+    in_a_real_one("postgres", "BLAST_TEST_POSTGRES");
+}

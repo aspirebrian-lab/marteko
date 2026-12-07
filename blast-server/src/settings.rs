@@ -8,6 +8,7 @@
 use std::collections::HashMap;
 
 use crate::login::sha512;
+use crate::place::Place;
 
 /// A text that is never shown or sent.
 #[derive(Clone, Default, PartialEq)]
@@ -91,6 +92,9 @@ impl SettingType for Secret {
 
 /// Gives the secret with this name, or says what went wrong.
 type Vault = Box<dyn FnMut(&str) -> Result<String, String>>;
+
+/// `Place::Postgres` or `Place::SqlServer`: it still needs the address.
+type FarPlace = fn(String) -> Place;
 
 pub struct Settings {
     /// Which value of every setting. `None`: the environment is not known.
@@ -185,6 +189,14 @@ impl Settings {
         };
         self.wrong.push(format!("{name} of {group}: {why}"));
         T::default()
+    }
+
+    /// Where the database is. `None` in front: in a file.
+    pub fn database(&mut self, name: &str, places: &[(Option<FarPlace>, Setting)]) -> Place {
+        let Some((Some(kind), address)) = self.at.map(|at| places[at]) else {
+            return Place::Sqlite;
+        };
+        kind(self.get::<String>(name, "address", &vec![address; places.len()]))
     }
 
     /// The value as text, and where it was.

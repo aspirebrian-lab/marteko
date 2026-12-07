@@ -1,9 +1,9 @@
-//! Questions about a list of the database, in SQL.
+//! Questions about a list of the database.
 //!
 //! Everything is checked by the normal code first, so an error is the same as for
-//! any other list. Then each `where`, `sort by`, `take` and `skip` goes into SQL as
-//! long as it means exactly the same there. At the first one that does not fit,
-//! Rust goes on with what SQL found.
+//! any other list. Then each `where`, `sort by`, `take` and `skip` goes into the question
+//! (`blast-server/src/question.rs`) as long as every database can do exactly the same. At
+//! the first one that does not fit, Rust goes on with what the database found.
 //!
 //! Which fields a program searches by is known here too, so the compiler also says
 //! which indexes the database needs.
@@ -11,52 +11,69 @@
 use super::super::*;
 use super::DATA;
 
-/// A piece of SQL. Every value that comes from the program is a `?`, so it can
-/// never be read as SQL.
-#[derive(Default)]
-struct Sql {
-    text: String,
-    /// Rust code for each `?`.
+/// Rust code for something that is true or not, or for one side of a comparison. Every
+/// value that comes from the program stays apart, so it can never be read as SQL.
+struct Piece {
+    code: String,
+    /// Rust code for each `Given` in it.
     values: Vec<String>,
 }
 
-impl Sql {
-    fn new(text: impl Into<String>) -> Sql {
-        Sql { text: text.into(), values: Vec::new() }
-    }
-
-    /// Rust code for a call with this question.
-    fn ask(&self, function: &str) -> String {
-        format!("self.{DATA}.{function}({:?}, &[{}])", self.text, self.values.join(", "))
+impl Piece {
+    fn new(code: impl Into<String>) -> Piece {
+        Piece { code: code.into(), values: Vec::new() }
     }
 }
 
-/// Rust code for the items that SQL finds, their type, and the steps that are left.
-type InSql<'a> = (String, Type, &'a [Step]);
+/// What the program wants to know.
+#[derive(Default)]
+struct Ask {
+    /// Rust code. All of them must be true.
+    tests: Vec<String>,
+    /// More fields of the question, with a comma behind each.
+    more: String,
+    values: Vec<String>,
+}
+
+/// Rust code for the items that the database finds, their type, and the steps that are left.
+type Found<'a> = (String, Type, &'a [Step]);
 
 /// One side of a comparison.
 enum Side {
     /// A field of the item.
     Column(String),
     /// Something that is the same for every item.
-    Fixed(Sql),
+    Fixed(Piece),
 }
 
 impl Side {
-    fn sql(self) -> Sql {
+    fn piece(self) -> Piece {
         match self {
-            Side::Column(name) => Sql::new(quoted(&name)),
-            Side::Fixed(sql) => sql,
+            Side::Column(name) => Piece::new(format!("{Q}::Side::Field({name:?})")),
+            Side::Fixed(piece) => piece,
         }
     }
 }
 
-/// A name in SQL. A BLAST name has no quotes in it.
-fn quoted(name: &str) -> String {
-    format!("\"{name}\"")
+/// The name that the generated code has for `blast_server`: a program can have a type
+/// `Question` itself.
+pub(super) const Q: &str = "__ask";
+
+/// How a type is stored.
+pub(super) fn kind(ty: &Type) -> String {
+    let kind = match ty {
+        Type::Number | Type::Id => "Whole",
+        Type::Decimal => "Decimal",
+        Type::Boolean => "Boolean",
+        Type::Text => "Text",
+        Type::Password => "Password",
+        Type::List(_) => "List",
+        _ => "Type",
+    };
+    format!("{Q}::ColumnKind::{kind}")
 }
 
-/// The Rust code for one `?`.
+/// The Rust code for one value.
 fn value(code: &str) -> String {
     format!("({code}).value()")
 }
@@ -83,36 +100,57 @@ impl Compiler {
         self.list_named(n).cloned()
     }
 
-    pub(super) fn select_from(&self, list: &str, item: &str) -> String {
-        let fields = self.stored_fields(item);
-        let columns: Vec<String> = fields.iter().map(|(n, _)| quoted(n)).collect();
-        format!("SELECT {} FROM {}", columns.join(", "), quoted(list))
+    /// Rust code for a question. `what` is a `What`.
+    pub(super) fn question(&self, what: &str, list: &str, ask: &str) -> String {
+        let lists = self.database.iter().flat_map(|d| &d.lists);
+        let at = lists.into_iter().position(|(n, _)| n == list).expect("it is a list of the database");
+        let new = format!("{Q}::Question::new({Q}::What::{what}, &__TABLES[{at}])");
+        let all = if ask.is_empty() { new } else { format!("{Q}::Question {{ {ask}..{new} }}") };
+        format!("const {{ &{all} }}")
+    }
+
+    /// Rust code that asks it.
+    fn ask_for(&self, function: &str, what: &str, list: &str, ask: &Ask) -> String {
+        let tests = match ask.tests.join(", ") {
+            none if none.is_empty() => none,
+            tests => format!("tests: &[{tests}], "),
+        };
+        let question = self.question(what, list, &format!("{tests}{}", ask.more));
+        format!("self.{DATA}.{function}({question}, &[{}])", ask.values.join(", "))
+    }
+
+    fn ask_items(&self, list: &str, item: &str, ask: &Ask) -> String {
+        self.ask_for(&format!("select::<{item}>"), "Items", list, ask)
+    }
+
+    fn ask_one(&self, list: &str, item: &str, mut ask: Ask) -> String {
+        ask.more.push_str(&format!("most: {Q}::Most::One, "));
+        self.ask_for(&format!("find::<{item}>"), "Items", list, &ask)
     }
 
     /// Rust code that reads the whole list.
     pub(super) fn everything(&self, list: &str, item: &str) -> String {
-        let text = self.select_from(list, item) + " ORDER BY \"id\"";
-        Sql::new(text).ask(&format!("select::<{item}>"))
+        self.ask_items(list, item, &Ask::default())
     }
 
     // ------------------------------------------------------------------
     // Conditions
     // ------------------------------------------------------------------
 
-    /// One side of a comparison, if it fits in SQL. `v` is the Rust name of the
+    /// One side of a comparison, if it fits in a question. `v` is the Rust name of the
     /// item, whose fields are in scope now.
     fn side(&mut self, expr: &Expr, v: &str, want: Option<&Type>) -> Option<(Side, Type)> {
         let (code, ty) = match &expr.kind {
             ExprKind::Number(_) | ExprKind::Bool(_) | ExprKind::Decimal(_) => {
                 let (code, ty) = self.expr(expr, want).ok()?;
                 // A fixed number is part of the question itself.
-                let text = match &expr.kind {
-                    ExprKind::Number(n) if ty != Type::Decimal => Some(n.to_string()),
-                    ExprKind::Bool(b) => Some(i32::from(*b).to_string()),
+                let fixed = match &expr.kind {
+                    ExprKind::Number(n) if ty != Type::Decimal => Some(format!("{Q}::Side::Whole({n})")),
+                    ExprKind::Bool(b) => Some(format!("{Q}::Side::Boolean({b})")),
                     _ => None,
                 };
-                if let Some(text) = text {
-                    return Some((Side::Fixed(Sql::new(text)), ty));
+                if let Some(fixed) = fixed {
+                    return Some((Side::Fixed(Piece::new(fixed)), ty));
                 }
                 (code, ty)
             }
@@ -141,25 +179,25 @@ impl Compiler {
             }
             _ => return None,
         };
-        let fixed = Sql { text: "?".into(), values: vec![value(&code)] };
+        let fixed = Piece { code: format!("{Q}::Side::Given"), values: vec![value(&code)] };
         ty.printable().then_some((Side::Fixed(fixed), ty))
     }
 
-    /// A condition in SQL. `None` when Rust has to look at every item. A field that
+    /// A condition as a `Test`. `None` when Rust has to look at every item. A field that
     /// can be missing never gets here, so every part is true or false.
-    fn sql_condition(&mut self, cond: &Expr, v: &str) -> Option<Sql> {
+    fn test_of(&mut self, cond: &Expr, v: &str) -> Option<Piece> {
         match &cond.kind {
             ExprKind::And(x, y) | ExprKind::Or(x, y) => {
-                let word = if matches!(cond.kind, ExprKind::And(..)) { "AND" } else { "OR" };
-                let (x, y) = (self.sql_condition(x, v)?, self.sql_condition(y, v)?);
-                Some(Sql {
-                    text: format!("({} {word} {})", x.text, y.text),
+                let word = if matches!(cond.kind, ExprKind::And(..)) { "And" } else { "Or" };
+                let (x, y) = (self.test_of(x, v)?, self.test_of(y, v)?);
+                Some(Piece {
+                    code: format!("{Q}::Test::{word}(&{}, &{})", x.code, y.code),
                     values: [x.values, y.values].concat(),
                 })
             }
             ExprKind::Not(x) => {
-                let x = self.sql_condition(x, v)?;
-                Some(Sql { text: format!("(NOT {})", x.text), ..x })
+                let x = self.test_of(x, v)?;
+                Some(Piece { code: format!("{Q}::Test::Not(&{})", x.code), ..x })
             }
             ExprKind::Compare(op, left, right) => {
                 let (left, lty) = self.side(left, v, None)?;
@@ -167,37 +205,33 @@ impl Compiler {
                 if lty != rty {
                     return None;
                 }
-                let (left, right) = (left.sql(), right.sql());
-                let (l, r) = (left.text, right.text);
-                let text = match op {
-                    Cmp::Is => format!("({l} = {r})"),
-                    Cmp::IsNot => format!("({l} <> {r})"),
-                    Cmp::MoreThan => format!("({l} > {r})"),
-                    Cmp::LessThan => format!("({l} < {r})"),
-                    Cmp::AtLeast => format!("({l} >= {r})"),
-                    Cmp::AtMost => format!("({l} <= {r})"),
-                    // `instr` says where a text starts: 1 is the first letter.
-                    Cmp::Contains => format!("(instr({l}, {r}) > 0)"),
-                    Cmp::StartsWith => format!("(instr({l}, {r}) = 1)"),
+                let how = match op {
+                    Cmp::Is => "Is",
+                    Cmp::IsNot => "IsNot",
+                    Cmp::MoreThan => "MoreThan",
+                    Cmp::LessThan => "LessThan",
+                    Cmp::AtLeast => "AtLeast",
+                    Cmp::AtMost => "AtMost",
+                    Cmp::Contains => "Contains",
+                    Cmp::StartsWith => "StartsWith",
                     Cmp::EndsWith => return None,
                 };
-                // Rust knows a Decimal that is not a number, and SQL makes that null:
-                // it is not the same as anything, and not more or less.
-                let text = match lty {
-                    Type::Decimal => format!("ifnull({text}, {})", i32::from(*op == Cmp::IsNot)),
-                    _ => text,
-                };
-                Some(Sql { text, values: [left.values, right.values].concat() })
+                let (left, right) = (left.piece(), right.piece());
+                Some(Piece {
+                    code: compare(how, &left.code, &right.code, &lty),
+                    values: [left.values, right.values].concat(),
+                })
             }
             ExprKind::IsEmpty(x, negated) => match self.side(x, v, None)? {
                 (Side::Column(name), Type::Text) => {
-                    let symbol = if *negated { "<>" } else { "=" };
-                    Some(Sql::new(format!("({} {symbol} '')", quoted(&name))))
+                    let how = if *negated { "IsNot" } else { "Is" };
+                    let column = Side::Column(name).piece().code;
+                    Some(Piece::new(compare(how, &column, &format!("{Q}::Side::Empty"), &Type::Text)))
                 }
                 _ => None,
             },
             ExprKind::Name(_) | ExprKind::Field(..) => match self.side(cond, v, None)? {
-                (Side::Column(name), Type::Boolean) => Some(Sql::new(format!("({} <> 0)", quoted(&name)))),
+                (Side::Column(name), Type::Boolean) => Some(Piece::new(format!("{Q}::Test::Is({name:?})"))),
                 _ => None,
             },
             _ => None,
@@ -220,26 +254,24 @@ impl Compiler {
         }
     }
 
-    /// Conditions about the items of a stored list, which are checked already, as
-    /// ` WHERE ...`. `true`: SQL does all of it. Otherwise SQL only leaves out
-    /// items that do not fit anyway.
-    fn sql_where(&mut self, list: &str, item: &str, conditions: &[&Expr]) -> (Sql, bool) {
+    /// Conditions about the items of a stored list, which are checked already. `true`: the
+    /// database does all of it. Otherwise it only leaves out items that do not fit anyway.
+    fn tests(&mut self, list: &str, item: &str, conditions: &[&Expr]) -> (Ask, bool) {
         // Editors know these names already.
         let on = std::mem::replace(&mut self.index.on, false);
         let v = self.enter_item(&Type::Named(item.into(), Vec::new()));
         let mut all = Vec::new();
         conditions.iter().for_each(|c| parts(c, &mut all));
         let mut whole = true;
-        let mut texts = Vec::new();
-        let mut values = Vec::new();
+        let mut ask = Ask::default();
         let mut searched: Vec<(String, Type)> = Vec::new();
         for cond in all {
-            let Some(sql) = self.sql_condition(cond, &v) else {
+            let Some(test) = self.test_of(cond, &v) else {
                 whole = false;
                 continue;
             };
-            texts.push(sql.text);
-            values.extend(sql.values);
+            ask.tests.push(test.code);
+            ask.values.extend(test.values);
             searched.extend(self.searched_field(cond, &v));
         }
         self.leave_item();
@@ -252,12 +284,7 @@ impl Compiler {
             let fields: BTreeSet<String> = searched.into_iter().map(|(n, _)| n).collect();
             self.indexes.insert((list.to_string(), fields.into_iter().collect()));
         }
-        let text = if texts.is_empty() {
-            String::new()
-        } else {
-            format!(" WHERE {}", texts.join(" AND "))
-        };
-        (Sql { text, values }, whole)
+        (ask, whole)
     }
 
     // ------------------------------------------------------------------
@@ -277,23 +304,20 @@ impl Compiler {
         };
         let (list, item) = self.stored_list(source)?;
         let ty = Type::Named(item.clone(), Vec::new());
-        let select = self.select_from(&list, &item);
         let Some(cond) = cond else {
-            let order = if matches!(expr.kind, ExprKind::First(_)) { "" } else { " DESC" };
-            let sql = Sql::new(format!("{select} ORDER BY \"id\"{order} LIMIT 1"));
-            return Some(Ok((sql.ask(&format!("find::<{item}>")), ty)));
+            let more = if matches!(expr.kind, ExprKind::First(_)) { "" } else { "sort: Some((\"id\", true)), " };
+            let ask = Ask { more: more.into(), ..Ask::default() };
+            return Some(Ok((self.ask_one(&list, &item, ask), ty)));
         };
         let (v, c) = match self.item_condition(&ty, cond) {
             Ok(code) => code,
             Err(e) => return Some(Err(e)),
         };
-        let (mut sql, whole) = self.sql_where(&list, &item, &[cond]);
-        sql.text = format!("{select}{} ORDER BY \"id\"", sql.text);
+        let (ask, whole) = self.tests(&list, &item, &[cond]);
         let code = if whole {
-            sql.text.push_str(" LIMIT 1");
-            sql.ask(&format!("find::<{item}>"))
+            self.ask_one(&list, &item, ask)
         } else {
-            format!("{}.into_iter().find(|{v}| {c})", sql.ask(&format!("select::<{item}>")))
+            format!("{}.into_iter().find(|{v}| {c})", self.ask_items(&list, &item, &ask))
         };
         Some(Ok((code, ty)))
     }
@@ -317,7 +341,7 @@ impl Compiler {
         let (list, item) = self.stored_list(source)?;
         Some(match cond {
             Some(cond) => self.ask_where(expr, &list, &item, cond),
-            None => ask_all(expr, &quoted(&list)),
+            None => self.ask_all(expr, &list),
         })
     }
 
@@ -329,31 +353,25 @@ impl Compiler {
         cond: &Expr,
     ) -> Result<(String, Type), Error> {
         let (v, c) = self.item_condition(&Type::Named(item.into(), Vec::new()), cond)?;
-        let (mut sql, whole) = self.sql_where(list, item, &[cond]);
-        let table = quoted(list);
-        let select = format!("select::<{item}>");
+        let (mut ask, whole) = self.tests(list, item, &[cond]);
         Ok(match &expr.kind {
             ExprKind::All(..) if whole => {
-                let cond = sql.text.trim_start_matches(" WHERE ");
-                sql.text = format!("SELECT EXISTS(SELECT 1 FROM {table} WHERE NOT ({cond}))");
-                (format!("({} == 0)", sql.ask("number")), Type::Boolean)
+                // Is there one that does not fit?
+                let all = std::mem::take(&mut ask.tests).into_iter();
+                let all = all.reduce(|a, b| format!("{Q}::Test::And(&{a}, &{b})")).expect("there is a condition");
+                ask.tests.push(format!("{Q}::Test::Not(&{all})"));
+                (format!("({} == 0)", self.ask_for("number", "Any", list, &ask)), Type::Boolean)
             }
             ExprKind::All(..) => {
                 // It is about the items that do not fit too.
-                let items = Sql::new(self.select_from(list, item)).ask(&select);
-                (format!("{items}.iter().all(|{v}| {c})"), Type::Boolean)
+                (format!("{}.iter().all(|{v}| {c})", self.everything(list, item)), Type::Boolean)
             }
             ExprKind::Any(..) if whole => {
-                sql.text = format!("SELECT EXISTS(SELECT 1 FROM {table}{})", sql.text);
-                (format!("({} != 0)", sql.ask("number")), Type::Boolean)
+                (format!("({} != 0)", self.ask_for("number", "Any", list, &ask)), Type::Boolean)
             }
-            _ if whole => {
-                sql.text = format!("SELECT COUNT(*) FROM {table}{}", sql.text);
-                (sql.ask("number"), Type::Number)
-            }
+            _ if whole => (self.ask_for("number", "Count", list, &ask), Type::Number),
             kind => {
-                sql.text = self.select_from(list, item) + &sql.text;
-                let items = sql.ask(&select);
+                let items = self.ask_items(list, item, &ask);
                 if matches!(kind, ExprKind::Any(..)) {
                     (format!("{items}.iter().any(|{v}| {c})"), Type::Boolean)
                 } else {
@@ -361,6 +379,21 @@ impl Compiler {
                 }
             }
         })
+    }
+
+    /// A question about a whole list.
+    fn ask_all(&self, expr: &Expr, list: &str) -> Result<(String, Type), Error> {
+        let all = Ask::default();
+        let symbol = match &expr.kind {
+            ExprKind::Count(_) => return Ok((self.ask_for("number", "Count", list, &all), Type::Number)),
+            ExprKind::NextId(_) => {
+                return Err(err(expr, "the database gives every item its id")
+                    .help("leave it out of `new`; after `add`, it is filled in"));
+            }
+            ExprKind::IsEmpty(_, true) => "!=",
+            _ => "==",
+        };
+        Ok((format!("({} {symbol} 0)", self.ask_for("number", "Any", list, &all)), Type::Boolean))
     }
 
     /// `messages contains message`
@@ -371,34 +404,32 @@ impl Compiler {
     ) -> Option<Result<(String, Type), Error>> {
         let (list, item) = self.stored_list(list)?;
         let code = self.expect(wanted, &Type::Named(item.clone(), Vec::new()));
-        let sql = Sql {
-            text: self.select_from(&list, &item) + " WHERE \"id\" = ?",
-            values: vec![value("__wanted.id")],
-        };
-        let found = sql.ask(&format!("find::<{item}>"));
+        let same = compare("Is", &format!("{Q}::Side::Field(\"id\")"), &format!("{Q}::Side::Given"), &Type::Id);
+        let ask = Ask { tests: vec![same], values: vec![value("__wanted.id")], ..Ask::default() };
+        let found = self.ask_one(&list, &item, ask);
         Some(code.map(|code| {
             let code = format!("{{ let __wanted = {code}; {found}.as_ref() == Some(&__wanted) }}");
             (code, Type::Boolean)
         }))
     }
 
-    /// `from messages`, with as many of its steps as fit in SQL: Rust code for what
+    /// `from messages`, with as many of its steps as the database can do: Rust code for what
     /// they give, the type of the items, and the steps that are left.
     pub(in super::super) fn stored_query<'a>(
         &mut self,
         source: &Expr,
         steps: &'a [Step],
-    ) -> Option<Result<InSql<'a>, Error>> {
+    ) -> Option<Result<Found<'a>, Error>> {
         let (list, item) = self.stored_list(source)?;
-        Some(self.steps_in_sql(&list, &item, steps))
+        Some(self.first_steps(&list, &item, steps))
     }
 
-    fn steps_in_sql<'a>(
+    fn first_steps<'a>(
         &mut self,
         list: &str,
         item: &str,
         steps: &'a [Step],
-    ) -> Result<InSql<'a>, Error> {
+    ) -> Result<Found<'a>, Error> {
         let ty = Type::Named(item.into(), Vec::new());
         let mut wheres: Vec<&Expr> = Vec::new();
         let mut order = None;
@@ -436,33 +467,26 @@ impl Compiler {
             done += 1;
         }
         // All of them together, so one index can serve them all.
-        let (mut sql, _) = self.sql_where(list, item, &wheres);
-        // Items that are equal stay in the order of their ids.
-        let order = match order {
-            Some((name, down)) => {
-                let down = if down { " DESC" } else { "" };
-                let then = if name == "id" { "" } else { ", \"id\"" };
-                format!("{}{down}{then}", quoted(&name))
-            }
-            None => quoted("id"),
-        };
-        sql.text = format!("{}{} ORDER BY {order}", self.select_from(list, item), sql.text);
-        if take.is_some() || skip.is_some() {
-            sql.text.push_str(if take.is_some() { " LIMIT ?" } else { " LIMIT -1" });
-            if skip.is_some() {
-                sql.text.push_str(" OFFSET ?");
-            }
-            // Below 0 is 0, like for other lists.
-            let numbers = take.into_iter().chain(skip);
-            sql.values.extend(numbers.map(|n| value(&format!("({n}).max(0)"))));
+        let (mut ask, _) = self.tests(list, item, &wheres);
+        if let Some((name, down)) = order {
+            write!(ask.more, "sort: Some(({name:?}, {down})), ").unwrap();
         }
-        Ok((sql.ask(&format!("select::<{item}>")), ty, &steps[done..]))
+        if take.is_some() {
+            write!(ask.more, "most: {Q}::Most::Given, ").unwrap();
+        }
+        if skip.is_some() {
+            ask.more.push_str("skip: true, ");
+        }
+        // Below 0 is 0, like for other lists.
+        let numbers = take.into_iter().chain(skip);
+        ask.values.extend(numbers.map(|n| value(&format!("({n}).max(0)"))));
+        Ok((self.ask_items(list, item, &ask), ty, &steps[done..]))
     }
 
-    /// Does SQL understand all of this condition?
+    /// Can the database do all of this condition?
     fn fits(&mut self, item: &str, cond: &Expr) -> bool {
         let v = self.enter_item(&Type::Named(item.into(), Vec::new()));
-        let fits = self.sql_condition(cond, &v).is_some();
+        let fits = self.test_of(cond, &v).is_some();
         self.leave_item();
         fits
     }
@@ -470,13 +494,6 @@ impl Compiler {
     // ------------------------------------------------------------------
     // Changes
     // ------------------------------------------------------------------
-
-    /// The fields of a new item, in the order of `Stored::values`.
-    pub(super) fn insert_into(&self, list: &str, item: &str) -> String {
-        let columns: Vec<String> = self.stored_fields(item).iter().map(|(n, _)| quoted(n)).collect();
-        let marks = vec!["?"; columns.len()].join(", ");
-        format!("INSERT INTO {} ({}) VALUES ({marks})", quoted(list), columns.join(", "))
-    }
 
     /// `add message to messages`. When `message` is a name, it has its id after this.
     pub(in super::super) fn stored_add(
@@ -487,7 +504,7 @@ impl Compiler {
     ) -> Option<Result<String, Error>> {
         let (list, item) = self.stored_list(list)?;
         let ty = Type::Named(item.clone(), Vec::new());
-        let sql = self.insert_into(&list, &item);
+        let q = self.question("Add", &list, "");
         let mut out = String::new();
         for new in items {
             let code = match self.expect(new, &ty) {
@@ -495,9 +512,9 @@ impl Compiler {
                 Err(e) => return Some(Err(e)),
             };
             let line = match self.own_name(new, &ty) {
-                Some(path) => format!("self.{DATA}.add({sql:?}, &mut {path});"),
+                Some(path) => format!("self.{DATA}.add({q}, &mut {path});"),
                 None => format!(
-                    "{{ let mut __new: {item} = {code}; self.{DATA}.add({sql:?}, &mut __new); }}"
+                    "{{ let mut __new: {item} = {code}; self.{DATA}.add({q}, &mut __new); }}"
                 ),
             };
             writeln!(out, "{pad}{line}").unwrap();
@@ -526,18 +543,11 @@ impl Compiler {
             Ok(code) => code,
             Err(e) => return Some(Err(e)),
         };
-        // `Stored::values` starts with the id. With no other field, nothing changes.
-        let fields = self.stored_fields(&item);
-        let mut set: Vec<String> =
-            fields.iter().enumerate().map(|(i, (n, _))| format!("{} = ?{}", quoted(n), i + 1)).collect();
-        if set.len() > 1 {
-            set.remove(0);
-        }
-        let sql = format!("UPDATE {} SET {} WHERE \"id\" = ?1", quoted(&list), set.join(", "));
+        let q = self.question("Update", &list, "");
         Some(Ok(match self.own_name(new, &ty) {
-            Some(path) => format!("{pad}self.{DATA}.update({sql:?}, &{path});\n"),
+            Some(path) => format!("{pad}self.{DATA}.update({q}, &{path});\n"),
             None => {
-                format!("{pad}{{ let __new: {item} = {code}; self.{DATA}.update({sql:?}, &__new); }}\n")
+                format!("{pad}{{ let __new: {item} = {code}; self.{DATA}.update({q}, &__new); }}\n")
             }
         }))
     }
@@ -551,11 +561,9 @@ impl Compiler {
     ) -> Option<Result<String, Error>> {
         let (list, item) = self.stored_list(list)?;
         let code = self.expect(gone, &Type::Named(item, Vec::new()));
-        let sql = Sql {
-            text: format!("DELETE FROM {} WHERE \"id\" = ?", quoted(&list)),
-            values: vec![value("__gone.id")],
-        };
-        Some(code.map(|code| format!("{pad}{{ let __gone = {code}; {}; }}\n", sql.ask("change"))))
+        let ask = Ask { values: vec![value("__gone.id")], ..Ask::default() };
+        let remove = self.ask_for("change", "Remove", &list, &ask);
+        Some(code.map(|code| format!("{pad}{{ let __gone = {code}; {remove}; }}\n")))
     }
 }
 
@@ -564,20 +572,7 @@ fn of_item(path: &str, v: &str) -> bool {
     path.starts_with(&format!("{v}.")) || path.starts_with(&format!("(*{v})"))
 }
 
-/// A question about a whole table.
-fn ask_all(expr: &Expr, table: &str) -> Result<(String, Type), Error> {
-    let symbol = match &expr.kind {
-        ExprKind::Count(_) => {
-            let sql = Sql::new(format!("SELECT COUNT(*) FROM {table}"));
-            return Ok((sql.ask("number"), Type::Number));
-        }
-        ExprKind::NextId(_) => {
-            return Err(err(expr, "the database gives every item its id")
-                .help("leave it out of `new`; after `add`, it is filled in"));
-        }
-        ExprKind::IsEmpty(_, true) => "!=",
-        _ => "==",
-    };
-    let some = Sql::new(format!("SELECT EXISTS(SELECT 1 FROM {table})"));
-    Ok((format!("({} {symbol} 0)", some.ask("number")), Type::Boolean))
+/// Rust code for a comparison.
+fn compare(how: &str, left: &str, right: &str, ty: &Type) -> String {
+    format!("{Q}::Test::Compare({Q}::Compare::{how}, {left}, {right}, {})", kind(ty))
 }
