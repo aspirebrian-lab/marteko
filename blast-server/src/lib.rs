@@ -6,6 +6,7 @@
 //! - `live.rs`: who listens to live news
 //! - `docs.rs`: `/docs` and `/openapi.json`, made from the same description
 //! - `database.rs` and `sqlite.rs`: lists that are kept in a file
+//! - `login.rs`: who is it, and passwords
 //! - `rules.rs`: what a field must be like, such as `is not empty`
 //! - this file: finds the answer for a request and checks what arrives
 //!
@@ -19,6 +20,7 @@ mod database_tests;
 mod docs;
 mod http;
 mod live;
+mod login;
 mod rules;
 #[cfg(windows)]
 mod shared;
@@ -29,6 +31,7 @@ mod tests;
 #[cfg(any(not(windows), test))]
 mod threads;
 
+use std::any::Any;
 use std::collections::HashMap;
 use std::sync::{Arc, PoisonError, RwLock, RwLockReadGuard, RwLockWriteGuard};
 
@@ -40,6 +43,9 @@ pub use database::{
 };
 pub use http::{Request, Response};
 pub use live::{Line, Lines, Listener, Open};
+pub use login::{Password, quick_passwords};
+#[cfg(any(windows, feature = "database"))]
+pub use login::{log_in, log_out, visitor};
 pub use rules::Rule;
 #[cfg(any(windows, feature = "database"))]
 pub use sqlite::{Connection, Row, Value};
@@ -73,8 +79,13 @@ pub struct Route<S> {
     pub inputs: Vec<Input>,
     /// What comes back; for `listen`, what it sends every time.
     pub returns: Option<Schema>,
+    /// `needs: User user`: only for someone who is logged in.
+    pub needs: Option<Needs<S>>,
     pub run: Run<S>,
 }
+
+/// Finds who has this token, or says why they may not come in.
+pub type Needs<S> = fn(&Kept<S>, Option<&str>) -> Result<Box<dyn Any>, Problem>;
 
 pub type Run<S> = fn(&Kept<S>, &Given) -> Result<Reply, Problem>;
 
@@ -164,14 +175,24 @@ impl<S> Kept<S> {
 }
 
 /// The inputs of one request, checked already.
-pub struct Given(HashMap<&'static str, Json>);
+pub struct Given {
+    inputs: HashMap<&'static str, Json>,
+    /// What [`Route::needs`] found.
+    user: Option<Box<dyn Any>>,
+}
 
 impl Given {
     pub fn get<T: JsonValue>(&self, name: &str) -> Result<T, Problem> {
-        self.0
+        self.inputs
             .get(name)
             .and_then(T::from_json)
             .ok_or_else(|| Problem::new(400, format!("`{name}` is not right")))
+    }
+
+    /// Who is logged in.
+    pub fn user<T: Clone + 'static>(&self) -> Result<T, Problem> {
+        let user = self.user.as_ref().and_then(|u| u.downcast_ref::<T>());
+        user.cloned().ok_or_else(|| Problem::new(401, "log in first"))
     }
 }
 
@@ -188,6 +209,11 @@ impl Problem {
             status,
             message: message.into(),
         }
+    }
+
+    /// Someone is logged in, but the `where` of `needs:` is not true.
+    pub fn not_allowed() -> Problem {
+        Problem::new(403, "you are not allowed to do this")
     }
 }
 
@@ -222,12 +248,15 @@ pub struct App<S> {
     kept: Kept<S>,
     /// `/openapi.json`, or `None` when the documentation is off.
     openapi: Option<String>,
+    /// The name of the cookie of someone who is logged in.
+    cookie: String,
 }
 
 impl<S> App<S> {
     pub fn new(server: Server<S>, kept: S, docs: bool) -> App<S> {
         App {
             openapi: docs.then(|| docs::openapi(&server).to_string()),
+            cookie: login::cookie_name(server.name),
             kept: Kept::new(kept),
             server,
         }
@@ -243,12 +272,15 @@ impl<S> App<S> {
                 _ => {}
             }
         }
-        match self.answer(request) {
+        login::forget();
+        let mut response = match self.answer(request) {
             Ok(Reply::Json(json)) => Response::json(200, json),
             Ok(Reply::Nothing) => Response::empty(204),
             Ok(Reply::Live(open)) => Response::live(open),
-            Err(p) => Response::problem(p.status, &p.message),
-        }
+            Err(p) => return Response::problem(p.status, &p.message),
+        };
+        response.cookie = login::finish(request, &self.cookie);
+        response
     }
 
     fn answer(&self, request: &Request) -> Result<Reply, Problem> {
@@ -286,17 +318,28 @@ impl<S> App<S> {
                 let message = format!("{} is not for {}", request.path, request.method);
                 Problem::new(405, message)
             })?;
-        let given = self.given(route, &parts, request)?;
+        // Such a page cannot read the answer, so it can only do harm: like logging
+        // someone in with the account of another person.
+        if route.kind == Kind::Post && request.from_elsewhere {
+            return Err(Problem::new(403, "a page on another website cannot post here"));
+        }
+        // First who it is: a stranger does not hear what is wrong with the inputs.
+        let user = match route.needs {
+            Some(needs) => Some(needs(&self.kept, request.cookie(&self.cookie))?),
+            None => None,
+        };
+        let inputs = self.inputs(route, &parts, request)?;
+        let given = Given { inputs, user };
         (route.run)(&self.kept, &given)
     }
 
     /// Finds and checks every input.
-    fn given(
+    fn inputs(
         &self,
         route: &Route<S>,
         parts: &[String],
         request: &Request,
-    ) -> Result<Given, Problem> {
+    ) -> Result<HashMap<&'static str, Json>, Problem> {
         let bad = |message: String| Problem::new(400, message);
         let path = fit(route.path, parts).unwrap_or_default();
         let mut given = HashMap::new();
@@ -328,7 +371,7 @@ impl<S> App<S> {
             };
             given.insert(name, json);
         }
-        Ok(Given(given))
+        Ok(given)
     }
 
     /// Does `json` fit the type? `at` is where we are: `messages[2].text`.
@@ -412,7 +455,8 @@ impl Schema {
     /// "a Text", "an Id (a whole number, 0 or more)": for whoever sent it.
     fn a(&self) -> String {
         let name = self.show();
-        let an = name.starts_with(['A', 'E', 'I', 'O', 'U']);
+        let like_you = name.starts_with("Us") || name.starts_with("Uni");
+        let an = name.starts_with(['A', 'E', 'I', 'O', 'U']) && !like_you;
         let more = match self {
             Schema::Number => " (a whole number)",
             Schema::Decimal => " (a number)",

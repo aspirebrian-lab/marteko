@@ -16,6 +16,19 @@ type Message
 type MessagePage
     List of Message messages
 
+// Someone with an account
+type User
+    Id id
+    Text name
+    // Nobody can read this, also not in the database
+    Password password
+    Boolean admin
+
+// What others may know about a User
+type Me
+    Text name
+    Boolean admin
+
 // The server checks the rules behind a field when data comes in, and /docs shows
 // them. A comment right above a type or a field is shown in /docs too
 
@@ -29,6 +42,11 @@ type NewMessage
     Text author is not empty, is at most 40 letters
     // What you want to say
     Text text is not empty, is at most 500 letters
+
+// What you send to log in, or to make an account
+type Login
+    Text name is not empty, is at most 40 letters
+    Text password is at least 8 letters, is at most 200 letters
 
 // Live news for the page
 type ServerEvent

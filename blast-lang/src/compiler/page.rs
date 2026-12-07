@@ -171,6 +171,7 @@ impl Compiler {
     fn json_able(&self, ty: &Type) -> bool {
         match ty {
             Type::Number | Type::Id | Type::Text | Type::Boolean | Type::Decimal => true,
+            Type::Password => false,
             Type::List(t) => self.json_able(t),
             Type::Named(n, _) => self.types.contains_key(n),
             Type::Nothing | Type::Param(_) => false,

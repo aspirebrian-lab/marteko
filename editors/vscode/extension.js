@@ -15,7 +15,7 @@ const os = require("os");
 const path = require("path");
 
 const WORDS = [
-  "if", "else", "for each", "in", "print", "set", "to", "add", "remove", "update", "from",
+  "if", "else", "for each", "in", "print", "set", "to", "add", "remove", "update", "log in", "log out", "from",
   "return", "stop", "repeat", "times", "try", "if it fails", "if nothing", "fail",
   "check", "is", "is not", "is a", "otherwise", "and", "or", "not", "new", "with",
   "of", "where", "sort by", "take", "skip", "select", "distinct", "find in",
@@ -26,13 +26,13 @@ const WORDS = [
   "input:", "keep:", "returns:", "can fail", "page", "show", "load", "reload",
   "server", "answer load", "answer post", "answer listen", "sends:", "send", "action", "run", "event",
   "announce", "when announced", "before every action", "after every action",
-  "contract", "database", "acts as:", "uses:", "test", "arrange", "act", "assert", "it fails", "it fails with",
+  "contract", "database", "acts as:", "uses:", "needs:", "test", "arrange", "act", "assert", "it fails", "it fails with",
   "is not empty", "letters", "items", "fake", "gives", "fails with", "ran once", "ran with", "never ran",
   "one for everyone:", "one per request:", "new every time:",
   "post", "listen to", "when clicked", "when sent", "when typed", "a to z",
   "z to a", "newest first", "oldest first", "highest first", "lowest first",
 ];
-const BUILT_IN_TYPES = ["Number", "Decimal", "Id", "Text", "Boolean", "List of"];
+const BUILT_IN_TYPES = ["Number", "Decimal", "Id", "Text", "Boolean", "Password", "List of"];
 
 let diagnostics;
 let server;

@@ -8,3 +8,4 @@ database ChatData
     // does not look at it
     List of Channel channels = startChannels
     List of Message messages
+    List of User users

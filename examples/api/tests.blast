@@ -54,6 +54,27 @@ uses: ChannelStore store, ChatData
         topic of changed is "New"
         channels contains changed
 
+test "a name is taken once"
+uses: Accounts accounts, ChatData
+    arrange
+        add new User with name "Bo", password "12345678", admin false to users
+        Login sent = new Login with name "Bo", password "something else"
+    act
+        in accounts join with sent
+    assert
+        it fails with "this name is taken"
+        count of users is 1
+
+test "the password must be right"
+uses: Accounts accounts, ChatData
+    arrange
+        add new User with name "Bo", password "12345678", admin false to users
+        Login sent = new Login with name "Bo", password "87654321"
+    act
+        in accounts verify with sent
+    assert
+        it fails with "this name or password is not right"
+
 // A fake stands in for a contract, everywhere in this test. So this one needs no
 // real channels
 test "it looks for the channel before it saves"

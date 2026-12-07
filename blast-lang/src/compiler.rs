@@ -35,6 +35,8 @@ pub enum Type {
     Id,
     Text,
     Boolean,
+    /// A text that nobody can read any more: you can only ask whether one fits.
+    Password,
     List(Box<Type>),
     /// A `type`, `choice` or `class`, and what comes after its `of`.
     Named(String, Vec<Type>),
@@ -54,6 +56,7 @@ impl Type {
             Type::Text => "Text".into(),
             Type::Boolean => "Boolean".into(),
             Type::Decimal => "Decimal".into(),
+            Type::Password => "Password".into(),
             Type::List(t) => format!("List of {}", t.show()),
             Type::Named(n, args) if args.is_empty() => n.clone(),
             Type::Named(n, args) => {
@@ -73,6 +76,7 @@ impl Type {
             Type::Text => "String".into(),
             Type::Boolean => "bool".into(),
             Type::Decimal => "f64".into(),
+            Type::Password => "::blast_server::Password".into(),
             Type::List(t) => format!("Vec<{}>", t.rust()),
             Type::Named(n, args) => format!("{n}{}", rust_args(args)),
             Type::Param(n) => n.clone(),
@@ -94,7 +98,7 @@ impl Type {
     }
 }
 
-const BUILT_IN_TYPES: &[&str] = &["Number", "Decimal", "Id", "Text", "Boolean", "List"];
+const BUILT_IN_TYPES: &[&str] = &["Number", "Decimal", "Id", "Text", "Boolean", "Password", "List"];
 
 /// Rust words that cannot be used as names as they are.
 const RUST_KEYWORDS: &[&str] = &[
@@ -119,9 +123,10 @@ fn rust_name_error(name: &str, tok: &Token) -> Error {
     .help("pick another name")
 }
 
-/// "a Circle", "an Owl".
+/// "a Circle", "an Owl", "a User".
 fn a(name: &str) -> String {
-    let an = name.starts_with(['A', 'E', 'I', 'O', 'U', 'o']);
+    let like_you = name.starts_with("Us") || name.starts_with("Uni");
+    let an = name.starts_with(['A', 'E', 'I', 'O', 'U', 'o']) && !like_you;
     format!("{} {name}", if an { "an" } else { "a" })
 }
 
@@ -716,6 +721,7 @@ fn stmt_tok(stmt: &Stmt) -> &Token {
         | Stmt::Remove { tok, .. }
         | Stmt::Update { tok, .. }
         | Stmt::Print { tok, .. }
+        | Stmt::Log { tok, .. }
         | Stmt::If { tok, .. }
         | Stmt::ForEach { tok, .. }
         | Stmt::Return { tok, .. }
@@ -748,6 +754,11 @@ impl Compiler {
             "Text" => Type::Text,
             "Boolean" => Type::Boolean,
             "Decimal" => Type::Decimal,
+            "Password" if !self.server_mode => {
+                return Err(tok_err(tok, "only a server keeps a Password")
+                    .help("a page has it as a Text, and posts that"));
+            }
+            "Password" => Type::Password,
             _ if self.params_here.iter().any(|p| p == name) => Type::Param(name.to_string()),
             _ if self.case_of.contains_key(name) => {
                 let choice = &self.case_of[name];
@@ -1828,6 +1839,7 @@ impl Compiler {
                 fails: (fails_tok, block),
                 tok,
             } => self.try_block(body, fails_tok, block, tok, depth),
+            Stmt::Log { user, tok } => self.log(user.as_ref(), tok, &pad),
             Stmt::Announce { event, value, tok } => self.announce(event, value, tok, depth),
             Stmt::Send { value, tok } => self.send(value, tok, depth),
             Stmt::Call { expr, fails } => self.call_statement(expr, fails.as_ref(), depth),
@@ -2403,6 +2415,9 @@ impl Compiler {
             let value = match want {
                 _ if have == want => value,
                 Type::Maybe(inner) if **inner == *have => format!("Some({value})"),
+                _ if self.widen(&value, have, want).is_some() => {
+                    self.widen(&value, have, want).expect("just checked")
+                }
                 _ => {
                     let (have, want) = (have.show(), want.show());
                     return Err(err(
@@ -2460,6 +2475,10 @@ impl Compiler {
                 if self.case_of.get(case) == Some(choice) && got == want =>
             {
                 Some(format!("{choice}::{case}({code})"))
+            }
+            (Type::Text, Type::Password) => Some(format!("::blast_server::Password::new(&{code})")),
+            (Type::Text, Type::Maybe(t)) if **t == Type::Password => {
+                Some(format!("Some(::blast_server::Password::new(&{code}))"))
             }
             _ => None,
         }
@@ -3462,6 +3481,28 @@ impl Compiler {
         }
         // Compare like with like; a plain number on the right follows the left side (Id or Number).
         let (mut rcode, rty) = self.expr(right, Some(&lty))?;
+        if lty == Type::Password || rty == Type::Password {
+            let (hidden, text, code) = match (&lty, &rty) {
+                (Type::Password, Type::Text) => (left, right, (lcode, rcode)),
+                (Type::Text, Type::Password) => (right, left, (rcode, lcode)),
+                (Type::Password, Type::Password) => {
+                    return Err(err(right, "two Passwords cannot be compared, because nobody can read them")
+                        .help("compare a Password with the Text that someone sent"));
+                }
+                _ => {
+                    return Err(err(right, format!("{} cannot be compared with {}", a(&lty.show()), a(&rty.show())))
+                        .help("compare a Password with the Text that someone sent"));
+                }
+            };
+            let not = match op {
+                Cmp::Is => "",
+                Cmp::IsNot => "!",
+                _ => return Err(err(left, "you can only ask whether a Password `is` a text, or `is not`")),
+            };
+            let given = self.text_view(text, &code.1);
+            let hidden = self.borrowable(hidden).map_or(code.0, |(path, _)| path);
+            return Ok((format!("{not}({hidden}).fits({given})"), Type::Boolean));
+        }
         // A Number and a Decimal compare as Decimals.
         let mut lcode = lcode;
         let mut lty = lty;

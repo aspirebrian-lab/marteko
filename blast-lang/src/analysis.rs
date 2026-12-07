@@ -24,6 +24,7 @@ const BUILT_IN: &[(&str, &str)] = &[
     ("Id", "a whole number that tells things apart; never negative"),
     ("Text", "text in quotes, like `\"Ada\"`"),
     ("Boolean", "`true` or `false`"),
+    ("Password", "a text that nobody can read any more; `password is text` says whether it fits"),
     ("List", "many values of one type, in order: `List of Text`"),
 ];
 

@@ -289,7 +289,7 @@ fn half_typed_programs() {
         ],
         [
             "api", "channels", "messages", "stores", "savedmessages", "rules", "savedchannels",
-            "start", "types", "data",
+            "start", "types", "data", "accounts", "login",
         ]
         .map(|n| (n, read(&format!("api/{n}.blast"))))
         .to_vec(),

@@ -82,6 +82,7 @@ pub(super) fn check_files(programs: &[(String, Program)]) -> Result<bool, Error>
     let mut seen: HashMap<(bool, String), (&String, usize)> = HashMap::new();
     for (file, a) in answers() {
         check_path(a).map_err(|e| e.in_file(file))?;
+        database::check_login(a).map_err(|e| e.in_file(file))?;
         // `/a/{x}` and `/a/{y}` are the same address.
         let shape = a.path.iter().map(|p| match p {
             PathPart::Text(t) => t.as_str(),
@@ -235,7 +236,7 @@ impl Compiler {
                     None => Some(ty.clone()),
                 }
             }
-            Type::Nothing | Type::Param(_) => Some(ty.clone()),
+            Type::Nothing | Type::Param(_) | Type::Password => Some(ty.clone()),
         }
     }
 
@@ -243,6 +244,12 @@ impl Compiler {
         let Some(part) = self.not_sendable(ty, &mut HashSet::new()) else {
             return Ok(());
         };
+        if part == Type::Password {
+            let holds = if *ty == part { String::new() } else { format!(", and {} has one", a(&ty.show())) };
+            return Err(tok_err(tok, format!("a Password stays on the server{holds}")).help(
+                "to send something back, make a `type` without it, and use `new ... from`; to receive one, write `Text password` in what comes in",
+            ));
+        }
         let mut message = format!("{} cannot be sent yet", a(&ty.show()));
         if part != *ty {
             message.push_str(&format!(", because it holds {}", a(&part.show())));
@@ -336,6 +343,11 @@ impl Compiler {
         let mut body: Option<&str> = None;
         let params = f.params.iter().zip(sig.params.iter().zip(&sig.by_ref));
         for (i, (p, ((name, ty), by_ref))) in params.enumerate() {
+            if f.needs.as_ref().is_some_and(|n| n.name == *name) {
+                writeln!(code, "                        let __in{i}: {} = __given.user()?;", ty.rust()).unwrap();
+                args.push(format!("{}__in{i}", if *by_ref { "&" } else { "" }));
+                continue;
+            }
             let simple = ty.printable();
             let from = if in_path(name) {
                 if !simple {
@@ -383,6 +395,10 @@ impl Compiler {
             .unwrap();
             args.push(format!("{}__in{i}", if *by_ref { "&" } else { "" }));
         }
+        let needs = match (&f.needs, sig.params.last()) {
+            (Some(needs), Some((_, ty))) => self.needs(needs, ty)?,
+            _ => "None".into(),
+        };
         let returns = match &f.returns {
             Some(t) => {
                 self.check_sendable(&sig.returns, t.token())?;
@@ -452,6 +468,7 @@ impl Compiler {
                     inputs: vec![
 {inputs}                    ],
                     returns: {returns},
+                    needs: {needs},
                     run: |__kept: &::blast_server::Kept<{SERVER}>, __given| {{
 {code}                    }},
                 }},

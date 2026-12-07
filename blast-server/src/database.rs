@@ -15,6 +15,7 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use blast::json::JsonValue;
 
 use crate::live;
+use crate::login::{self, Password};
 use crate::sqlite::{Connection, Row, Value};
 
 /// One list in the database.
@@ -42,6 +43,8 @@ pub enum ColumnKind {
     Decimal,
     Boolean,
     Text,
+    /// Not a Text: what was stored as that can still be read.
+    Password,
     /// A list of values or of another type, kept as JSON.
     List,
     /// A value of another type, kept as JSON.
@@ -55,6 +58,7 @@ impl ColumnKind {
             ColumnKind::Decimal => "REAL",
             ColumnKind::Boolean => "BOOLEAN",
             ColumnKind::Text => "TEXT",
+            ColumnKind::Password => "PASSWORD TEXT",
             ColumnKind::List => "LIST TEXT",
             ColumnKind::Type => "TYPE TEXT",
         }
@@ -65,7 +69,8 @@ impl ColumnKind {
         match self {
             ColumnKind::Whole | ColumnKind::Boolean => Some("0"),
             ColumnKind::Decimal => Some("0.0"),
-            ColumnKind::Text => Some("''"),
+            // No password fits an empty one.
+            ColumnKind::Text | ColumnKind::Password => Some("''"),
             ColumnKind::List => Some("'[]'"),
             ColumnKind::Type => None,
         }
@@ -130,6 +135,15 @@ impl Field for String {
     }
 }
 
+impl Field for Password {
+    fn value(&self) -> Value<'_> {
+        self.0.value()
+    }
+    fn read(row: &Row, i: usize) -> Self {
+        Password(Field::read(row, i))
+    }
+}
+
 impl<T: Field> Field for Option<T> {
     fn value(&self) -> Value<'_> {
         self.as_ref().map_or(Value::Null, T::value)
@@ -177,7 +191,9 @@ thread_local! {
 }
 
 struct Now {
-    writer: Connection,
+    /// `None` until the unit uses the database: what it does before that, like
+    /// making a password unreadable, keeps nobody waiting.
+    writer: Option<Connection>,
     /// Units inside units: an action that an answer runs.
     depth: usize,
 }
@@ -246,6 +262,9 @@ impl Database {
                     .map_err(|e| format!("the first items do not fit in `{}`: {e}", table.name))?;
             }
         }
+        for sql in login::TABLE {
+            writer.run_once(sql, |_| {})?;
+        }
         writer.run_once("COMMIT", |_| {})?;
         Ok(Database(Arc::new(Inner {
             file: file.to_string(),
@@ -270,11 +289,21 @@ impl Database {
         self.0.back.notify_one();
     }
 
+    /// The writing connection of a unit.
+    fn begun<'a>(&self, now: &'a mut Now) -> Result<&'a mut Connection, String> {
+        if now.writer.is_none() {
+            let mut writer = Lent(self, Some(self.take_writer()));
+            writer.1.as_mut().expect("just taken").run("BEGIN IMMEDIATE", &[], |_| {})?;
+            now.writer = writer.1.take();
+        }
+        Ok(now.writer.as_mut().expect("just taken"))
+    }
+
     /// Runs `work` in the unit of this thread, or else on its own.
     fn with<T>(&self, writes: bool, work: impl FnOnce(&mut Connection) -> Result<T, String>) -> T {
         // `work` only talks to SQLite, so it never gets here again.
         let result = NOW.with_borrow_mut(|now| match now {
-            Some(now) => Ok(work(&mut now.writer)),
+            Some(now) => Ok(self.begun(now).and_then(work)),
             None => Err(work),
         });
         let work = match result {
@@ -342,8 +371,9 @@ impl Database {
     pub fn begin(&self) -> Unit {
         let inside = NOW.with_borrow_mut(|now| {
             let now = now.as_mut()?;
+            let begun = self.begun(now).and_then(|c| c.run("SAVEPOINT unit", &[], |_| {}));
             now.depth += 1;
-            Some(now.writer.run("SAVEPOINT unit", &[], |_| {}))
+            Some(begun)
         });
         // From here on, a panic gives everything back.
         let unit = |news| Unit { db: self.clone(), done: false, news };
@@ -352,10 +382,7 @@ impl Database {
             must(started);
             return unit;
         }
-        let mut writer = Lent(self, Some(self.take_writer()));
-        must(writer.1.as_mut().expect("just taken").run("BEGIN IMMEDIATE", &[], |_| {}));
-        let writer = writer.1.take().expect("just taken");
-        NOW.set(Some(Now { writer, depth: 0 }));
+        NOW.set(Some(Now { writer: None, depth: 0 }));
         live::hold();
         unit(0)
     }
@@ -372,7 +399,8 @@ impl Drop for Lent<'_> {
     }
 }
 
-/// An answer or action that changes the database. Live news that it sends waits
+/// An answer or action that changes the database. It has the writing connection from
+/// the first moment that it uses the database. Live news that it sends waits
 /// until everything is stored. When nobody says it worked, nothing happened.
 #[must_use]
 pub struct Unit {
@@ -394,7 +422,9 @@ impl Unit {
         let whole = NOW.with_borrow_mut(|now| {
             let now = now.as_mut().expect("we are in a unit");
             let sql = if now.depth == 0 { "COMMIT" } else { "RELEASE unit" };
-            now.writer.run(sql, &[], |_| {})?;
+            if let Some(writer) = &mut now.writer {
+                writer.run(sql, &[], |_| {})?;
+            }
             Ok::<bool, String>(now.depth == 0)
         })?;
         self.done = true;
@@ -416,8 +446,8 @@ impl Unit {
             }
             _ => now.take(),
         });
-        if let Some(now) = now {
-            self.db.give_back(now.writer);
+        if let Some(writer) = now.and_then(|now| now.writer) {
+            self.db.give_back(writer);
         }
     }
 }
@@ -430,11 +460,12 @@ impl Drop for Unit {
         // When SQLite gave up itself there is nothing left to undo, and it says so.
         NOW.with_borrow_mut(|now| {
             let now = now.as_mut().expect("we are in a unit");
-            if now.depth == 0 {
-                let _ = now.writer.run("ROLLBACK", &[], |_| {});
-            } else {
-                let _ = now.writer.run("ROLLBACK TO unit", &[], |_| {});
-                let _ = now.writer.run("RELEASE unit", &[], |_| {});
+            let undo: &[&'static str] =
+                if now.depth == 0 { &["ROLLBACK"] } else { &["ROLLBACK TO unit", "RELEASE unit"] };
+            if let Some(writer) = &mut now.writer {
+                for sql in undo {
+                    let _ = writer.run(sql, &[], |_| {});
+                }
             }
             live::forget(self.news, now.depth == 0);
         });

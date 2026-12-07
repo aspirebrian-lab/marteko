@@ -114,6 +114,11 @@ pub(super) fn visit_stmts(
                 visit_expr(item, on_expr);
                 visit_expr(list, on_expr);
             }
+            Stmt::Log { user, .. } => {
+                if let Some(user) = user {
+                    visit_expr(user, on_expr);
+                }
+            }
             Stmt::Print { value, .. }
             | Stmt::Announce { value, .. }
             | Stmt::Send { value, .. } => visit_expr(value, on_expr),

@@ -123,6 +123,22 @@ fn a_new_list_starts_with_something() {
 }
 
 #[test]
+fn a_unit_keeps_nobody_waiting_before_it_uses_the_database() {
+    let db = Database::in_memory(NOTES);
+    for worked in [true, false] {
+        let unit = db.begin();
+        std::thread::scope(|s| s.spawn(|| add(&db, "other")).join().unwrap());
+        unit.end(worked);
+    }
+    let unit = db.begin();
+    let inner = db.begin();
+    add(&db, "mine");
+    inner.end(true);
+    unit.end(false);
+    assert_eq!(texts(&db), ["other", "other"]);
+}
+
+#[test]
 fn a_unit_is_stored_as_a_whole_or_not_at_all() {
     for db in [TempFile::new().open(NOTES).unwrap(), Database::in_memory(NOTES)] {
         let unit = db.begin();
@@ -228,7 +244,7 @@ fn the_file_follows_the_type() {
     assert_eq!(db.number(index, &[]), 1);
     drop(db);
     let db = file.open(NOTES).unwrap();
-    assert_eq!(db.number("SELECT COUNT(*) FROM sqlite_master WHERE name LIKE 'blast:%'", &[]), 1);
+    assert_eq!(db.number("SELECT COUNT(*) FROM sqlite_master WHERE name LIKE 'blast:notes:%'", &[]), 1);
     add(&db, "b");
     drop(db);
     assert_eq!(open(MORE).unwrap(), ["a", "b"]);

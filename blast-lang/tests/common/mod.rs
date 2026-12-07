@@ -139,9 +139,13 @@ impl Running {
     }
 
     pub fn listen(&self, path: &str) -> Live {
+        self.listen_with(path, "")
+    }
+
+    pub fn listen_with(&self, path: &str, headers: &str) -> Live {
         let mut stream = TcpStream::connect(("127.0.0.1", self.1)).unwrap();
         stream.set_read_timeout(Some(std::time::Duration::from_secs(10))).unwrap();
-        write!(stream, "GET {path} HTTP/1.1\r\nHost: x\r\n\r\n").unwrap();
+        write!(stream, "GET {path} HTTP/1.1\r\nHost: x\r\n{headers}\r\n").unwrap();
         let mut live = Live(BufReader::new(stream));
         assert_eq!(live.line(), "HTTP/1.1 200 OK");
         while !live.line().is_empty() {}
@@ -150,17 +154,23 @@ impl Running {
 
     /// "status body"
     pub fn ask(&self, method: &str, path: &str, body: &str) -> String {
+        self.ask_with("", method, path, body).0
+    }
+
+    /// The same with headers, and the cookie that comes back.
+    pub fn ask_with(&self, headers: &str, method: &str, path: &str, body: &str) -> (String, Option<String>) {
         let mut stream = TcpStream::connect(("127.0.0.1", self.1)).unwrap();
         write!(
             stream,
-            "{method} {path} HTTP/1.1\r\nHost: x\r\nConnection: close\r\nContent-Length: {}\r\n\r\n{body}",
+            "{method} {path} HTTP/1.1\r\nHost: x\r\nConnection: close\r\n{headers}Content-Length: {}\r\n\r\n{body}",
             body.len()
         )
         .unwrap();
         let mut reply = String::new();
         stream.read_to_string(&mut reply).unwrap();
         let (head, body) = reply.split_once("\r\n\r\n").unwrap();
-        format!("{} {body}", head.split(' ').nth(1).unwrap())
+        let cookie = head.lines().find_map(|l| l.strip_prefix("Set-Cookie: "));
+        (format!("{} {body}", head.split(' ').nth(1).unwrap()), cookie.map(str::to_string))
     }
 }
 

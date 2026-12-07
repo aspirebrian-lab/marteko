@@ -1,0 +1,34 @@
+// ---------- Who is it? ----------
+
+// Make an account, and log in
+answer post "/api/join"
+input: Login sent
+uses: Accounts accounts
+returns: Me
+can fail
+    User user = in accounts join with sent
+    // The browser gets a cookie, and is this user for 30 days
+    log in user
+    // A User has a Password, so it cannot leave the server. Me is the same without it
+    return new Me from user
+
+// Log in
+answer post "/api/login"
+input: Login sent
+uses: Accounts accounts
+returns: Me
+can fail
+    User user = in accounts verify with sent
+    log in user
+    return new Me from user
+
+// Log out
+answer post "/api/logout"
+    log out
+
+// Who you are
+answer load "/api/me"
+// Only for someone who is logged in. Anyone else gets status 401
+needs: User user
+returns: Me
+    return new Me from user

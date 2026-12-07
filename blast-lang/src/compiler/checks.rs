@@ -231,7 +231,8 @@ impl Compiler {
 
     /// `main` for `blast test`.
     pub(super) fn tests_main(&self, programs: &[(String, Program)]) -> String {
-        let mut out = format!("{RUNNER}fn main() {{\n    __run_tests(&[\n");
+        let quick = if self.server_mode { "    ::blast_server::quick_passwords();\n" } else { "" };
+        let mut out = format!("{RUNNER}fn main() {{\n{quick}    __run_tests(&[\n");
         for (i, (file, p)) in programs.iter().enumerate() {
             let source: Vec<&str> =
                 self.sources.get(i).map_or(Vec::new(), |s| s.lines().collect());

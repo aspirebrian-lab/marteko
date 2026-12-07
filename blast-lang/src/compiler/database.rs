@@ -12,7 +12,9 @@ use super::*;
 use crate::parser::DatabaseDef;
 use server::SERVER;
 
+mod login;
 mod sql;
+pub(super) use login::check_answer as check_login;
 
 pub(super) struct Database {
     pub name: String,
@@ -188,10 +190,18 @@ impl Compiler {
                 )));
             }
         }
-        let itself = Type::Named(name.into(), Vec::new());
-        if let Some(part) = self.not_sendable(&itself, &mut HashSet::new()) {
+        let wrong = fields.iter().find_map(|(_, ty)| match ty {
+            Type::Password => None,
+            Type::Maybe(t) if **t == Type::Password => None,
+            _ => self.not_sendable(ty, &mut HashSet::from([name.to_string()])),
+        });
+        if let Some(part) = wrong {
             let message =
                 format!("{one} cannot be stored yet, because it holds {}", a(&part.show()));
+            if part == Type::Password {
+                return Err(tok_err(tok, format!("{one} has a Password inside something else"))
+                    .help(format!("a database keeps a Password only as a field of its own: put `Password password` in `type {name}`")));
+            }
             return Err(tok_err(tok, message).help(
                 "a database keeps texts, numbers, Booleans, your own `type` (data) and lists of those",
             ));
@@ -407,7 +417,7 @@ impl Compiler {
                     Type::Maybe(t) => (&**t, "_optional"),
                     t => (t, ""),
                 };
-                if inner.printable() {
+                if inner.printable() || *inner == Type::Password {
                     write!(read, "{name}: ::blast_server::Field::read(row, {i}), ").unwrap();
                     write!(values, "::blast_server::Field::value(&self.{name}), ").unwrap();
                 } else {
@@ -427,7 +437,8 @@ impl Compiler {
             )
             .unwrap();
         }
-        out.push_str("static __TABLES: &[::blast_server::Table] = &[\n");
+        // For `.value()` in the questions.
+        out.push_str("#[allow(unused_imports)]\nuse ::blast_server::Field as _;\n\nstatic __TABLES: &[::blast_server::Table] = &[\n");
         for (list, item) in &db.lists {
             writeln!(out, "    ::blast_server::Table {{\n        name: {list:?},\n        columns: &[")
                 .unwrap();
@@ -441,6 +452,7 @@ impl Compiler {
                     Type::Decimal => "Decimal",
                     Type::Boolean => "Boolean",
                     Type::Text => "Text",
+                    Type::Password => "Password",
                     Type::List(_) => "List",
                     _ => "Type",
                 };

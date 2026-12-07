@@ -109,8 +109,8 @@ can fail
 - `/docs` shows every address, type and comment, and lets you try them.
   `/openapi.json` is the same for other tools. `BLAST_DOCS=off` hides both.
 - It listens on this computer only, on port 8080. Set `PORT` and `HOST` to
-  change that. There is no HTTPS and no login yet, so do not put it on the
-  internet like this.
+  change that. There is no HTTPS yet, so do not put it on the internet
+  without a web server in front that has it.
 
 Services: classes that answers use, made by BLAST (dependency injection).
 
@@ -238,6 +238,50 @@ returns: List of Order
 - `List of Order orders = firstOrders` says what is in a list when it is new. Later,
   and in tests, BLAST does not look at it.
 - One server has one database.
+
+Logging in (Identity, cookies and `[Authorize]`):
+
+```
+type User
+    Id id
+    Text name
+    Password password
+    Boolean admin
+
+answer post "/api/login"
+input: Login sent
+uses: ShopData
+returns: Me
+can fail
+    User user = find in users where name is name of sent
+        if nothing
+            fail "this is not right"
+    if password of user is not password of sent
+        fail "this is not right"
+    log in user
+    return new Me from user
+
+answer post "/api/prices"
+input: NewPrice sent
+needs: User user where admin
+    ...
+```
+
+- `log in user` is for someone in a list of the database. `log out` ends it. Both
+  stand in `answer post`, and happen when the answer works.
+- `needs: User user` lets only someone in who is logged in, and gives you `user` as it
+  is in the database now. Anyone else gets status 401. When the `where` is not true,
+  they get 403.
+- `answer listen` looks once, when someone starts to listen.
+- A Text becomes a `Password` by itself, with PBKDF2 (SHA-512, 210,000 rounds). You can
+  only ask whether a Password `is` a text. The compiler does not let it leave the
+  server.
+- The browser gets a random token for 30 days, in a cookie that scripts cannot read
+  (`HttpOnly`, `SameSite=Lax`). The database only has a hash of it. Behind a web
+  server with HTTPS that sends `X-Forwarded-Proto`, the cookie is `Secure` too.
+- A page on another website cannot post to your server: it gets status 403.
+- Nothing stops someone who tries many passwords yet. How long an answer takes can
+  also tell whether a name exists.
 
 Rules on fields: the server checks them when data comes in (FluentValidation).
 

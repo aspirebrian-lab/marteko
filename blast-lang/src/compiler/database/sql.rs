@@ -58,7 +58,7 @@ fn quoted(name: &str) -> String {
 
 /// The Rust code for one `?`.
 fn value(code: &str) -> String {
-    format!("::blast_server::Field::value(&{code})")
+    format!("({code}).value()")
 }
 
 /// `a and b and c`, apart.
@@ -83,7 +83,7 @@ impl Compiler {
         self.list_named(n).cloned()
     }
 
-    fn select_from(&self, list: &str, item: &str) -> String {
+    pub(super) fn select_from(&self, list: &str, item: &str) -> String {
         let fields = self.stored_fields(item);
         let columns: Vec<String> = fields.iter().map(|(n, _)| quoted(n)).collect();
         format!("SELECT {} FROM {}", columns.join(", "), quoted(list))

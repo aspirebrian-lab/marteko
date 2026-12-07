@@ -28,6 +28,12 @@ pub struct Request {
     /// Without what comes after `?`.
     pub path: String,
     pub raw_query: String,
+    /// `name=value; other=value`
+    pub cookies: String,
+    /// The web server in front of this one speaks HTTPS with the visitor.
+    pub https: bool,
+    /// The browser says that a page on another website asks this.
+    pub from_elsewhere: bool,
     pub body: Vec<u8>,
     pub keep_open: bool,
 }
@@ -39,6 +45,9 @@ impl Request {
             method: method.into(),
             path: path.into(),
             raw_query: query.into(),
+            cookies: String::new(),
+            https: false,
+            from_elsewhere: false,
             body: body.into(),
             keep_open: true,
         }
@@ -47,6 +56,11 @@ impl Request {
     /// `GET`, or `HEAD`: the same without the content.
     pub fn reads(&self) -> bool {
         self.method == "GET" || self.method == "HEAD"
+    }
+
+    pub fn cookie(&self, name: &str) -> Option<&str> {
+        let mut pairs = self.cookies.split(';').filter_map(|pair| pair.trim().split_once('='));
+        pairs.find(|(n, _)| *n == name).map(|(_, value)| value)
     }
 
     /// `x` in `?search=x`.
@@ -83,43 +97,38 @@ pub struct Response {
     pub body: String,
     /// More comes later: the connection stays open for it.
     pub live: Option<Open>,
+    /// For `Set-Cookie`.
+    pub cookie: Option<String>,
 }
 
 impl Response {
-    pub fn json(status: u16, body: String) -> Response {
+    fn new(status: u16, content_type: &'static str, body: String) -> Response {
         Response {
             status,
-            content_type: "application/json; charset=utf-8",
+            content_type,
             body,
             live: None,
+            cookie: None,
         }
     }
 
+    pub fn json(status: u16, body: String) -> Response {
+        Response::new(status, "application/json; charset=utf-8", body)
+    }
+
     pub fn html(body: &str) -> Response {
-        Response {
-            status: 200,
-            content_type: "text/html; charset=utf-8",
-            body: body.into(),
-            live: None,
-        }
+        Response::new(200, "text/html; charset=utf-8", body.into())
     }
 
     pub fn live(open: Open) -> Response {
         Response {
-            status: 200,
-            content_type: "text/event-stream; charset=utf-8",
-            body: String::new(),
             live: Some(open),
+            ..Response::new(200, "text/event-stream; charset=utf-8", String::new())
         }
     }
 
     pub fn empty(status: u16) -> Response {
-        Response {
-            status,
-            content_type: "",
-            body: String::new(),
-            live: None,
-        }
+        Response::new(status, "", String::new())
     }
 
     /// `{"error": "..."}`: a BLAST page shows it in `if it fails`.
@@ -140,6 +149,8 @@ impl Response {
             200 => "OK",
             204 => "No Content",
             400 => "Bad Request",
+            401 => "Unauthorized",
+            403 => "Forbidden",
             404 => "Not Found",
             405 => "Method Not Allowed",
             411 => "Length Required",
@@ -167,7 +178,11 @@ impl Response {
         if self.status == 405 {
             add("Allow: GET, HEAD, POST\r\n");
         }
-        add("Cache-Control: no-cache\r\nX-Content-Type-Options: nosniff\r\n");
+        // What one visitor gets is not for another one.
+        add("Cache-Control: private, no-cache\r\nX-Content-Type-Options: nosniff\r\n");
+        if let Some(cookie) = &self.cookie {
+            add(&format!("Set-Cookie: {cookie}\r\n"));
+        }
         if !keep_open {
             add("Connection: close\r\n");
         }
@@ -302,6 +317,15 @@ fn read_head(bytes: &[u8]) -> Result<Head, (u16, &'static str)> {
         } else if is("connection") {
             let close = value.to_ascii_lowercase().contains("close");
             request.keep_open = request.keep_open && !close;
+        } else if is("cookie") {
+            if !request.cookies.is_empty() {
+                request.cookies.push(';');
+            }
+            request.cookies.push_str(value);
+        } else if is("sec-fetch-site") {
+            request.from_elsewhere = value.eq_ignore_ascii_case("cross-site");
+        } else if is("x-forwarded-proto") {
+            request.https = value.eq_ignore_ascii_case("https");
         } else if is("expect") {
             waits = value.eq_ignore_ascii_case("100-continue");
         }

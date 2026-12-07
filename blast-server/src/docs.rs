@@ -3,7 +3,7 @@
 
 use blast::json::Json;
 
-use crate::{Kind, Route, Schema, Server, Source, TypeInfo, rules};
+use crate::{Kind, login, Route, Schema, Server, Source, TypeInfo, rules};
 
 /// Reads `/openapi.json` and shows it.
 pub const PAGE: &str = include_str!("docs.html");
@@ -41,6 +41,14 @@ pub fn openapi<S>(server: &Server<S>) -> Json {
         ("description", "Something is wrong with the request".into()),
         ("content", content(problem)),
     ]);
+    // Only a server that asks who you are has this.
+    let cookie = Json::object([
+        ("type", "apiKey".into()),
+        ("in", "cookie".into()),
+        ("name", login::cookie_name(server.name).into()),
+    ]);
+    let login = server.routes.iter().any(|r| r.needs.is_some());
+    let login = if login { vec![("login", cookie)] } else { Vec::new() };
     let types = server
         .types
         .iter()
@@ -56,6 +64,7 @@ pub fn openapi<S>(server: &Server<S>) -> Json {
             Json::object([
                 ("schemas", Json::Object(types)),
                 ("responses", Json::object([("Problem", problem)])),
+                ("securitySchemes", Json::object(login)),
             ]),
         ),
     ])
@@ -104,9 +113,14 @@ fn operation<S>(route: &Route<S>) -> Json {
         ),
         None => ("204", described(Vec::new(), "It worked; nothing comes back")),
     }];
+    let problem = || Json::object([("$ref", Json::from("#/components/responses/Problem"))]);
     if route.can_fail || !route.inputs.is_empty() {
-        let problem = Json::object([("$ref", Json::from("#/components/responses/Problem"))]);
-        responses.push(("400", problem));
+        responses.push(("400", problem()));
+    }
+    if route.needs.is_some() {
+        responses.extend([("401", problem()), ("403", problem())]);
+        let login = Json::object([("login", Json::Array(Vec::new()))]);
+        fields.push(("security", Json::Array(vec![login])));
     }
     fields.push(("responses", Json::object(responses)));
     described(fields, route.about)

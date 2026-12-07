@@ -137,6 +137,7 @@ fn mark(stmts: &mut [Stmt], lists: &[String]) {
             | Stmt::Remove { .. }
             | Stmt::Update { .. }
             | Stmt::Print { .. }
+            | Stmt::Log { .. }
             | Stmt::Return { .. }
             | Stmt::Stop { .. }
             | Stmt::Fail { .. }

@@ -175,8 +175,19 @@ pub struct Function {
     pub data: Vec<(String, Token)>,
     /// `sends: Message`: what `answer listen` sends.
     pub sends: Option<TypeExpr>,
+    /// `needs: User user`: only for an answer. `user` is also the last of `params`.
+    pub needs: Option<Needs>,
     /// Empty in a contract.
     pub body: Vec<Stmt>,
+}
+
+/// `needs: User user where admin`: who may use an answer.
+#[derive(Clone, Debug)]
+pub struct Needs {
+    pub name: String,
+    /// The type.
+    pub tok: Token,
+    pub cond: Option<Expr>,
 }
 
 /// `contract Name`, and the first lines of its functions: what a class must be
@@ -373,6 +384,11 @@ pub enum Stmt {
     },
     Print {
         value: Expr,
+        tok: Token,
+    },
+    /// `log in user`, or `log out` without one.
+    Log {
+        user: Option<Expr>,
         tok: Token,
     },
     If {
@@ -636,6 +652,8 @@ pub const STATEMENT_WORDS: &[&str] = &[
     "add",
     "remove",
     "update",
+    "log in",
+    "log out",
     "return",
     "stop",
     "type",
@@ -1229,6 +1247,7 @@ fn parse_listener(lines: &[Line], i: &mut usize) -> Result<Listener, Error> {
             uses: Vec::new(),
             data: Vec::new(),
             sends: None,
+            needs: None,
             body: Vec::new(),
         },
         tok,
@@ -1379,7 +1398,7 @@ fn parse_answer(lines: &[Line], i: &mut usize) -> Result<Answer, Error> {
 }
 
 /// What comes below the first line of a function, before the block: `input:`,
-/// `uses:`, `returns:`, `sends:` and `can fail`.
+/// `uses:`, `returns:`, `sends:`, `needs:` and `can fail`.
 fn parse_labels(
     lines: &[Line],
     i: &mut usize,
@@ -1392,6 +1411,8 @@ fn parse_labels(
     let mut data = Vec::new();
     let mut returns = None;
     let mut sends = None;
+    let mut needs = None;
+    let mut user = None;
     let mut can_fail = false;
     // These lines are directly below, at the same indentation.
     while *i < lines.len() && lines[*i].indent == header.indent {
@@ -1406,7 +1427,7 @@ fn parse_labels(
             *i += 1;
             continue;
         }
-        if !["input", "uses", "returns", "sends"].iter().any(|w| first.is(w))
+        if !["input", "uses", "returns", "sends", "needs"].iter().any(|w| first.is(w))
             || line.tokens.get(1).is_none_or(|t| t.tok != Tok::Colon)
         {
             break;
@@ -1420,12 +1441,34 @@ fn parse_labels(
             databases::parse_uses(&mut c, &mut uses, &mut data)?;
         } else if label == "sends" {
             sends = Some(c.type_expr()?);
+        } else if label == "needs" {
+            if !header.tokens[0].is("answer") {
+                return Err(tok_error(first, "`needs:` belongs to an `answer`")
+                    .help("the answer lets only the right people in; give what you need from the user with `input:`"));
+            }
+            if user.is_some() {
+                return Err(tok_error(first, "this answer has a `needs:` already")
+                    .help("one person asks, so there is one; put both conditions behind `where`, with `and`"));
+            }
+            let ty = c.type_expr()?;
+            let (name, tok) = c.name("a name for who is logged in")?;
+            let cond = if c.eat_word("where") { Some(c.expr()?) } else { None };
+            needs = Some(Needs { name: name.clone(), tok: ty.token().clone(), cond });
+            user = Some(Field {
+                ty,
+                name,
+                tok,
+                optional: false,
+                comment: String::new(),
+                rules: Vec::new(),
+            });
         } else {
             returns = Some(c.type_expr()?);
         }
         c.end()?;
         *i += 1;
     }
+    params.extend(user);
     Ok(Function {
         name,
         tok,
@@ -1436,6 +1479,7 @@ fn parse_labels(
         uses,
         data,
         sends,
+        needs,
         body: Vec::new(),
     })
 }
@@ -2040,6 +2084,18 @@ fn parse_statement(lines: &[Line], i: &mut usize, in_function: bool) -> Result<S
                 list,
                 tok: first.clone(),
             })
+        }
+        // `log with 1` is still a call to your own function.
+        "log" if toks.get(1).is_some_and(|t| t.is("in") || t.is("out")) => {
+            c.next();
+            let user = if c.eat_word("in") {
+                Some(c.value()?)
+            } else {
+                c.next();
+                None
+            };
+            c.end()?;
+            Ok(Stmt::Log { user, tok: first.clone() })
         }
         // A function can be called `update` too.
         "update" if toks.get(1).is_some_and(|t| !t.is("with") && t.tok != Tok::Equals) => {

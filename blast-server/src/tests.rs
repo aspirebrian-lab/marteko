@@ -23,6 +23,7 @@ fn app() -> App<Counter> {
         can_fail: false,
         inputs,
         returns: Some(Schema::Number),
+        needs: None,
         run,
     };
     let field = |name, optional, schema| FieldInfo {

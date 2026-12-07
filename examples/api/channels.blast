@@ -23,6 +23,8 @@ returns: List of Channel
 // Change what a channel is about
 answer post "/api/channels/{channel}/topic"
 input: Id channel, NewTopic sent
+// Someone who is logged in, but is not an admin, gets status 403
+needs: User user where admin
 uses: ChannelStore channels
 returns: Channel
 can fail
