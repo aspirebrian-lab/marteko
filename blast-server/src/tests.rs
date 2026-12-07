@@ -287,16 +287,20 @@ fn reading_http() {
     let r = one("GET / HTTP/1.1\r\nConnection: Close\r\n\r\n");
     assert!(!r.keep_open);
 
-    let visitor = |headers: &str, peer: &str| {
+    let visitor_behind = |proxy: bool, headers: &str, peer: &str| {
         let mut r = one(&format!("GET / HTTP/1.1\r\n{headers}\r\n"));
         assert_eq!(r.peer.to_string(), "9.9.9.9");
         r.peer = peer.parse().unwrap();
-        r.visitor().to_string()
+        r.visitor_behind(proxy).to_string()
     };
+    let visitor = |headers: &str, peer: &str| visitor_behind(false, headers, peer);
     // Only a web server on this computer can say for whom it asks.
     let twice = "X-Forwarded-For: 6.6.6.6, 1.2.3.4\r\n";
     assert_eq!(visitor(twice, "9.9.9.9"), "9.9.9.9");
     assert_eq!(visitor(twice, "127.0.0.1"), "1.2.3.4");
+    // Or one in front, in the cloud.
+    assert_eq!(visitor_behind(true, twice, "9.9.9.9"), "1.2.3.4");
+    assert_eq!(visitor_behind(true, "", "9.9.9.9"), "9.9.9.9");
     assert_eq!(visitor("x-forwarded-for: 6.6.6.6\r\nX-Forwarded-For: [2001:db8::1]:80\r\n", "::1"), "2001:db8::1");
     assert_eq!(visitor("X-Forwarded-For: unknown\r\n", "127.0.0.1"), "127.0.0.1");
 

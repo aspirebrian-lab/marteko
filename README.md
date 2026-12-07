@@ -15,17 +15,20 @@ returns: Text
 
 A server has what .NET needs packages for: services, actions and events, live news, a
 database, logging in, settings with secrets from Azure Key Vault, calls to other servers,
-checks on what arrives, documentation and tests with fakes. Only HTTPS to other servers
-uses code that others made (`rustls`), and only when your server needs it.
+checks on what arrives, documentation and tests with fakes. `blast publish` makes a small
+container of it for any cloud, without Docker.
+
+It uses little code that others made: `rustls` for HTTPS to other servers, SQLite for the
+database, and `mimalloc` for memory in a container.
 
 [Benchmarks](#benchmarks) | [Install](#install-the-command-line-tool-once) |
 [The language](#the-blast-language) | [Servers](#servers) | [Create an app](#create-an-app) |
-[Known limits](#known-limits-01)
+[To the cloud](#to-the-cloud) | [Known limits](#known-limits-01)
 
 | Folder | What |
 | --- | --- |
 | `blast/` | The framework: reactivity, rendering, components, the browser bridge |
-| `blast-cli/` | The `blast` command: `new`, `dev`, `build`, `run`, `test`, `check`, `rust`, `lsp` |
+| `blast-cli/` | The `blast` command: `new`, `dev`, `build`, `run`, `test`, `publish`, `check`, `rust`, `lsp` |
 | `blast-lang/` | The BLAST language: a compiler from `.blast` files to Rust |
 | `blast-server/` | What a server in BLAST runs on: HTTP, checks on what arrives, `/docs` |
 | `benchmarks/` | BLAST against hand-written Rust and C, and its servers against .NET. See `benchmarks/README.md` |
@@ -119,6 +122,7 @@ for each Channel channel in channels
 | --- | --- |
 | `blast run hello.blast` | Check, turn into Rust, and run (with every other `.blast` file in the folder) |
 | `blast test` | Run every `test` in this folder; `blast test examples\api` for another one |
+| `blast publish hello.blast` | Make a container image. See [To the cloud](#to-the-cloud) |
 | `blast check hello.blast` | Only check |
 | `blast rust hello.blast` | Show the Rust code BLAST makes |
 | `blast lsp` | The language server: an editor starts it for errors, hover and go to definition |
@@ -381,7 +385,8 @@ at most: 5 per minute
   `per second`, `per hour` or `per day`.
 - After that, status 429 comes back, with how long to wait.
 - With a web server in front on the same computer, BLAST reads `X-Forwarded-For`. From
-  another computer it does not believe that: then everyone behind it is one visitor.
+  another computer it does not believe that: then everyone behind it is one visitor. In the
+  cloud, where there is always one in front, set `BLAST_PROXY=on`.
 
 Settings (`appsettings.json`, `IOptions` and Key Vault): in the file `app.settings`, next
 to your `.blast` files, with every environment together.
@@ -561,6 +566,73 @@ uses: OrderStore store
 Calculating: `repeat`, `Decimal`, `/` and `round of`. The compiler borrows and moves
 instead of copying.
 
+## To the cloud
+
+```powershell
+blast publish shop.blast                                # makes dist\shop.tar
+blast publish shop.blast to shop.azurecr.io/shop:1      # and sends it
+```
+
+This makes a container image for Linux, on Windows, Linux or macOS. You do not need Docker.
+The image has only your program in it, and no Linux around it: the example API is 2.8 MB.
+
+- The first time takes a few minutes. It gets Rust for Linux, and the C compiler
+  [Zig](https://ziglang.org) (at most 100 MB).
+- It can go to any registry: Azure, AWS, Google, GitHub, Docker Hub or your own. BLAST uses
+  the login of `docker login`, `az`, `aws` or `gcloud`, or `BLAST_REGISTRY_USER` and
+  `BLAST_REGISTRY_PASSWORD`.
+- `--arm` makes it for ARM, which is often cheaper.
+- The program is not the administrator in its container, and works with a disk that is read-only.
+- When the cloud stops it, it first finishes the answers it is working on (25 seconds at most).
+- `app.local.settings` is never in the image.
+
+In the container, the environment says what is different there:
+
+| Name | What it does |
+| --- | --- |
+| `BLAST_ENV` | Which environment of `app.settings` this is. Needed when there is more than one |
+| `Mail__url` | Another value for a setting |
+| `BLAST_PROXY=on` | There is always a web server of the cloud in front. Then `at most:` counts every visitor alone. Do not set it when people can reach the container directly |
+| `BLAST_DOCS=on` | Shows `/docs`, which is off in a container |
+| `PORT` | Another port than 8080 |
+| `TZ` | The clock for `every day at 03:00`, like `CET-1CEST,M3.5.0,M10.5.0/3`. Otherwise it is UTC |
+
+The database is in `/data`. Keep that folder on a disk that stays, and run one copy of the
+server: SQLite is one file, and does not go well with a network disk such as Azure Files.
+
+For Azure Container Apps, in Bicep:
+
+```bicep
+resource shop 'Microsoft.App/containerApps@2024-03-01' = {
+  name: 'shop'
+  location: location
+  identity: { type: 'UserAssigned', userAssignedIdentities: { '${identity.id}': {} } }
+  properties: {
+    managedEnvironmentId: environment.id
+    configuration: {
+      ingress: { external: true, targetPort: 8080 }
+      registries: [ { server: 'shop.azurecr.io', identity: identity.id } ]
+    }
+    template: {
+      containers: [ {
+        name: 'shop'
+        image: 'shop.azurecr.io/shop:1'
+        resources: { cpu: json('0.25'), memory: '0.5Gi' }
+        env: [
+          { name: 'BLAST_ENV', value: 'prd' }
+          { name: 'BLAST_PROXY', value: 'on' }
+          // For secrets from Key Vault.
+          { name: 'AZURE_CLIENT_ID', value: identity.properties.clientId }
+        ]
+      } ]
+      scale: { minReplicas: 1, maxReplicas: 1 }
+    }
+  }
+}
+```
+
+Terraform, Pulumi, Kubernetes, AWS and Google take the same image.
+
 ## Create an app
 
 Go to the folder where your projects live, **not** inside this one:
@@ -671,11 +743,11 @@ Your own CSS always wins over BLAST's, without `!important`.
 
 ## Known limits (0.1)
 
-- A server is only tested and measured on Windows. On other systems, every connection has
-  its own thread, and at most 1024 are open at the same time.
+- The speed of a server is only measured on Windows. On other systems, so also in a
+  container, every connection has its own thread, and at most 1024 are open at the same time.
 - A server has no HTTPS of its own: put a web server in front of it.
 - The database is SQLite. Postgres and SQL Server are not there yet.
-- There is no `blast publish` yet, to put a server in a container.
+- `blast publish` is tested with Docker and its registry, not yet on a real cloud.
 - Elements are builders (`div().class(...)`), not an HTML-like `view!` macro yet.
 - Web only; desktop and mobile renderers are future work.
 - `blast dev` reloads the page; it does not keep state across reloads.

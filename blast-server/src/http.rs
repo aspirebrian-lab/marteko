@@ -7,7 +7,7 @@ use std::net::{IpAddr, Ipv4Addr, SocketAddr, TcpListener, TcpStream};
 #[cfg(windows)]
 use std::net::ToSocketAddrs;
 use std::panic::{AssertUnwindSafe, catch_unwind};
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
@@ -67,10 +67,17 @@ impl Request {
     }
 
     /// Who asks this. Anyone can say that they ask it for someone else, so only a
-    /// web server on this computer is believed.
+    /// web server on this computer is believed. `BLAST_PROXY=on` says that there is always
+    /// one in front, on another computer: that is how a cloud works.
     pub fn visitor(&self) -> IpAddr {
-        let here = self.peer.to_canonical().is_loopback();
-        self.forwarded_for.filter(|_| here).unwrap_or(self.peer)
+        static PROXY: LazyLock<bool> =
+            LazyLock::new(|| std::env::var("BLAST_PROXY").as_deref() == Ok("on"));
+        self.visitor_behind(*PROXY)
+    }
+
+    pub(crate) fn visitor_behind(&self, proxy: bool) -> IpAddr {
+        let believed = proxy || self.peer.to_canonical().is_loopback();
+        self.forwarded_for.filter(|_| believed).unwrap_or(self.peer)
     }
 
     pub fn cookie(&self, name: &str) -> Option<&str> {
