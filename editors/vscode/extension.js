@@ -26,13 +26,13 @@ const WORDS = [
   "input:", "keep:", "returns:", "can fail", "page", "show", "load", "reload",
   "server", "answer load", "answer post", "answer listen", "sends:", "send", "action", "run", "event",
   "announce", "when announced", "before every action", "after every action", "every", "every day at", "minutes", "hours",
-  "contract", "database", "acts as:", "uses:", "needs:", "at most:", "per second", "per minute", "per hour", "per day", "test", "arrange", "act", "assert", "it fails", "it fails with",
+  "settings", "secrets", "environments:", "secret", "azure", "contract", "database", "acts as:", "uses:", "needs:", "at most:", "per second", "per minute", "per hour", "per day", "test", "arrange", "act", "assert", "it fails", "it fails with",
   "is not empty", "letters", "items", "fake", "gives", "fails with", "ran once", "ran with", "never ran",
   "one for everyone:", "one per request:", "new every time:",
   "post", "listen to", "when clicked", "when sent", "when typed", "a to z",
   "z to a", "newest first", "oldest first", "highest first", "lowest first",
 ];
-const BUILT_IN_TYPES = ["Number", "Decimal", "Id", "Text", "Boolean", "Password", "List of"];
+const BUILT_IN_TYPES = ["Number", "Decimal", "Id", "Text", "Boolean", "Password", "Secret", "List of"];
 
 let diagnostics;
 let server;
@@ -53,7 +53,7 @@ function activate(context) {
     vscode.languages.registerDefinitionProvider("blast", { provideDefinition: definition }),
     vscode.languages.registerCompletionItemProvider("blast", { provideCompletionItems: complete }, " "),
     vscode.commands.registerCommand("blast.check", checkNow),
-    vscode.commands.registerCommand("blast.run", () => inTerminal((file) => `run "${file}"`)),
+    vscode.commands.registerCommand("blast.run", () => inTerminal((file) => `run "${file}"`, ".blast")),
     vscode.commands.registerCommand("blast.test", () => inTerminal((file) => `test "${path.dirname(file)}"`)),
   );
   vscode.workspace.textDocuments.forEach((doc) => server.open(doc));
@@ -291,11 +291,12 @@ async function checkNow() {
   else vscode.window.showInformationMessage("BLAST: no problems found.");
 }
 
-/// The names of the .blast files in `dir` (not the generated `.blast` folder).
+/// The names of the .blast files in `dir` (not the generated `.blast` folder), and the
+/// settings.
 function blastFiles(dir) {
   return fs
     .readdirSync(dir, { withFileTypes: true })
-    .filter((e) => e.isFile() && e.name.endsWith(".blast"))
+    .filter((e) => e.isFile() && (e.name.endsWith(".blast") || e.name === "app.settings"))
     .map((e) => e.name);
 }
 
@@ -326,7 +327,7 @@ function complete(doc) {
     let choice = null;
     for (const line of lines) {
       let m;
-      if ((m = /^(type|class)\s+([A-Z]\w*)/.exec(line))) {
+      if ((m = /^(type|class|settings)\s+([A-Z]\w*)/.exec(line))) {
         add(m[2], vscode.CompletionItemKind.Class, m[1]);
         choice = null;
       } else if ((m = /^choice\s+([A-Z]\w*)/.exec(line))) {
@@ -376,9 +377,10 @@ function folderTexts(doc) {
 
 // ---------------------------------------------------------------- run
 
-async function inTerminal(args) {
+/// `end`: only for a file that ends with this. Settings cannot run.
+async function inTerminal(args, end = "") {
   const doc = vscode.window.activeTextEditor?.document;
-  if (!doc || doc.languageId !== "blast") {
+  if (!doc || doc.languageId !== "blast" || !doc.uri.fsPath.endsWith(end)) {
     vscode.window.showWarningMessage("BLAST: open a .blast file first.");
     return;
   }

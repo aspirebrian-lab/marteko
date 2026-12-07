@@ -3,6 +3,7 @@
 //!
 //! - `http.rs`: reads requests and writes replies
 //! - `shared.rs` (Windows) and `threads.rs` (other systems): the connections
+//! - `settings.rs` and `azure.rs`: what is different everywhere, and secrets
 //! - `clock.rs`: work that starts by itself
 //! - `limits.rs`: how often one visitor may use an answer
 //! - `live.rs`: who listens to live news
@@ -15,6 +16,8 @@
 //! What the server keeps is shared: answers that only read it run at the same
 //! time, an answer that changes it runs alone.
 
+#[cfg(feature = "secrets")]
+mod azure;
 mod clock;
 #[cfg(any(windows, feature = "database"))]
 mod database;
@@ -26,6 +29,7 @@ mod limits;
 mod live;
 mod login;
 mod rules;
+mod settings;
 #[cfg(windows)]
 mod shared;
 #[cfg(any(windows, feature = "database"))]
@@ -53,6 +57,7 @@ pub use login::{Password, quick_passwords};
 #[cfg(any(windows, feature = "database"))]
 pub use login::{log_in, log_out, visitor};
 pub use rules::Rule;
+pub use settings::{Secret, Setting, SettingType, Settings};
 #[cfg(any(windows, feature = "database"))]
 pub use sqlite::{Connection, Row, Value};
 

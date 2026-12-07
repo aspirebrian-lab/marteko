@@ -5,6 +5,7 @@ use std::process::Command;
 
 /// Reads the start file and every other `.blast` file in its folder
 /// (classes often live in their own file): `(file name, text)`, start first.
+/// The settings (`app.settings`) come last.
 pub fn read_files(start: &Path) -> Result<Vec<(String, String)>, String> {
     read_files_with(start, &|p| std::fs::read_to_string(p))
 }
@@ -30,13 +31,18 @@ pub fn read_files_with(start: &Path, text: Reader) -> Result<Vec<(String, String
     let mut others: Vec<_> = std::fs::read_dir(dir)
         .map_err(|e| format!("Cannot read the folder {}: {e}", dir.display()))?
         .filter_map(|entry| entry.ok().map(|e| e.path()))
-        .filter(|p| p.extension().is_some_and(|x| x == "blast") && name(p) != files[0].0)
+        .filter(|p| p.extension().is_some_and(|x| x == "blast" || x == "settings"))
+        .filter(|p| name(p) != files[0].0 && p.is_file())
         .collect();
-    others.sort();
+    others.sort_by_key(|p| (is_settings(p), p.clone()));
     for other in others {
         files.push((name(&other), read(&other)?));
     }
     Ok(files)
+}
+
+fn is_settings(path: &Path) -> bool {
+    path.extension().is_some_and(|x| x == "settings")
 }
 
 /// A compiler error as the user sees it: the line, a marker and a suggestion.
@@ -132,15 +138,22 @@ pub fn start_file(file: &Path, text: Reader) -> std::path::PathBuf {
             })
         })
     };
-    if loose(file) {
+    if !is_settings(file) && loose(file) {
         return file.to_path_buf();
     }
-    std::fs::read_dir(dir)
+    let mut all: Vec<_> = std::fs::read_dir(dir)
         .into_iter()
         .flatten()
         .filter_map(|e| e.ok().map(|e| e.path()))
-        .find(|p| p.extension().is_some_and(|x| x == "blast") && loose(p))
-        .unwrap_or_else(|| file.to_path_buf())
+        .filter(|p| p.extension().is_some_and(|x| x == "blast") && p.is_file())
+        .collect();
+    all.sort();
+    if let Some(start) = all.iter().find(|p| loose(p)) {
+        return start.clone();
+    }
+    // Settings are never the start themselves.
+    let first = all.into_iter().next().filter(|_| is_settings(file));
+    first.unwrap_or_else(|| file.to_path_buf())
 }
 
 /// A text as a JSON string.
@@ -165,6 +178,39 @@ fn json_text(s: &str) -> String {
 pub fn rust(path: &str) -> Result<(), String> {
     print!("{}", compile(path)?.rust);
     Ok(())
+}
+
+/// What a program on your own computer gets from `app.settings` and
+/// `app.local.settings`, through its environment. What is there already stays.
+fn home_settings(compiled: &blast_lang::compiler::Compiled) -> Vec<(String, String)> {
+    let set = |name: &str| {
+        let mut names = std::env::vars_os().map(|(n, _)| n);
+        names.any(|n| n.to_str().is_some_and(|n| n.eq_ignore_ascii_case(name)))
+    };
+    let mut out = Vec::new();
+    if let Some(home) = &compiled.environment {
+        let chosen = std::env::var("BLAST_ENV").unwrap_or_default();
+        if chosen.trim().is_empty() {
+            out.push(("BLAST_ENV".to_string(), home.clone()));
+        } else if !chosen.trim().eq_ignore_ascii_case(home) {
+            return out; // these values are for your own computer only
+        }
+    }
+    out.extend(compiled.local_settings.iter().filter(|(name, _)| !set(name)).cloned());
+    out
+}
+
+/// The secrets in `app.local.settings` must not end up in git.
+fn warn_about_git(dir: &Path) {
+    let file = blast_lang::parser::LOCAL_FILE;
+    if !dir.join(file).exists() {
+        return;
+    }
+    // 0: git skips it. 1: it does not. Anything else: there is no git here.
+    let git = Command::new("git").arg("-C").arg(dir).args(["check-ignore", "-q", file]).output();
+    if git.is_ok_and(|out| out.status.code() == Some(1)) {
+        eprintln!("warning: git does not skip {file}, and your secrets are in it. Add a line to .gitignore: {file}\n");
+    }
 }
 
 /// `blast run hello.blast`: check, turn into Rust, build and run.
@@ -249,8 +295,9 @@ fn build_and_run(
         let framework = crate::new::framework_path();
         let server = framework.with_file_name("blast-server");
         let server = if compiled.server {
-            let features = if compiled.database { ", features = [\"database\"]" } else { "" };
-            format!("blast-server = {{ path = '{}'{features} }}\n", server.display())
+            let features = [("database", compiled.database), ("secrets", compiled.secrets)];
+            let features: Vec<&str> = features.iter().filter(|(_, on)| *on).map(|(f, _)| *f).collect();
+            format!("blast-server = {{ path = '{}', features = {features:?} }}\n", server.display())
         } else {
             String::new()
         };
@@ -263,6 +310,7 @@ fn build_and_run(
     write_if_changed(&project.join("Cargo.toml"), &manifest)?;
     write_if_changed(&project.join("src").join("main.rs"), &compiled.rust)?;
 
+    warn_about_git(dir);
     // A database is kept next to the .blast files, wherever this is started from.
     let data = std::env::var_os("BLAST_DATA").unwrap_or_else(|| {
         std::path::absolute(dir).unwrap_or_else(|_| dir.to_path_buf()).into_os_string()
@@ -270,6 +318,7 @@ fn build_and_run(
     Command::new("cargo")
         .args(["run", "--quiet", "--manifest-path"])
         .env("BLAST_DATA", data)
+        .envs(home_settings(compiled))
         .arg(project.join("Cargo.toml"))
         .env("CARGO_TARGET_DIR", dir.join(".blast").join("target"))
         .status()

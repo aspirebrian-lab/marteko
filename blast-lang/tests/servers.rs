@@ -325,7 +325,7 @@ fn the_example_answers() {
     let mut files: Vec<(String, String)> = std::fs::read_dir(dir)
         .unwrap()
         .map(|e| e.unwrap().path())
-        .filter(|p| p.extension().is_some_and(|x| x == "blast"))
+        .filter(|p| p.extension().is_some_and(|x| x == "blast") || p.ends_with("app.settings"))
         .map(|p| {
             let name = p.file_name().unwrap().to_string_lossy().into_owned();
             (name, std::fs::read_to_string(p).unwrap())

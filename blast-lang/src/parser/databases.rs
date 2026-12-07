@@ -88,18 +88,11 @@ pub(crate) fn mark_stored(programs: &mut [(String, Program)]) {
         return;
     }
     for (_, p) in programs {
-        let answers = p.answers.iter_mut().flat_map(|a| {
-            std::iter::once(&mut a.function).chain(a.live.iter_mut().map(|l| &mut l.function))
-        });
-        let blocks = answers
-            .chain(&mut p.actions)
-            .chain(p.listeners.iter_mut().map(|l| &mut l.function))
-            .chain(p.hooks.iter_mut().map(|h| &mut h.function))
-            .chain(p.every.iter_mut().map(|e| &mut e.function))
-            .chain(p.tests.iter_mut().map(|t| &mut t.function))
-            .filter(|f| !f.data.is_empty());
+        for f in p.blocks_mut().filter(|f| !f.data.is_empty()) {
+            mark(&mut f.body, &lists);
+        }
         let classes = p.classes.iter_mut().filter(|d| !d.data.is_empty());
-        for f in blocks.chain(classes.flat_map(|d| &mut d.methods)) {
+        for f in classes.flat_map(|d| &mut d.methods) {
             mark(&mut f.body, &lists);
         }
     }

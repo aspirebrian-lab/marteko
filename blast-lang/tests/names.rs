@@ -292,7 +292,9 @@ fn half_typed_programs() {
             "start", "types", "data", "accounts", "login", "cleanup",
         ]
         .map(|n| (n, read(&format!("api/{n}.blast"))))
-        .to_vec(),
+        .into_iter()
+        .chain([("app.settings", read("api/app.settings"))])
+        .collect(),
     ];
     for files in programs {
         for (i, (_, text)) in files.iter().enumerate() {

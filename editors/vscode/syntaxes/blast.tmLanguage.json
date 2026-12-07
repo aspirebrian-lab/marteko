@@ -5,6 +5,7 @@
   "fileTypes": ["blast"],
   "patterns": [
     { "include": "#comment" },
+    { "include": "#settings" },
     { "include": "#declaration" },
     { "include": "#label" },
     { "include": "#handler" },
@@ -22,6 +23,30 @@
     { "include": "#operator" }
   ],
   "repository": {
+    "settings": {
+      "comment": "app.settings: `environments: dev, prd`, `secrets`, `prd = secret \"mail-key\"`",
+      "patterns": [
+        {
+          "match": "^(environments)(:)",
+          "captures": {
+            "1": { "name": "keyword.other.label.blast" },
+            "2": { "name": "punctuation.separator.blast" }
+          }
+        },
+        {
+          "match": "^(secrets)(?=\\s*(?:=|$))",
+          "captures": { "1": { "name": "keyword.declaration.blast" } }
+        },
+        {
+          "match": "^\\s+([A-Za-z_][A-Za-z0-9_]*)(?=\\s*=)",
+          "captures": { "1": { "name": "variable.other.property.blast" } }
+        },
+        {
+          "match": "\\b(secret|azure)(?=\\s+\")",
+          "captures": { "1": { "name": "keyword.other.blast" } }
+        }
+      ]
+    },
     "new-fields": {
       "comment": "`new Channel with id 1, name \"general\"`: the field names, apart from their values",
       "begin": "\\b(new)\\s+([A-Z][A-Za-z0-9_]*)(?:\\s+(with)\\b)?",
@@ -62,7 +87,7 @@
     "declaration": {
       "patterns": [
         {
-          "match": "^\\s*(type|choice|class|contract|database|page|server|event|action)\\s+([A-Z][A-Za-z0-9_]*)",
+          "match": "^\\s*(type|choice|class|contract|database|settings|page|server|event|action)\\s+([A-Z][A-Za-z0-9_]*)",
           "captures": {
             "1": { "name": "keyword.declaration.blast" },
             "2": { "name": "entity.name.type.blast" }
@@ -223,7 +248,7 @@
     "type": {
       "patterns": [
         {
-          "match": "\\b(Number|Decimal|Id|Text|Boolean|Password|List)\\b",
+          "match": "\\b(Number|Decimal|Id|Text|Boolean|Password|Secret|List)\\b",
           "name": "support.type.builtin.blast"
         },
         {

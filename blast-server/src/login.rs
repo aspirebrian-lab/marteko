@@ -234,7 +234,7 @@ fn pbkdf2(password: &[u8], salt: &[u8], rounds: u32) -> [u8; 32] {
     out[..32].try_into().expect("64 is more than 32")
 }
 
-fn sha512(message: &[u8]) -> [u8; 64] {
+pub(crate) fn sha512(message: &[u8]) -> [u8; 64] {
     hash(START, 0, message)
 }
 

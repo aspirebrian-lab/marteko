@@ -5,4 +5,5 @@ chat-server/data/
 *.db
 *.db-wal
 *.db-shm
+app.local.settings
 .hallmark/

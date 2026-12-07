@@ -215,6 +215,7 @@ pub(super) fn class_of(p: &Program) -> Result<ClassDef, Error> {
         acts_as: Vec::new(),
         uses: Vec::new(),
         data: Vec::new(),
+        settings: Vec::new(),
         inputs,
         keep,
         methods: p.functions.iter().cloned().chain(blocks).collect(),
@@ -237,7 +238,7 @@ impl Compiler {
                     None => Some(ty.clone()),
                 }
             }
-            Type::Nothing | Type::Param(_) | Type::Password => Some(ty.clone()),
+            Type::Nothing | Type::Param(_) | Type::Password | Type::Secret => Some(ty.clone()),
         }
     }
 
@@ -245,6 +246,11 @@ impl Compiler {
         let Some(part) = self.not_sendable(ty, &mut HashSet::new()) else {
             return Ok(());
         };
+        if part == Type::Secret {
+            let holds = if *ty == part { String::new() } else { format!(", and {} has one", a(&ty.show())) };
+            return Err(tok_err(tok, format!("a Secret stays on the server{holds}"))
+                .help("make a `type` with only what others may see; to receive one, write `Text` in what comes in"));
+        }
         if part == Type::Password {
             let holds = if *ty == part { String::new() } else { format!(", and {} has one", a(&ty.show())) };
             return Err(tok_err(tok, format!("a Password stays on the server{holds}")).help(
@@ -345,7 +351,7 @@ impl Compiler {
             self.type_infos(used)
         )
         .unwrap();
-        Ok(format!("fn main() {{\n{out}"))
+        Ok(format!("fn main() {{\n{}{out}", self.read_settings()))
     }
 
     /// Does this block only read what the server keeps? Then others can go on.

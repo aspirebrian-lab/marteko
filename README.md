@@ -318,6 +318,52 @@ at most: 5 per minute
 - With a web server in front on the same computer, BLAST reads `X-Forwarded-For`. From
   another computer it does not believe that: then everyone behind it is one visitor.
 
+Settings (`appsettings.json`, `IOptions` and Key Vault): in the file `app.settings`, next
+to your `.blast` files, with every environment together.
+
+```
+environments: dev, tst, prd
+
+secrets
+    tst = azure "https://shop-tst.vault.azure.net"
+    prd = azure "https://shop-prd.vault.azure.net"
+
+settings Mail
+    Text url
+        dev = "http://localhost:2525"
+        tst = secret "mail-url"
+        prd = "https://api.mail.com"
+    Number tries = 3
+        prd = 10
+    Secret key = secret "mail-key"
+```
+
+In an answer, an action, a class or a test: `uses: Mail mail`, and then `url of mail`.
+
+- A value behind the name is for every environment; a line below it is for one. A
+  setting without a value somewhere is an error, before anything runs.
+- A setting is a Text, a Number, a Decimal, a Boolean or a Secret.
+- `secret "mail-key"` is the name in the vault. It can be used for every type.
+- A `Secret` cannot be printed, sent or stored. You can only ask whether it `is` a Text,
+  like a key that a visitor sends.
+- `blast run` takes the first environment. Anywhere else, `BLAST_ENV=prd` says which one
+  it is, and without it the server does not start.
+- Secrets for your own computer go in `app.local.settings`, with only names and values:
+  `Mail`, and below it `key = "..."`. Keep that file out of git. It only counts for
+  `blast run`, in the first environment.
+- The environment of the program goes before the file, with the names of .NET:
+  `Mail__url`. So what Bicep, Terraform, Pulumi or the Azure portal sets just works.
+  `BLAST_VAULT` gives the address of another vault.
+- All values of `app.settings` are inside the program: there is no file to bring along,
+  and one program works in every environment.
+- Settings and secrets are read once, at the start. After a change, start the server
+  again. When something is wrong, it does not start, and says everything at once.
+- On Azure, turn on the managed identity of the server, and give it the role "Key Vault
+  Secrets User" on the vault. With more than one identity, `AZURE_CLIENT_ID` says which.
+  On your own computer it uses `az login`.
+- Tests have the values of the first environment, and nothing from outside. A secret is
+  its own name there.
+
 Rules on fields: the server checks them when data comes in (FluentValidation).
 
 ```

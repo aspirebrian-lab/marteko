@@ -1,0 +1,23 @@
+// What is different on every computer. `blast run` takes the first environment. On a
+// server, BLAST_ENV says which one it is: BLAST_ENV=prd
+environments: dev, prd
+
+settings History
+    // How many messages stay after the night. See cleanup.blast
+    Number keep = 10000
+        prd = 1000000
+
+// A password is never in this file. Here is only its name in Azure Key Vault:
+//
+// secrets
+//     prd = azure "https://my-vault.vault.azure.net"
+//
+// settings Mail
+//     Text url = "http://localhost:2525"
+//         prd = "https://api.mail.com"
+//     Secret key = secret "mail-key"
+//
+// For your own computer, the password goes in app.local.settings. Git skips that file:
+//
+// Mail
+//     key = "..."

@@ -25,6 +25,7 @@ const BUILT_IN: &[(&str, &str)] = &[
     ("Text", "text in quotes, like `\"Ada\"`"),
     ("Boolean", "`true` or `false`"),
     ("Password", "a text that nobody can read any more; `password is text` says whether it fits"),
+    ("Secret", "a text that is never shown or sent; `key is text` says whether it is the same"),
     ("List", "many values of one type, in order: `List of Text`"),
 ];
 
@@ -82,12 +83,18 @@ pub(crate) fn read(files: &[(String, String)]) -> Result<Read, Error> {
     let mut programs = Vec::new();
     for (name, source) in files {
         let lines = lexer::lex(source).map_err(|e| e.in_file(name))?;
-        let mut program = parser::parse(&lines).map_err(|e| e.in_file(name))?;
+        let program = if parser::is_settings(name) {
+            parser::parse_settings(name, &lines)
+        } else {
+            parser::parse(&lines)
+        };
+        let mut program = program.map_err(|e| e.in_file(name))?;
         crate::compiler::actions::number(&mut program, &mut blocks);
         all.push(lines);
         programs.push((name.clone(), program));
     }
     parser::mark_stored(&mut programs);
+    parser::mark_settings(&mut programs);
     Ok((all, programs))
 }
 

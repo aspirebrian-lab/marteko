@@ -17,6 +17,7 @@
         "id": "blast",
         "aliases": ["BLAST", "blast"],
         "extensions": [".blast"],
+        "filenames": ["app.settings", "app.local.settings"],
         "icon": {
           "light": "./icons/blast-light.svg",
           "dark": "./icons/blast-dark.svg"

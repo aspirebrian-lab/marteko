@@ -7,10 +7,13 @@ pub use checks::{Rule, RuleKind, TestDef, TestStep, Unit};
 pub use databases::DatabaseDef;
 pub(crate) use databases::mark_stored;
 pub use fakes::{Fake, FakeAnswer, HowRan, Ran};
+pub use settings::{FILE, LOCAL_FILE, LocalSetting, SettingValue, SettingsDef, SettingsFile, is_settings};
+pub(crate) use settings::{mark_settings, parse as parse_settings, value_text};
 
 mod checks;
 mod databases;
 mod fakes;
+mod settings;
 
 // ----------------------------------------------------------------------
 // The tree
@@ -190,6 +193,8 @@ pub struct Function {
     pub uses: Vec<Field>,
     /// `uses: ChatData`: the database.
     pub data: Vec<(String, Token)>,
+    /// `uses: Mail mail`: the settings.
+    pub settings: Vec<Field>,
     /// `sends: Message`: what `answer listen` sends.
     pub sends: Option<TypeExpr>,
     /// `needs: User user`: only for an answer. `user` is also the last of `params`.
@@ -286,6 +291,8 @@ pub struct ClassDef {
     pub uses: Vec<Field>,
     /// `uses: ChatData`: the database.
     pub data: Vec<(String, Token)>,
+    /// `uses: Mail mail`: the settings.
+    pub settings: Vec<Field>,
     pub inputs: Vec<Field>,
     pub keep: Vec<Keep>,
     pub methods: Vec<Function>,
@@ -321,6 +328,25 @@ pub struct Program {
     pub hooks: Vec<Hook>,
     pub every: Vec<Every>,
     pub tests: Vec<TestDef>,
+    /// This file is `app.settings`.
+    pub settings: Option<SettingsFile>,
+    /// This file is `app.local.settings`.
+    pub local_settings: Vec<LocalSetting>,
+}
+
+impl Program {
+    /// Everything that can have `uses:`, except the classes.
+    fn blocks_mut(&mut self) -> impl Iterator<Item = &mut Function> {
+        let answers = self.answers.iter_mut().flat_map(|a| {
+            std::iter::once(&mut a.function).chain(a.live.iter_mut().map(|l| &mut l.function))
+        });
+        answers
+            .chain(&mut self.actions)
+            .chain(self.listeners.iter_mut().map(|l| &mut l.function))
+            .chain(self.hooks.iter_mut().map(|h| &mut h.function))
+            .chain(self.every.iter_mut().map(|e| &mut e.function))
+            .chain(self.tests.iter_mut().map(|t| &mut t.function))
+    }
 }
 
 /// The value of `with name value` on an element.
@@ -797,6 +823,9 @@ pub fn parse(lines: &[Line]) -> Result<Program, Error> {
             i += 1;
         } else if first.is("answer") {
             program.answers.push(parse_answer(lines, &mut i)?);
+        } else if first.is("settings") && second_is_type(line) {
+            return Err(tok_error(first, "settings have their own file")
+                .help(format!("put this in a file with the name {FILE}, in the same folder")));
         } else if first.is("database") {
             program.databases.push(databases::parse_database(lines, &mut i)?);
         } else if first.is("contract") {
@@ -1283,6 +1312,7 @@ fn parse_listener(lines: &[Line], i: &mut usize) -> Result<Listener, Error> {
             can_fail: false,
             uses: Vec::new(),
             data: Vec::new(),
+            settings: Vec::new(),
             sends: None,
             needs: None,
             at_most: None,
@@ -1596,6 +1626,7 @@ fn parse_labels(
         can_fail,
         uses,
         data,
+        settings: Vec::new(),
         sends,
         needs,
         at_most,
@@ -1719,6 +1750,7 @@ fn parse_class(lines: &[Line], i: &mut usize, program: &mut Program) -> Result<C
         acts_as,
         uses,
         data,
+        settings: Vec::new(),
         inputs,
         keep,
         methods,

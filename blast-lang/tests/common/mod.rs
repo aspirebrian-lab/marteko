@@ -121,7 +121,14 @@ impl Running {
 
     /// Starts a server that keeps its database in `data`.
     pub fn launch(exe: &Path, data: &Path) -> Running {
+        Running::launch_with(exe, data, &[])
+    }
+
+    /// The same, with more in its environment.
+    pub fn launch_with(exe: &Path, data: &Path, outside: &[(&str, &str)]) -> Running {
         let mut child = Command::new(exe)
+            .env("BLAST_ENV", "dev")
+            .envs(outside.iter().copied())
             .env("BLAST_DATA", data)
             .env("PORT", "0")
             .env_remove("HOST")

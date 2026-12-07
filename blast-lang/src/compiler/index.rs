@@ -124,6 +124,10 @@ impl Index {
                     let key = format!("{}.{}", d.name, f.name);
                     self.describe(key, &f.tok, show(f), format!("service of {}", d.name));
                 }
+                for f in &d.settings {
+                    let key = format!("{}.{}", d.name, f.name);
+                    self.describe(key, &f.tok, show(f), format!("from {}", crate::parser::FILE));
+                }
                 for f in &d.methods {
                     let key = format!("{}.{}", d.name, f.name);
                     self.describe(key, &f.tok, None, format!("function of {}", d.name));

@@ -52,7 +52,7 @@ pub fn run(name: &str, rust: bool) -> Result<(), String> {
             ("public/index.html", INDEX_HTML.replace("{name}", name)),
             ("public/styles.css", STYLES_CSS.to_string()),
             ("README.md", BLAST_README_MD.replace("{name}", name)),
-            (".gitignore", ".blast/\ndist/\n".to_string()),
+            (".gitignore", ".blast/\ndist/\napp.local.settings\n".to_string()),
         ]
     };
     for (path, content) in &files {

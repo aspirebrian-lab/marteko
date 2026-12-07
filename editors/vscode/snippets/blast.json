@@ -79,6 +79,11 @@
     "description": "An API: start it with `blast run`, and open /docs",
     "body": ["server ${1:Shop}", "", "// ${2:Says hello}", "answer load \"/api/${3:hello}\"", "returns: ${4:Text}", "    return ${5:\"Hello\"}", "$0"]
   },
+  "settings": {
+    "prefix": "settings",
+    "description": "In app.settings: what is different in every environment",
+    "body": ["settings ${1:Mail}", "    ${2:Text} ${3:url} = ${4:\"http://localhost\"}", "        ${5:prd} = ${6:\"https://\"}", "$0"]
+  },
   "contract": {
     "prefix": "contract",
     "description": "What a class must be able to do, like an interface",

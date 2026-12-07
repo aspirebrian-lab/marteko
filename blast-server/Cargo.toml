@@ -8,7 +8,11 @@ license.workspace = true
 [dependencies]
 # For its JSON reader and writer.
 blast = { path = "../blast" }
+# HTTPS, for a server with secrets in a vault. The only code here from outside.
+ureq = { version = "3.6", optional = true, default-features = false, features = ["rustls", "platform-verifier"] }
 
 [features]
 # Windows comes with SQLite. Elsewhere only a server with a `database` needs it.
 database = []
+# Only a server with `secret "..."` in its settings needs it.
+secrets = ["dep:ureq"]

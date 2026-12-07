@@ -532,6 +532,24 @@ mod tests {
     }
 
     #[test]
+    fn settings() {
+        let app = "server Shop\nanswer load \"/x\"\nuses: Mail mail\nreturns: Text\n    return url of mail\n";
+        let good = "environments: dev, prd\nsettings Mail\n    Text url = \"a\"\n";
+        let mut e = Editor::new("settings", &[("shop.blast", app), ("app.settings", good)]);
+        // The settings are opened first: their program is found by itself.
+        assert!(e.change("app.settings", good).is_empty());
+        assert_eq!(e.jump("shop.blast", 4, 12), "app.settings 2:9-12");
+        assert_eq!(e.hover("app.settings", 2, 10), "2:9-12 ```blast\nText url\n```\n\nfield of Mail");
+        assert_eq!(
+            e.change("app.settings", &format!("{good}        prod = \"b\"\n")),
+            ["app.settings: 3:8-12 there is no environment `prod`"]
+        );
+        // A name that is gone is an error where it is used.
+        let gone = e.change("app.settings", &good.replace("url", "address"));
+        assert!(gone[0].starts_with("shop.blast: 4:11-14"), "{gone:?}");
+    }
+
+    #[test]
     fn a_line_that_is_half_typed() {
         let mut e = Editor::new("typing", &[("app.blast", APP), ("book.blast", BOOK)]);
         e.change("app.blast", APP);

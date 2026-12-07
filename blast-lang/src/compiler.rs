@@ -12,7 +12,7 @@ use crate::error::{Error, closest};
 use crate::lexer::Token;
 use crate::parser::{
     CheckBranch, ChoiceDef, ClassDef, Cmp, Expr, ExprKind, Field, Function, Handler, MathOp,
-    Program, Rounding, STATEMENT_WORDS, ServiceDef, Step, StepKind, Stmt, TestStep, TextPart, TypeDef, TypeExpr,
+    Program, Rounding, STATEMENT_WORDS, ServiceDef, SettingsFile, Step, StepKind, Stmt, TestStep, TextPart, TypeDef, TypeExpr,
 };
 use generics::{Bindings, Can, rust_args, rust_bounds};
 
@@ -25,6 +25,7 @@ pub mod index;
 mod page;
 mod server;
 mod services;
+mod settings;
 mod usage;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -37,6 +38,8 @@ pub enum Type {
     Boolean,
     /// A text that nobody can read any more: you can only ask whether one fits.
     Password,
+    /// A text from the settings that is never shown or sent.
+    Secret,
     List(Box<Type>),
     /// A `type`, `choice` or `class`, and what comes after its `of`.
     Named(String, Vec<Type>),
@@ -57,6 +60,7 @@ impl Type {
             Type::Boolean => "Boolean".into(),
             Type::Decimal => "Decimal".into(),
             Type::Password => "Password".into(),
+            Type::Secret => "Secret".into(),
             Type::List(t) => format!("List of {}", t.show()),
             Type::Named(n, args) if args.is_empty() => n.clone(),
             Type::Named(n, args) => {
@@ -77,12 +81,18 @@ impl Type {
             Type::Boolean => "bool".into(),
             Type::Decimal => "f64".into(),
             Type::Password => "::blast_server::Password".into(),
+            Type::Secret => "::blast_server::Secret".into(),
             Type::List(t) => format!("Vec<{}>", t.rust()),
             Type::Named(n, args) => format!("{n}{}", rust_args(args)),
             Type::Param(n) => n.clone(),
             Type::Nothing => "()".into(),
             Type::Maybe(t) => format!("Option<{}>", t.rust()),
         }
+    }
+
+    /// A Password or a Secret.
+    fn hidden(&self) -> bool {
+        matches!(self, Type::Password | Type::Secret)
     }
 
     fn printable(&self) -> bool {
@@ -98,7 +108,7 @@ impl Type {
     }
 }
 
-const BUILT_IN_TYPES: &[&str] = &["Number", "Decimal", "Id", "Text", "Boolean", "Password", "List"];
+const BUILT_IN_TYPES: &[&str] = &["Number", "Decimal", "Id", "Text", "Boolean", "Password", "Secret", "List"];
 
 /// Rust words that cannot be used as names as they are.
 const RUST_KEYWORDS: &[&str] = &[
@@ -222,6 +232,8 @@ struct ClassInfo {
     uses: Vec<(String, String)>,
     /// It uses the database.
     data: bool,
+    /// The settings it uses, like `uses`.
+    settings: Vec<(String, String)>,
 }
 
 /// The code of an `if it fails` block that is waiting for a call that can fail.
@@ -333,6 +345,9 @@ struct Compiler {
     writers: HashSet<String>,
     /// What the program searches by: a list of the database, and fields.
     indexes: BTreeSet<(String, Vec<String>)>,
+    settings: Option<SettingsFile>,
+    /// What `app.local.settings` says: `Mail__key` and its value.
+    local_settings: Vec<(String, String)>,
 }
 
 /// The Rust code BLAST made, and whether it is a page app.
@@ -343,6 +358,13 @@ pub struct Compiled {
     pub server: bool,
     /// The server has a database: `blast-server` needs its feature for that.
     pub database: bool,
+    /// The server has secrets in a vault: the same, with another feature.
+    pub secrets: bool,
+    /// The environment that is for your own computer.
+    pub environment: Option<String>,
+    /// What `app.local.settings` says, for that environment: `Mail__key` and its
+    /// value. These are never in the Rust code.
+    pub local_settings: Vec<(String, String)>,
 }
 
 /// Compiles a program into the text of a Rust `main.rs`. Every program is
@@ -367,6 +389,7 @@ pub fn compile_tests(
 
 fn compile_with(c: &mut Compiler, programs: &[(String, Program)]) -> Result<Compiled, Error> {
     let start = &programs[0].0;
+    settings::check_files(programs)?;
     c.page_mode = page::check_files(programs)?;
     c.server_mode = server::check_files(programs)?;
     services::check_files(programs)?;
@@ -424,6 +447,7 @@ fn compile_with(c: &mut Compiler, programs: &[(String, Program)]) -> Result<Comp
                         methods: HashMap::new(),
                         uses: Vec::new(),
                         data: false,
+                        settings: Vec::new(),
                     },
                 );
             } else if p.contracts.iter().any(|d| &d.name == name) {
@@ -512,6 +536,7 @@ fn compile_with(c: &mut Compiler, programs: &[(String, Program)]) -> Result<Comp
     }
 
     c.learn_rules(programs)?;
+    c.learn_settings(programs)?;
     c.learn_database(programs)?;
     for (file, p) in programs {
         for def in &p.contracts {
@@ -661,6 +686,9 @@ fn compile_with(c: &mut Compiler, programs: &[(String, Program)]) -> Result<Comp
             page: true,
             server: false,
             database: false,
+            secrets: false,
+            environment: None,
+            local_settings: Vec::new(),
         });
     }
     c.in_function = None;
@@ -671,6 +699,7 @@ fn compile_with(c: &mut Compiler, programs: &[(String, Program)]) -> Result<Comp
     c.scopes = vec![HashMap::new()];
     if let Some(def) = &server {
         out.push_str(&c.request_def());
+        out.push_str(&c.settings_def());
         out.push_str(&c.database_def(programs)?);
         out.push_str(&c.glue(programs));
         let main = c.server_main(programs, def);
@@ -683,6 +712,9 @@ fn compile_with(c: &mut Compiler, programs: &[(String, Program)]) -> Result<Comp
             page: false,
             server: true,
             database: c.database.is_some(),
+            secrets: c.has_secrets(),
+            environment: c.settings.as_ref().and_then(|s| Some(s.environments.first()?.0.clone())),
+            local_settings: std::mem::take(&mut c.local_settings),
         });
     }
     let body = c
@@ -698,6 +730,9 @@ fn compile_with(c: &mut Compiler, programs: &[(String, Program)]) -> Result<Comp
         page: false,
         server: false,
         database: false,
+        secrets: false,
+        environment: None,
+        local_settings: Vec::new(),
     })
 }
 
@@ -759,6 +794,10 @@ impl Compiler {
                     .help("a page has it as a Text, and posts that"));
             }
             "Password" => Type::Password,
+            "Secret" if !self.server_mode => {
+                return Err(tok_err(tok, "only a server has a Secret").help("use a Text here"));
+            }
+            "Secret" => Type::Secret,
             _ if self.params_here.iter().any(|p| p == name) => Type::Param(name.to_string()),
             _ if self.case_of.contains_key(name) => {
                 let choice = &self.case_of[name];
@@ -929,6 +968,7 @@ impl Compiler {
             methods,
             uses,
             data: !def.data.is_empty(),
+            settings: def.settings.iter().map(|f| (f.name.clone(), f.ty.show())).collect(),
         })
     }
 
@@ -1148,7 +1188,12 @@ impl Compiler {
             None => None,
         };
         let services = self.enter_answer_services(f)?;
+        self.enter_settings(f, class)?;
         for (p, (name, ty)) in f.params.iter().zip(&sig.params) {
+            if f.settings.iter().any(|s| s.name == *name) {
+                return Err(tok_err(&p.tok, format!("`{name}` is the name of settings here already"))
+                    .help("give this input another name"));
+            }
             if f.uses.iter().any(|u| u.name == *name) {
                 return Err(tok_err(&p.tok, format!("`{name}` is a service here already"))
                     .help("give this input another name"));
@@ -2476,9 +2521,9 @@ impl Compiler {
             {
                 Some(format!("{choice}::{case}({code})"))
             }
-            (Type::Text, Type::Password) => Some(format!("::blast_server::Password::new(&{code})")),
-            (Type::Text, Type::Maybe(t)) if **t == Type::Password => {
-                Some(format!("Some(::blast_server::Password::new(&{code}))"))
+            (Type::Text, hidden) if hidden.hidden() => Some(format!("{}::new(&{code})", hidden.rust())),
+            (Type::Text, Type::Maybe(t)) if t.hidden() => {
+                Some(format!("Some({}::new(&{code}))", t.rust()))
             }
             _ => None,
         }
@@ -3481,23 +3526,25 @@ impl Compiler {
         }
         // Compare like with like; a plain number on the right follows the left side (Id or Number).
         let (mut rcode, rty) = self.expr(right, Some(&lty))?;
-        if lty == Type::Password || rty == Type::Password {
+        if lty.hidden() || rty.hidden() {
+            let name = if lty.hidden() { lty.show() } else { rty.show() };
+            let help = format!("compare a {name} with the Text that someone sent");
             let (hidden, text, code) = match (&lty, &rty) {
-                (Type::Password, Type::Text) => (left, right, (lcode, rcode)),
-                (Type::Text, Type::Password) => (right, left, (rcode, lcode)),
-                (Type::Password, Type::Password) => {
-                    return Err(err(right, "two Passwords cannot be compared, because nobody can read them")
-                        .help("compare a Password with the Text that someone sent"));
+                (l, Type::Text) if l.hidden() => (left, right, (lcode, rcode)),
+                (Type::Text, _) => (right, left, (rcode, lcode)),
+                (l, r) if l == r => {
+                    return Err(err(right, format!("two {name}s cannot be compared, because nobody can read them"))
+                        .help(help));
                 }
                 _ => {
                     return Err(err(right, format!("{} cannot be compared with {}", a(&lty.show()), a(&rty.show())))
-                        .help("compare a Password with the Text that someone sent"));
+                        .help(help));
                 }
             };
             let not = match op {
                 Cmp::Is => "",
                 Cmp::IsNot => "!",
-                _ => return Err(err(left, "you can only ask whether a Password `is` a text, or `is not`")),
+                _ => return Err(err(left, format!("you can only ask whether a {name} `is` a text, or `is not`"))),
             };
             let given = self.text_view(text, &code.1);
             let hidden = self.borrowable(hidden).map_or(code.0, |(path, _)| path);

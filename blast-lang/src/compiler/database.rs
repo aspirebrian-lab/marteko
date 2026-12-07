@@ -69,7 +69,7 @@ impl Compiler {
                 self.check_data(used).map_err(|e| e.in_file(file))?;
             }
             for d in p.classes.iter().filter(|d| !d.data.is_empty()) {
-                let inputs = d.inputs.iter().chain(&d.uses).map(|f| (&f.name, &f.tok));
+                let inputs = d.inputs.iter().chain(&d.uses).chain(&d.settings).map(|f| (&f.name, &f.tok));
                 let mut names = inputs.chain(d.methods.iter().map(|f| (&f.name, &f.tok)));
                 if let Some((name, tok)) = names.find(|(name, _)| self.list_named(name).is_some()) {
                     return Err(tok_err(tok, format!("`{name}` is a list of the database here already"))
@@ -86,6 +86,9 @@ impl Compiler {
         for (i, (name, tok)) in used.iter().enumerate() {
             let db = self.database.as_ref().map(|d| d.name.as_str());
             if db != Some(name) {
+                if let Some(e) = self.settings_without_name(name, tok) {
+                    return Err(e);
+                }
                 if self.contracts.contains_key(name) || self.classes.contains_key(name) {
                     return Err(tok_err(tok, "this service has no name yet")
                         .help(format!("write `uses: {name} {}`", lower_first(name))));

@@ -1,0 +1,460 @@
+//! `app.settings`: what is different on every computer, for every environment.
+//!
+//! ```text
+//! environments: dev, prd
+//!
+//! secrets
+//!     prd = azure "https://my-vault.vault.azure.net"
+//!
+//! settings Mail
+//!     Text url = "http://localhost:2525"
+//!         prd = "https://api.mail.com"
+//!     Secret key = secret "mail-key"
+//! ```
+//!
+//! `app.local.settings` has values for your own computer only, and no types.
+
+use super::*;
+
+pub const FILE: &str = "app.settings";
+pub const LOCAL_FILE: &str = "app.local.settings";
+
+/// The file `app.settings`.
+#[derive(Clone, Debug)]
+pub struct SettingsFile {
+    /// The first one is for your own computer. Empty: it is the same everywhere.
+    pub environments: Vec<(String, Token)>,
+    /// The address of the vault, for every environment (or once, without those).
+    pub vaults: Vec<Option<String>>,
+    pub groups: Vec<SettingsDef>,
+}
+
+/// `settings Mail`. Its fields are also a `type`, in `Program::types`.
+#[derive(Clone, Debug)]
+pub struct SettingsDef {
+    pub name: String,
+    /// For every field: its value in every environment, like `vaults`.
+    pub values: Vec<Vec<Option<SettingValue>>>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum SettingValue {
+    /// As text: `5000`, `true`, or what was between the quotes.
+    Is(String),
+    /// `secret "mail-key"`: its name in the vault.
+    Secret(String),
+}
+
+/// A value in `app.local.settings`.
+#[derive(Clone, Debug)]
+pub struct LocalSetting {
+    pub group: (String, Token),
+    pub name: (String, Token),
+    pub value: Token,
+    /// With a minus before it.
+    pub minus: bool,
+}
+
+pub fn is_settings(file: &str) -> bool {
+    file.ends_with(".settings")
+}
+
+/// Reads one of the two files.
+pub(crate) fn parse(file: &str, lines: &[Line]) -> Result<Program, Error> {
+    let mut program = Program::default();
+    match file {
+        FILE => {
+            let (settings, types) = parse_settings(lines)?;
+            program.settings = Some(settings);
+            program.types = types;
+        }
+        LOCAL_FILE => program.local_settings = parse_local(lines)?,
+        _ => {
+            return Err(Error::new(1, 1, 1, format!("BLAST does not read {file}")).help(format!(
+                "every environment goes in {FILE}; what is only for your own computer goes in {LOCAL_FILE}"
+            )));
+        }
+    }
+    Ok(program)
+}
+
+fn at_start(line: &Line) -> Result<(), Error> {
+    if line.indent == 0 {
+        return Ok(());
+    }
+    Err(Error::new(line.number, 1, line.indent, "this line does not belong to the line above it")
+        .help("remove spaces at the start of this line"))
+}
+
+/// The lines right below line `i - 1`. All of them have the same indentation, or
+/// more when they belong to one of these lines.
+fn children(lines: &[Line], i: usize, parent: &Line) -> Result<usize, Error> {
+    let end = child_block_range(lines, i, parent.indent);
+    match lines[i..end].iter().find(|l| l.indent < lines[i].indent) {
+        None => Ok(end),
+        Some(l) => Err(Error::new(
+            l.number,
+            1,
+            l.indent,
+            "this line is indented differently from the lines above it",
+        )
+        .help(format!("use {} spaces, like the other lines in this block", lines[i].indent))),
+    }
+}
+
+fn parse_settings(lines: &[Line]) -> Result<(SettingsFile, Vec<TypeDef>), Error> {
+    let mut environments: Option<Vec<(String, Token)>> = None;
+    let mut vaults = None;
+    let mut groups: Vec<SettingsDef> = Vec::new();
+    let mut types = Vec::new();
+    let mut i = 0;
+    while i < lines.len() {
+        let line = &lines[i];
+        at_start(line)?;
+        let first = &line.tokens[0];
+        let mut c = Cursor::new(&line.tokens, line.number);
+        if first.is("environments") {
+            if environments.is_some() {
+                return Err(tok_error(first, "the environments are here twice").help("keep one line"));
+            }
+            if i > 0 {
+                return Err(tok_error(first, "this must be the first line")
+                    .help("the lines above it have to know which environments there are"));
+            }
+            environments = Some(parse_environments(&mut c)?);
+            i += 1;
+        } else if first.is("secrets") {
+            if vaults.is_some() {
+                return Err(tok_error(first, "`secrets` is here twice").help("keep one, with every environment below it"));
+            }
+            c.next();
+            let names = environments.as_deref().unwrap_or(&[]);
+            i += 1;
+            let given = parse_values(lines, &mut i, line, &mut c, names, &mut parse_vault)?;
+            if given.iter().all(Option::is_none) {
+                return Err(tok_error(first, "this says nothing about where the secrets are")
+                    .help("write `secrets = azure \"https://my-vault.vault.azure.net\"`, or one for every environment, below it"));
+            }
+            vaults = Some(given);
+        } else if first.is("settings") {
+            let names = environments.as_deref().unwrap_or(&[]);
+            let (group, def) = parse_group(lines, &mut i, names)?;
+            groups.push(group);
+            types.push(def);
+        } else {
+            let e = tok_error(first, "this has no meaning in a settings file");
+            let words = ["settings", "secrets", "environments"];
+            return Err(match first.word().and_then(|w| closest(w, words)) {
+                Some(s) => e.help(format!("did you mean `{s}`?")),
+                None => e.help("settings have a name, and are below it: `settings Mail`, and then `Text url = \"...\"`, indented"),
+            });
+        }
+    }
+    let environments = environments.unwrap_or_default();
+    let vaults = vaults.unwrap_or_else(|| vec![None; environments.len().max(1)]);
+    Ok((SettingsFile { environments, vaults, groups }, types))
+}
+
+/// `environments: dev, tst, prd`
+fn parse_environments(c: &mut Cursor) -> Result<Vec<(String, Token)>, Error> {
+    const EXAMPLE: &str = "write it like `environments: dev, tst, prd`; the first one is for your own computer";
+    c.next();
+    c.expect(&Tok::Colon, "`:`").map_err(|e| e.help(EXAMPLE))?;
+    let mut names: Vec<(String, Token)> = Vec::new();
+    loop {
+        let (name, tok) = c
+            .word_any()
+            .map_err(|e| e.say("expected the name of an environment here").help(EXAMPLE))?;
+        if names.iter().any(|(n, _)| n.eq_ignore_ascii_case(&name)) {
+            return Err(tok_error(&tok, format!("`{name}` is here twice")).help("remove one"));
+        }
+        names.push((name, tok));
+        if !c.eat(&Tok::Comma) {
+            break;
+        }
+    }
+    c.end()?;
+    Ok(names)
+}
+
+/// `azure "https://my-vault.vault.azure.net"`
+fn parse_vault(c: &mut Cursor) -> Result<String, Error> {
+    const EXAMPLE: &str = "write `azure` and the address of the Key Vault: `azure \"https://my-vault.vault.azure.net\"`";
+    if !c.eat_word("azure") {
+        let other = c.peek().is_some_and(|t| t.is("aws") || t.is("google"));
+        let message = if other { "BLAST reads secrets from Azure only, for now" } else { "expected `azure` here" };
+        return Err(c.error(message).help(EXAMPLE));
+    }
+    let tok = c.peek().cloned();
+    let address = plain_text(c, EXAMPLE)?;
+    let tok = tok.expect("there was a text");
+    let host = address.strip_prefix("https://").map(|h| h.strip_suffix('/').unwrap_or(h));
+    let fits = |h: &str| {
+        h.contains('.') && h.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '.')
+    };
+    match host.filter(|h| fits(h)) {
+        Some(host) => Ok(format!("https://{host}")),
+        None => Err(tok_error(&tok, "this is not the address of a Key Vault").help(
+            "copy the \"Vault URI\" from Azure, like \"https://my-vault.vault.azure.net\"",
+        )),
+    }
+}
+
+/// A text without `{...}` in it.
+fn plain_text(c: &mut Cursor, help: &str) -> Result<String, Error> {
+    match c.peek().map(|t| (t, &t.tok)) {
+        Some((t, Tok::Str(parts))) => {
+            c.next();
+            text_of(t, parts)
+        }
+        _ => Err(c.error("expected a text in quotes here").help(help)),
+    }
+}
+
+fn text_of(tok: &Token, parts: &[StrPart]) -> Result<String, Error> {
+    match parts {
+        [StrPart::Text(text)] => Ok(text.clone()),
+        _ => Err(tok_error(tok, "a setting is a fixed text, so nothing can be filled in")
+            .help("write `\\{` for a real brace")),
+    }
+}
+
+/// `= value` behind something, and `prd = value` below it. Gives the value in every
+/// environment.
+fn parse_values<T: Clone>(
+    lines: &[Line],
+    i: &mut usize,
+    header: &Line,
+    c: &mut Cursor,
+    environments: &[(String, Token)],
+    read: &mut dyn FnMut(&mut Cursor) -> Result<T, Error>,
+) -> Result<Vec<Option<T>>, Error> {
+    let everywhere = if c.eat(&Tok::Equals) { Some(read(c)?) } else { None };
+    c.end()?;
+    let mut given: Vec<Option<T>> = vec![None; environments.len().max(1)];
+    let end = children(lines, *i, header)?;
+    let indent = lines.get(*i).map_or(0, |l| l.indent);
+    while *i < end {
+        let line = &lines[*i];
+        if line.indent != indent {
+            return Err(Error::new(line.number, 1, line.indent, "this line is indented too far")
+                .help("an environment and its value are on one line: `prd = ...`"));
+        }
+        let mut c = Cursor::new(&line.tokens, line.number);
+        let (name, tok) = c
+            .word_any()
+            .map_err(|e| e.say("expected the name of an environment here"))?;
+        let Some(at) = environments.iter().position(|(n, _)| *n == name) else {
+            let e = tok_error(&tok, format!("there is no environment `{name}`"));
+            if environments.is_empty() {
+                return Err(e.help(format!("name them on the first line of this file: `environments: dev, {name}`")));
+            }
+            let names: Vec<&str> = environments.iter().map(|(n, _)| n.as_str()).collect();
+            return Err(match closest(&name, names.iter().copied()) {
+                Some(s) => e.help(format!("did you mean `{s}`?")),
+                None => e.help(format!("the first line of this file names them: {}", names.join(", "))),
+            });
+        };
+        c.expect(&Tok::Equals, "`=`").map_err(|e| e.help(format!("write `{name} = ...`")))?;
+        if given[at].is_some() {
+            return Err(tok_error(&tok, format!("`{name}` has a value already")).help("remove one"));
+        }
+        given[at] = Some(read(&mut c)?);
+        c.end()?;
+        *i += 1;
+    }
+    Ok(given.into_iter().map(|v| v.or_else(|| everywhere.clone())).collect())
+}
+
+/// `settings Mail`, and a setting on every line below it.
+fn parse_group(
+    lines: &[Line],
+    i: &mut usize,
+    environments: &[(String, Token)],
+) -> Result<(SettingsDef, TypeDef), Error> {
+    let header = &lines[*i];
+    let mut c = Cursor::new(&header.tokens, header.number);
+    c.next();
+    let (name, tok) = c
+        .type_name()
+        .map_err(|e| e.say("expected a name with a capital letter here").help("write it like `settings Mail`"))?;
+    c.end()?;
+    *i += 1;
+    let end = children(lines, *i, header)?;
+    if end == *i {
+        return Err(tok_error(&tok, format!("settings {name} is empty"))
+            .help("put every setting below it, indented: `Text url = \"https://...\"`"));
+    }
+    let mut fields: Vec<Field> = Vec::new();
+    let mut values = Vec::new();
+    while *i < end {
+        let line = &lines[*i];
+        let mut c = Cursor::new(&line.tokens, line.number);
+        let ty = c.type_expr().map_err(|e| match line.tokens.get(1) {
+            Some(t) if t.tok == Tok::Equals && line.tokens[0].word().is_some() => {
+                let word = line.tokens[0].word().unwrap_or_default();
+                e.say("this setting has no type").help(format!("write `Text {word} = ...`"))
+            }
+            _ => e,
+        })?;
+        let kind = ty.show();
+        if !["Text", "Number", "Decimal", "Boolean", "Secret"].contains(&kind.as_str()) {
+            return Err(tok_error(ty.token(), format!("{kind} is not a type for a setting"))
+                .help("a setting is a Text, a Number, a Decimal, a Boolean or a Secret"));
+        }
+        let (field, field_tok) = c.name("a name for this setting")?;
+        if fields.iter().any(|f| f.name.eq_ignore_ascii_case(&field)) {
+            return Err(tok_error(&field_tok, format!("{name} has a setting `{field}` already"))
+                .help("pick another name"));
+        }
+        *i += 1;
+        let given = parse_values(lines, i, line, &mut c, environments, &mut |c| parse_value(c, &kind))?;
+        // Only your own computer can have its secrets somewhere else.
+        let elsewhere = usize::from(kind == "Secret" && !environments.is_empty());
+        if let Some(at) = given.iter().skip(elsewhere).position(Option::is_none) {
+            let place = environments.get(at + elsewhere).map(|(n, _)| n);
+            let example = match kind.as_str() {
+                "Text" => "\"...\"",
+                "Secret" => "secret \"its-name-in-the-vault\"",
+                "Boolean" => "false",
+                _ => "1",
+            };
+            return Err(match place {
+                Some(place) => tok_error(&field_tok, format!("`{field}` has no value for {place}"))
+                    .help(format!("add `{place} = {example}` below it, or give it one value for every environment: `{kind} {field} = {example}`")),
+                None => tok_error(&field_tok, format!("`{field}` has no value"))
+                    .help(format!("write `{kind} {field} = {example}`")),
+            });
+        }
+        values.push(given);
+        fields.push(Field {
+            ty,
+            name: field,
+            tok: field_tok,
+            optional: false,
+            comment: line.comment.clone(),
+            rules: Vec::new(),
+        });
+    }
+    let def = TypeDef {
+        name: name.clone(),
+        tok,
+        type_params: Vec::new(),
+        fields,
+        comment: header.comment.clone(),
+    };
+    Ok((SettingsDef { name, values }, def))
+}
+
+/// What is behind `=`, for a setting of this type.
+fn parse_value(c: &mut Cursor, kind: &str) -> Result<SettingValue, Error> {
+    if c.eat_word("secret") {
+        let tok = c.peek().cloned();
+        let name = plain_text(c, "write the name it has in the vault: `secret \"mail-key\"`")?;
+        let fits = (1..=127).contains(&name.len())
+            && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '-');
+        if !fits {
+            return Err(tok_error(&tok.expect("there was a text"), "this cannot be the name of a secret")
+                .help("a name in Key Vault has only letters, digits and `-`, like \"mail-key\""));
+        }
+        return Ok(SettingValue::Secret(name));
+    }
+    let minus = c.eat(&Tok::Minus);
+    let Some(tok) = c.next() else {
+        return Err(c.error("expected a value here"));
+    };
+    if kind == "Secret" {
+        return Err(tok_error(tok, "a Secret is never in this file, because others can read it").help(
+            format!("write its name in the vault, like `secret \"mail-key\"`; for your own computer, put it in {LOCAL_FILE}"),
+        ));
+    }
+    Ok(SettingValue::Is(value_text(tok, minus, kind)?))
+}
+
+/// A value as text, when it fits the type.
+pub(crate) fn value_text(tok: &Token, minus: bool, kind: &str) -> Result<String, Error> {
+    let sign = if minus { "-" } else { "" };
+    match (kind, &tok.tok) {
+        ("Text" | "Secret", Tok::Str(parts)) if !minus => text_of(tok, parts),
+        ("Number" | "Decimal", Tok::Number(n)) => Ok(format!("{sign}{n}")),
+        ("Decimal", Tok::Decimal(n)) => Ok(format!("{sign}{n}")),
+        ("Boolean", Tok::Word(w)) if !minus && (w == "true" || w == "false") => Ok(w.clone()),
+        _ => Err(tok_error(tok, format!("this is not a {kind}")).help(match kind {
+            "Text" | "Secret" => "put it in quotes, like \"https://api.mail.com\"",
+            "Number" => "write a whole number, like 100, without quotes",
+            "Decimal" => "write a number, like 2.5, without quotes",
+            _ => "write `true` or `false`, without quotes",
+        })),
+    }
+}
+
+/// `Mail`, and `key = "..."` below it.
+fn parse_local(lines: &[Line]) -> Result<Vec<LocalSetting>, Error> {
+    let mut out: Vec<LocalSetting> = Vec::new();
+    let mut i = 0;
+    while i < lines.len() {
+        let header = &lines[i];
+        at_start(header)?;
+        let mut c = Cursor::new(&header.tokens, header.number);
+        c.eat_word("settings");
+        let group = c.type_name().map_err(|e| {
+            e.say("expected the name of some settings here")
+                .help("write `Mail`, and below it, indented: `key = \"...\"`")
+        })?;
+        c.end()?;
+        i += 1;
+        let end = children(lines, i, header)?;
+        while i < end {
+            let line = &lines[i];
+            let mut c = Cursor::new(&line.tokens, line.number);
+            if let [_, _, t, ..] = &line.tokens[..]
+                && t.tok == Tok::Equals
+            {
+                return Err(c.error("the type is known already").help(format!("{FILE} has it; write only the name and the value")));
+            }
+            let name = c.name("the name of a setting")?;
+            c.expect(&Tok::Equals, "`=`")
+                .map_err(|e| e.help(format!("write `{} = ...`", name.0)))?;
+            if c.peek().is_some_and(|t| t.is("secret")) {
+                return Err(c.error("this file has the secret itself")
+                    .help(format!("write it in quotes; `secret` belongs in {FILE}")));
+            }
+            let minus = c.eat(&Tok::Minus);
+            let Some(value) = c.next().cloned() else {
+                return Err(c.error("expected a value here"));
+            };
+            c.end()?;
+            if out.iter().any(|s| s.group.0 == group.0 && s.name.0 == name.0) {
+                return Err(tok_error(&name.1, format!("`{}` is here twice", name.0)).help("remove one"));
+            }
+            out.push(LocalSetting { group: group.clone(), name, value, minus });
+            i += 1;
+        }
+    }
+    Ok(out)
+}
+
+/// `uses: Mail mail` looks like a service. Puts the settings apart.
+pub(crate) fn mark_settings(programs: &mut [(String, Program)]) {
+    let groups: Vec<String> = programs
+        .iter()
+        .filter_map(|(_, p)| p.settings.as_ref())
+        .flat_map(|s| s.groups.iter().map(|g| g.name.clone()))
+        .collect();
+    if groups.is_empty() {
+        return;
+    }
+    let split = |uses: &mut Vec<Field>, settings: &mut Vec<Field>| {
+        let is = |f: &Field| groups.contains(&f.ty.show());
+        settings.extend(uses.iter().filter(|f| is(f)).cloned());
+        uses.retain(|f| !is(f));
+    };
+    for (_, p) in programs {
+        for f in p.blocks_mut() {
+            split(&mut f.uses, &mut f.settings);
+        }
+        for d in &mut p.classes {
+            split(&mut d.uses, &mut d.settings);
+        }
+    }
+}
