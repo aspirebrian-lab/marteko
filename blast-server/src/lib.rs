@@ -35,14 +35,14 @@ use std::sync::{Arc, PoisonError, RwLock, RwLockReadGuard, RwLockWriteGuard};
 use blast::json::{Json, JsonValue, parse};
 #[cfg(any(windows, feature = "database"))]
 pub use database::{
-    Column, ColumnKind, Database, Field, Stored, Table, Unit, pack, pack_optional, unpack,
+    Column, ColumnKind, Database, Field, Stored, Table, Unit, fill, pack, pack_optional, unpack,
     unpack_optional,
 };
 pub use http::{Request, Response};
 pub use live::{Line, Lines, Listener, Open};
 pub use rules::Rule;
 #[cfg(any(windows, feature = "database"))]
-pub use sqlite::{Row, Value};
+pub use sqlite::{Connection, Row, Value};
 
 /// Whole numbers above this cannot be told apart in JSON.
 const MAX_WHOLE: f64 = 9_007_199_254_740_991.0;

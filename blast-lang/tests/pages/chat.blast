@@ -39,6 +39,11 @@ listen to "/api/events" with ServerEvent event
             if nothing
                 stop
         add made to channels
+    if type of event is "renamed"
+        Channel renamed = channel of event
+            if nothing
+                stop
+        update renamed in channels
 
 function send
 input: Text words

@@ -68,7 +68,7 @@ fn using_it_rules() {
     assert!(uses("uses: ChatData\ninput: Text messages").contains("is a list of the database here already"));
 
     let body = |line: &str| error(&answer(&format!("    {line}\n")));
-    assert!(body("set messages to empty list").contains("changes with `add` and `remove`"));
+    assert!(body("set messages to empty list").contains("changes with `add`, `remove` and `update`"));
     assert!(body("Text messages = \"a\"").contains("is a list of the database here already"));
     assert!(body("print next id of messages").contains("the database gives every item its id"));
     assert!(body("add \"a\" to messages").contains("Message"));
@@ -337,6 +337,94 @@ fn it_stays() {
 }
 
 #[test]
+fn update_rules() {
+    let body = |line: &str| error(&answer(&format!("    {line}\n")));
+    assert!(body("update \"a\" in messages").contains("Message"));
+    assert!(body("update new Message with text \"a\", channel_id 1 to messages").contains("`in`"));
+    assert!(body("Text text = \"a\"\n    update text in text").contains("you can only update something in a list"));
+    assert!(body("List of Text texts = empty list\n    update \"a\" in texts").contains("has no `Id id`"));
+    assert!(body("updat first in messages").contains("did you mean `update`?"));
+    let without = server("answer post \"/x\"\ninput: Message message\n    update message in messages\n");
+    assert!(error(&without).contains("add `uses: ChatData`"));
+    // It is a change, so it is stored as a whole.
+    let source = answer("input: Message message\n    update message in messages\n    update message in messages\n");
+    let rust = rust(&source);
+    assert_eq!(rust.matches(".begin()").count(), 1, "{rust}");
+    assert!(rust.contains(r#""UPDATE \"messages\" SET \"text\" = ?2, \"channel_id\" = ?3 WHERE \"id\" = ?1""#), "{rust}");
+    // A function can still have this name.
+    let own = "function update\ninput: Text text\n    print text\nupdate with \"a\"\n";
+    assert!(blast_lang::compile(own, "app.blast").is_ok());
+}
+
+#[test]
+fn first_items_rules() {
+    let with = |start: &str, more: &str| {
+        let app = format!(
+            "server Chat\n{TYPES}database ChatData\n    List of Message messages = {start}\n{more}answer post \"/x\"\n    print \"hi\"\n"
+        );
+        let some = "function some\nreturns: List of Message\n    return empty list\nfunction texts\nreturns: List of Text\n    return empty list\nfunction risky\nreturns: List of Message\ncan fail\n    fail \"no\"\n";
+        (app, some)
+    };
+    let wrong = |start: &str, more: &str| {
+        let (app, some) = with(start, more);
+        error_in(&[("app.blast", &app), ("some.blast", some)])
+    };
+    assert!(wrong("texts", "").contains("List of Text"));
+    assert!(wrong("som", "").contains("did you mean `some`?"));
+    assert!(wrong("", "").contains("expected a value here"));
+    assert!(wrong("messages", "").contains("that is not there yet"));
+    assert!(wrong("risky", "").contains("nobody can handle that here"));
+    assert!(wrong("kept", "List of Message kept = empty list\n").contains("unknown name `kept`"));
+    // A function in the file of the server can use what the server keeps.
+    let (app, some) = with("some", "");
+    let both = app.replace("answer post", &format!("{some}answer post"));
+    assert!(error(&both).contains("put this function in another file"));
+    assert_eq!(analyze(files(&[("app.blast", &app), ("some.blast", some)])).error, None);
+    let seen = analyze(files(&[("app.blast", &app), ("some.blast", some)]));
+    assert_eq!(seen.definition(0, 7, 33).unwrap().line, 1);
+}
+
+/// The database and an ordinary list do the same.
+#[test]
+fn update_and_first_items() {
+    let start = format!(
+        "server Chat\n{TYPES}type Tag\n    Id id\ndatabase ChatData\n    List of Message messages = some\n    List of Tag tags\n\
+         one for everyone: Memory with plain some\n\
+         action Change\ninput: Id wanted, Text text\nuses: ChatData\nreturns: Message\ncan fail\n\
+         \x20   Message message = find in messages where id is wanted\n        if nothing\n            fail \"there is no message {{wanted}}\"\n\
+         \x20   set text of message to text\n    update message in messages\n    if text is \"bad\"\n        fail \"no\"\n    return message\n\
+         answer post \"/change/{{wanted}}\"\ninput: Id wanted, Message sent\nreturns: Message\ncan fail\n    return run Change with wanted, text of sent\n\
+         answer load \"/all\"\nuses: ChatData\nreturns: List of Message\n    return messages\n"
+    );
+    let some = "function some\nreturns: List of Message\n    List of Message all = empty list\n    add new Message with id 4, text \"a\", channel_id 1 to all\n    add new Message with text \"b\", channel_id 1 to all\n    return all\n";
+    let memory = "class Memory\ninput: List of Message plain\nkeep: plain\nfunction change\ninput: Message message\nreturns: List of Message\n    update message in plain\n    return plain\n";
+    let tests = "test \"it changes\"\nuses: ChatData, Memory memory\n    arrange\n        messages_are_empty\n        for each Message one in some\n            add one to messages\n        Tag tag = new Tag\n        add tag to tags\n        update tag in tags\n        Message unknown = new Message with id 99, text \"z\", channel_id 1\n        update unknown in messages\n    act\n        Message message = run Change with 4, \"new\"\n    assert\n        text of message is \"new\"\n        messages contains message\n        in memory change with message contains message\n        count of messages is 2\n        count of tags is 1\n\
+        test \"it starts empty\"\nuses: ChatData\n    act\n        Number size = count of messages\n    assert\n        size is 0\n";
+    let tests = tests.replace("        messages_are_empty\n", "");
+    let list = [("app.blast", start.as_str()), ("some.blast", some), ("memory.blast", memory), ("tests.blast", &tests)];
+    let (said, code) = run("update", &list);
+    assert_eq!((said.contains("2 tests, all good"), code), (true, 0), "{said}");
+
+    let data = std::env::temp_dir().join(format!("blast-update-{}", std::process::id()));
+    std::fs::create_dir_all(&data).unwrap();
+    let exe = Running::build("update-server", &files(&list[..3]));
+    let change = |server: &Running, id: u64, text: &str| {
+        server.ask("POST", &format!("/change/{id}"), &format!("{{\"id\":0,\"channel_id\":0,\"text\":{text:?}}}"))
+    };
+    let server = Running::launch(&exe, &data);
+    let second = "{\"text\":\"b\",\"id\":5,\"channel_id\":1}";
+    assert_eq!(server.ask("GET", "/all", ""), format!("200 [{{\"text\":\"a\",\"id\":4,\"channel_id\":1}},{second}]"));
+    assert!(change(&server, 4, "new").starts_with("200 "));
+    assert!(change(&server, 4, "bad").starts_with("400 "));
+    assert!(change(&server, 9, "x").starts_with("400 "));
+    drop(server);
+    let server = Running::launch(&exe, &data);
+    assert_eq!(server.ask("GET", "/all", ""), format!("200 [{{\"text\":\"new\",\"id\":4,\"channel_id\":1}},{second}]"));
+    drop(server);
+    std::fs::remove_dir_all(&data).unwrap();
+}
+
+#[test]
 fn what_a_database_is() {
     let source = "server Chat\ntype Message\n    Id id\n    Text text\n// Everything that stays\ndatabase ChatData\n    List of Message messages\nanswer load \"/x\"\nuses: ChatData\nreturns: Number\n    return count of messages where text is \"a\"\n";
     let seen = analyze(files(&[("app.blast", source)]));
@@ -358,7 +446,7 @@ fn what_a_database_is() {
 #[test]
 fn half_typed() {
     let source = answer(
-        "input: Id channel\n    Message message = new Message with text \"a\", channel_id channel\n    add message to messages\n    remove message from messages\n\
+        "input: Id channel\n    Message message = new Message with text \"a\", channel_id channel\n    add message to messages\n    set text of message to \"b\"\n    update message in messages\n    remove message from messages\n\
          \x20   List of Message found =\n        from messages\n        where channel_id is channel and text is not empty\n        sort by text\n        take 5\n    print count of found\n\
          \x20   Message last = last of messages\n        if nothing\n            return\n    print any in messages where id is id of last\n",
     );

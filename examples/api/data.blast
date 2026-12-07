@@ -4,4 +4,7 @@
 // An action that changes something is stored as a whole. When it fails, nothing of
 // it is stored
 database ChatData
+    // Behind `=` is what is in the list when it is new. Later, and in tests, BLAST
+    // does not look at it
+    List of Channel channels = startChannels
     List of Message messages

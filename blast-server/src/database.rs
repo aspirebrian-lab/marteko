@@ -24,7 +24,11 @@ pub struct Table {
     pub columns: &'static [Column],
     /// The fields that the program searches by, together.
     pub indexes: &'static [&'static [&'static str]],
+    /// Puts the first items in it, when the table is new.
+    pub start: Option<Start>,
 }
+
+pub type Start = fn(&mut Connection) -> Result<(), String>;
 
 pub struct Column {
     pub name: &'static str,
@@ -198,6 +202,21 @@ fn open(file: &str) -> Result<Connection, String> {
     Ok(connection)
 }
 
+/// Stores a new item, and gives back its id.
+fn insert<T: Stored>(c: &mut Connection, sql: &'static str, item: &T) -> Result<i64, String> {
+    let mut values = item.values();
+    if let Value::Whole(0) = values[0] {
+        values[0] = Value::Null;
+    }
+    c.run(sql, &values, |_| {})?;
+    Ok(c.last_id())
+}
+
+/// The first items of a new list.
+pub fn fill<T: Stored>(c: &mut Connection, sql: &'static str, items: Vec<T>) -> Result<(), String> {
+    items.iter().try_for_each(|item| insert(c, sql, item).map(|_| ()))
+}
+
 impl Database {
     /// Opens `<name>.db` in the folder `BLAST_DATA`, or in the folder where the
     /// server is started. Makes it when it is not there.
@@ -220,7 +239,12 @@ impl Database {
         writer.run_once("BEGIN IMMEDIATE", |_| {})?;
         // When this fails the connection closes, and nothing has changed.
         for table in tables {
-            fit(&mut writer, table)?;
+            let new = fit(&mut writer, table)?;
+            // A test says itself what it needs.
+            if let Some(start) = table.start.filter(|_| new && file != MEMORY) {
+                start(&mut writer)
+                    .map_err(|e| format!("the first items do not fit in `{}`: {e}", table.name))?;
+            }
         }
         writer.run_once("COMMIT", |_| {})?;
         Ok(Database(Arc::new(Inner {
@@ -300,15 +324,13 @@ impl Database {
 
     /// `add message to messages`. Without an id yet, it gets one.
     pub fn add<T: Stored>(&self, sql: &'static str, item: &mut T) {
-        let id = self.with(true, |c| {
-            let mut values = item.values();
-            if let Value::Whole(0) = values[0] {
-                values[0] = Value::Null;
-            }
-            c.run(sql, &values, |_| {})?;
-            Ok(c.last_id())
-        });
+        let id = self.with(true, |c| insert(c, sql, item));
         *item.id() = id as u64;
+    }
+
+    /// `update message in messages`. When its id is not there, nothing changes.
+    pub fn update<T: Stored>(&self, sql: &'static str, item: &T) {
+        self.change(sql, &item.values());
     }
 
     /// A statement that changes something and gives nothing back.
@@ -421,9 +443,12 @@ impl Drop for Unit {
 }
 
 /// Makes the table, or makes the one that is there fit the type. Nothing that was
-/// stored is removed: a field that is gone from the type stays in the file.
-fn fit(c: &mut Connection, table: &Table) -> Result<(), String> {
+/// stored is removed: a field that is gone from the type stays in the file. Gives
+/// back whether the table is new.
+fn fit(c: &mut Connection, table: &Table) -> Result<bool, String> {
     let name = table.name;
+    let mut new = true;
+    c.run_once(&format!("PRAGMA table_info(\"{name}\")"), |_| new = false)?;
     let column = |c: &Column| {
         let start = match c.kind.empty() {
             Some(empty) if !c.optional => format!(" DEFAULT {empty}"),
@@ -479,7 +504,8 @@ fn fit(c: &mut Connection, table: &Table) -> Result<(), String> {
             }
         }
     }
-    fit_indexes(c, table)
+    fit_indexes(c, table)?;
+    Ok(new)
 }
 
 /// Makes what is needed to search fast, and removes what is not needed any more.

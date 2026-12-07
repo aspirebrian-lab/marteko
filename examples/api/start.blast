@@ -1,4 +1,4 @@
-// The channels that are there when the server starts
+// The channels of a new database. See data.blast
 function startChannels
 returns: List of Channel
     List of Channel channels = empty list

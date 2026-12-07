@@ -50,6 +50,8 @@ fn chat_page() {
     // A new channel appears in the list, without a "message" field in the event.
     push_stream_message("/api/events", r#"{"type":"channel","channel":{"id":3,"name":"design","topic":""}}"#);
     assert_eq!(app.count(".channels li"), 3);
+    push_stream_message("/api/events", r#"{"type":"renamed","channel":{"id":3,"name":"art","topic":""}}"#);
+    assert_eq!((app.count(".channels li"), app.count(".channels li[data-name=art]")), (3, 1), "{}", app.html());
     // Something that is not a ServerEvent is ignored, with a warning in the console.
     push_stream_message("/api/events", "not json");
     assert!(blast::testing::logs().iter().any(|l| l.contains("not a ServerEvent")), "{:?}", blast::testing::logs());

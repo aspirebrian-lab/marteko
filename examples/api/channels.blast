@@ -19,3 +19,11 @@ returns: List of Channel
         where name contains search
         sort by name
     return found
+
+// Change what a channel is about
+answer post "/api/channels/{channel}/topic"
+input: Id channel, NewTopic sent
+uses: ChannelStore channels
+returns: Channel
+can fail
+    return in channels changeTopic with channel, topic of sent

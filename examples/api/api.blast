@@ -12,8 +12,8 @@ server Chat
 // long it lives. BLAST makes it, and hands it to everything that `uses:` it
 
 // One for everyone: all visitors share it. Answers ask for a ChannelStore, and do
-// not know it is a MemoryChannels. Want another one later? Change only this line
-one for everyone: MemoryChannels as ChannelStore with channels startChannels
+// not know it is a SavedChannels. Want another one later? Change only this line
+one for everyone: SavedChannels as ChannelStore
 one for everyone: SavedMessages as MessageStore
 
 // One per request: made when a request comes in, and gone after the answer

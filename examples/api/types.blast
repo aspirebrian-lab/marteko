@@ -19,6 +19,10 @@ type MessagePage
 // The server checks the rules behind a field when data comes in, and /docs shows
 // them. A comment right above a type or a field is shown in /docs too
 
+// What you send to change what a channel is about
+type NewTopic
+    Text topic is not empty, is at most 100 letters
+
 // What you send to write a message
 type NewMessage
     // Your name

@@ -232,8 +232,12 @@ returns: List of Order
 - The file is `ShopData.db`, next to your `.blast` files. Without `blast run` it is
   in the folder where you start the server. `BLAST_DATA` names another folder.
 - Every test starts with an empty database in memory.
-- To change something that is stored: `remove` it, and `add` it again with the
-  same id. One server has one database.
+- To change something that is stored: `set` a field, and then
+  `update order in orders`. It takes the place of the one with the same id, and does
+  nothing when that is not there. It works for every list of a `type` with `Id id`.
+- `List of Order orders = firstOrders` says what is in a list when it is new. Later,
+  and in tests, BLAST does not look at it.
+- One server has one database.
 
 Rules on fields: the server checks them when data comes in (FluentValidation).
 

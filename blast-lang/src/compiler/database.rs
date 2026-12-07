@@ -18,6 +18,10 @@ pub(super) struct Database {
     pub name: String,
     /// The name of each list, and the type of what is in it.
     lists: Vec<(String, String)>,
+    /// What is in a list when it is new, by the name of the list.
+    starts: Vec<(String, Expr)>,
+    /// The number of the file it is in.
+    file: usize,
 }
 
 impl Database {
@@ -46,12 +50,12 @@ fn same<'a>(names: impl Iterator<Item = &'a str>) -> Option<(&'a str, &'a str)> 
 impl Compiler {
     /// Learns the database, and checks everything that uses it.
     pub(super) fn learn_database(&mut self, programs: &[(String, Program)]) -> Result<(), Error> {
-        let files = programs.iter();
-        let mut all = files.flat_map(|(file, p)| p.databases.iter().map(move |d| (file, d)));
-        if let Some((file, def)) = all.next() {
-            self.learn_lists(def, programs).map_err(|e| e.in_file(file))?;
+        let files = programs.iter().enumerate();
+        let mut all = files.flat_map(|(i, (file, p))| p.databases.iter().map(move |d| (i, file, d)));
+        if let Some((i, file, def)) = all.next() {
+            self.learn_lists(def, i, programs).map_err(|e| e.in_file(file))?;
         }
-        if let Some((file, second)) = all.next() {
+        if let Some((_, file, second)) = all.next() {
             return Err(tok_err(&second.tok, "a server has one database")
                 .help("put every list below the first `database`; then they are stored together too")
                 .in_file(file));
@@ -104,6 +108,7 @@ impl Compiler {
     fn learn_lists(
         &mut self,
         def: &DatabaseDef,
+        file: usize,
         programs: &[(String, Program)],
     ) -> Result<(), Error> {
         let name = &def.name;
@@ -161,7 +166,7 @@ impl Compiler {
             }
             lists.push((l.name.clone(), item));
         }
-        self.database = Some(Database { name: name.clone(), lists });
+        self.database = Some(Database { name: name.clone(), lists, starts: def.starts.clone(), file });
         Ok(())
     }
 
@@ -240,7 +245,7 @@ impl Compiler {
             let mut starts: HashSet<String> = own.collect();
             let mut writes = false;
             let mut on_stmt = |s: &Stmt| {
-                if let Stmt::Add { list, .. } | Stmt::Remove { list, .. } = s
+                if let Stmt::Add { list, .. } | Stmt::Remove { list, .. } | Stmt::Update { list, .. } = s
                     && let ExprKind::Name(n) = &list.kind
                 {
                     writes |= data && self.list_named(n).is_some();
@@ -332,7 +337,7 @@ impl Compiler {
             let mut var = Var::new(ty, self.everything(list, item));
             var.table = true;
             var.readonly = true;
-            var.readonly_why = Some("a list of a database changes with `add` and `remove`");
+            var.readonly_why = Some("a list of a database changes with `add`, `remove` and `update`");
             let key = format!("{}.{list}", db.name);
             let var = self.index.described(&key, format!("in the database {}", db.name), var);
             self.scopes[0].insert(list.clone(), var);
@@ -340,10 +345,56 @@ impl Compiler {
         Ok(())
     }
 
-    /// The Rust code that stores every type of the database, and the tables.
-    pub(super) fn database_def(&self) -> String {
+    /// What cannot be used behind `=` in a database.
+    fn check_start(&self, list: &str, start: &Expr) -> Result<(), Error> {
+        let mut wrong = None;
+        usage::visit_expr(start, &mut |e| {
+            let (ExprKind::Name(n) | ExprKind::Call(n, _)) = &e.kind else {
+                return;
+            };
+            let found = if self.list_named(n).is_some() {
+                err(e, format!("`{n}` is a list of the database, and that is not there yet"))
+                    .help(format!("give `{list}` its first items with a function"))
+            } else if self.classes[SERVER].methods.contains_key(n) {
+                err(e, format!("`{n}` belongs to the server, and that is not there yet"))
+                    .help("put this function in another file, like `start.blast`")
+            } else if self.functions.get(n).is_some_and(|sig| sig.can_fail) {
+                err(e, format!("`{n}` can fail, and nobody can handle that here"))
+                    .help("use a function that always gives a list back")
+            } else {
+                return;
+            };
+            wrong.get_or_insert(found);
+        });
+        wrong.map_or(Ok(()), Err)
+    }
+
+    /// What is in every list when it is new. Nothing of the server is there yet, so
+    /// it can only use functions.
+    fn first_items(&mut self, programs: &[(String, Program)]) -> Result<HashMap<String, String>, Error> {
         let Some(db) = &self.database else {
-            return String::new();
+            return Ok(HashMap::new());
+        };
+        let (starts, lists, file) = (db.starts.clone(), db.lists.clone(), db.file);
+        self.file.clone_from(&programs[file].0);
+        self.index.file = file;
+        let mut out = HashMap::new();
+        for (list, start) in starts {
+            let item = lists.iter().find(|(n, _)| *n == list).map(|(_, item)| item.clone());
+            let ty = Type::List(Box::new(Type::Named(item.expect("it is a list"), Vec::new())));
+            let code = self.check_start(&list, &start).and_then(|()| self.expect(&start, &ty));
+            out.insert(list, self.tolerate(code).map_err(|e| e.in_file(&programs[file].0))?);
+        }
+        self.file.clone_from(&programs[0].0);
+        self.index.file = 0;
+        Ok(out)
+    }
+
+    /// The Rust code that stores every type of the database, and the tables.
+    pub(super) fn database_def(&mut self, programs: &[(String, Program)]) -> Result<String, Error> {
+        let first = self.first_items(programs)?;
+        let Some(db) = &self.database else {
+            return Ok(String::new());
         };
         let mut out = String::new();
         let items: BTreeSet<&String> = db.lists.iter().map(|(_, item)| item).collect();
@@ -401,10 +452,18 @@ impl Compiler {
             }
             let indexes = self.indexes.iter().filter(|(l, _)| l == list);
             let indexes: Vec<String> = indexes.map(|(_, fields)| format!("&{fields:?}")).collect();
-            writeln!(out, "        ],\n        indexes: &[{}],\n    }},", indexes.join(", ")).unwrap();
+            let start = first.get(list).map_or("None".to_string(), |code| {
+                format!("Some(|c| ::blast_server::fill(c, {:?}, {code}))", self.insert_into(list, item))
+            });
+            writeln!(
+                out,
+                "        ],\n        indexes: &[{}],\n        start: {start},\n    }},",
+                indexes.join(", ")
+            )
+            .unwrap();
         }
         out.push_str("];\n\n");
-        out
+        Ok(out)
     }
 
     /// In `main`, or at the start of a test: opens the database.

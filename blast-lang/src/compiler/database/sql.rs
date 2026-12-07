@@ -471,6 +471,13 @@ impl Compiler {
     // Changes
     // ------------------------------------------------------------------
 
+    /// The fields of a new item, in the order of `Stored::values`.
+    pub(super) fn insert_into(&self, list: &str, item: &str) -> String {
+        let columns: Vec<String> = self.stored_fields(item).iter().map(|(n, _)| quoted(n)).collect();
+        let marks = vec!["?"; columns.len()].join(", ");
+        format!("INSERT INTO {} ({}) VALUES ({marks})", quoted(list), columns.join(", "))
+    }
+
     /// `add message to messages`. When `message` is a name, it has its id after this.
     pub(in super::super) fn stored_add(
         &mut self,
@@ -480,22 +487,15 @@ impl Compiler {
     ) -> Option<Result<String, Error>> {
         let (list, item) = self.stored_list(list)?;
         let ty = Type::Named(item.clone(), Vec::new());
-        let fields = self.stored_fields(&item);
-        let columns: Vec<String> = fields.iter().map(|(n, _)| quoted(n)).collect();
-        let marks = vec!["?"; columns.len()].join(", ");
-        let sql = format!("INSERT INTO {} ({}) VALUES ({marks})", quoted(&list), columns.join(", "));
+        let sql = self.insert_into(&list, &item);
         let mut out = String::new();
         for new in items {
             let code = match self.expect(new, &ty) {
                 Ok(code) => code,
                 Err(e) => return Some(Err(e)),
             };
-            let var = match &new.kind {
-                ExprKind::Name(n) => self.lookup(n).filter(|v| !v.readonly && v.ty == ty),
-                _ => None,
-            };
-            let line = match var {
-                Some(var) => format!("self.{DATA}.add({sql:?}, &mut {});", var.path),
+            let line = match self.own_name(new, &ty) {
+                Some(path) => format!("self.{DATA}.add({sql:?}, &mut {path});"),
                 None => format!(
                     "{{ let mut __new: {item} = {code}; self.{DATA}.add({sql:?}, &mut __new); }}"
                 ),
@@ -503,6 +503,43 @@ impl Compiler {
             writeln!(out, "{pad}{line}").unwrap();
         }
         Some(Ok(out))
+    }
+
+    /// A name for exactly this type: then no copy is needed.
+    fn own_name(&self, expr: &Expr, ty: &Type) -> Option<String> {
+        let ExprKind::Name(n) = &expr.kind else {
+            return None;
+        };
+        self.lookup(n).filter(|v| !v.readonly && v.ty == *ty).map(|v| v.path.clone())
+    }
+
+    /// `update message in messages`
+    pub(in super::super) fn stored_update(
+        &mut self,
+        new: &Expr,
+        list: &Expr,
+        pad: &str,
+    ) -> Option<Result<String, Error>> {
+        let (list, item) = self.stored_list(list)?;
+        let ty = Type::Named(item.clone(), Vec::new());
+        let code = match self.expect(new, &ty) {
+            Ok(code) => code,
+            Err(e) => return Some(Err(e)),
+        };
+        // `Stored::values` starts with the id. With no other field, nothing changes.
+        let fields = self.stored_fields(&item);
+        let mut set: Vec<String> =
+            fields.iter().enumerate().map(|(i, (n, _))| format!("{} = ?{}", quoted(n), i + 1)).collect();
+        if set.len() > 1 {
+            set.remove(0);
+        }
+        let sql = format!("UPDATE {} SET {} WHERE \"id\" = ?1", quoted(&list), set.join(", "));
+        Some(Ok(match self.own_name(new, &ty) {
+            Some(path) => format!("{pad}self.{DATA}.update({sql:?}, &{path});\n"),
+            None => {
+                format!("{pad}{{ let __new: {item} = {code}; self.{DATA}.update({sql:?}, &__new); }}\n")
+            }
+        }))
     }
 
     /// `remove message from messages`

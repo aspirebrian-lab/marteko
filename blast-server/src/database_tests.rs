@@ -2,7 +2,7 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use crate::database::{Column, ColumnKind, Database, Field, Stored, Table};
+use crate::database::{Column, ColumnKind, Database, Field, Start, Stored, Table, fill};
 use crate::live::Lines;
 use crate::sqlite::{Row, Value};
 
@@ -32,7 +32,7 @@ const ALL: &str = "SELECT \"id\", \"text\", \"stars\" FROM \"notes\" ORDER BY \"
 const ADD: &str = "INSERT INTO \"notes\" (\"id\", \"text\", \"stars\") VALUES (?1, ?2, ?3)";
 
 const fn table(columns: &'static [Column], indexes: &'static [&'static [&'static str]]) -> Table {
-    Table { name: "notes", columns, indexes }
+    Table { name: "notes", columns, indexes, start: None }
 }
 
 fn add(db: &Database, text: &str) -> u64 {
@@ -81,6 +81,45 @@ fn keeps_what_was_added() {
     assert_eq!(texts(&db), ["a\0é", ""]);
     // 9 is gone, and no other note gets its id.
     assert_eq!(add(&db, "d"), 10);
+}
+
+#[test]
+fn updates_the_one_with_the_same_id() {
+    const UPDATE: &str = "UPDATE \"notes\" SET \"text\" = ?2, \"stars\" = ?3 WHERE \"id\" = ?1";
+    let db = Database::in_memory(NOTES);
+    add(&db, "a");
+    add(&db, "b");
+    let new = Note { id: 2, text: "c".into(), stars: Some(5) };
+    db.update(UPDATE, &new);
+    db.update(UPDATE, &Note { id: 7, text: "nobody".into(), stars: None });
+    assert_eq!(db.select::<Note>(ALL, &[]), [Note { id: 1, text: "a".into(), stars: None }, new]);
+}
+
+#[test]
+fn a_new_list_starts_with_something() {
+    fn items(ids: [u64; 2]) -> Vec<Note> {
+        ids.map(|id| Note { id, text: format!("first {id}"), stars: None }).into()
+    }
+    fn with(start: Start) -> [Table; 1] {
+        [Table { start: Some(start), ..table(&[TEXT, STARS], &[]) }]
+    }
+    let file = TempFile::new();
+    // Two with the same id do not fit. Then there is no table either.
+    let Err(e) = file.open(&with(|c| fill(c, ADD, items([3, 3])))) else { panic!("it opened") };
+    assert!(e.contains("the first items do not fit in `notes`"), "{e}");
+    let good = with(|c| fill(c, ADD, items([3, 0])));
+    let db = file.open(&good).unwrap();
+    assert_eq!(texts(&db), ["first 3", "first 0"]);
+    assert_eq!(add(&db, "more"), 5);
+    db.change("DELETE FROM \"notes\"", &[]);
+    drop(db);
+    // Only once, also when everything is removed.
+    assert!(texts(&file.open(&good).unwrap()).is_empty());
+    // A list that was there already is not new.
+    let old = TempFile::new();
+    drop(old.open(NOTES).unwrap());
+    assert!(texts(&old.open(&good).unwrap()).is_empty());
+    assert!(texts(&Database::in_memory(&good)).is_empty());
 }
 
 #[test]

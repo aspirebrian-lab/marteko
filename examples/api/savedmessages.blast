@@ -2,7 +2,6 @@
 // while someone else writes
 class SavedMessages
 acts as: MessageStore
-// Now `messages` is a name you can use here. It works like any other list
 uses: ChatData
 
 function inChannel

@@ -8,6 +8,8 @@ pub struct DatabaseDef {
     pub name: String,
     pub tok: Token,
     pub lists: Vec<Field>,
+    /// `= startChannels`: what is in a list when it is new, by the name of the list.
+    pub starts: Vec<(String, Expr)>,
 }
 
 pub(super) fn parse_database(lines: &[Line], i: &mut usize) -> Result<DatabaseDef, Error> {
@@ -19,11 +21,15 @@ pub(super) fn parse_database(lines: &[Line], i: &mut usize) -> Result<DatabaseDe
     *i += 1;
     let end = child_block_range(lines, *i, line.indent);
     let mut lists = Vec::new();
+    let mut starts = Vec::new();
     while *i < end {
         let line = &lines[*i];
         let mut c = Cursor::new(&line.tokens, line.number);
         let ty = c.type_expr()?;
         let (name, tok) = c.name("a name for this list")?;
+        if c.eat(&Tok::Equals) {
+            starts.push((name.clone(), c.expr()?));
+        }
         c.end()?;
         lists.push(Field {
             ty,
@@ -39,7 +45,7 @@ pub(super) fn parse_database(lines: &[Line], i: &mut usize) -> Result<DatabaseDe
         return Err(tok_error(&tok, format!("database {name} keeps nothing"))
             .help("name its lists below it, indented, one per line: `List of Message messages`"));
     }
-    Ok(DatabaseDef { name, tok, lists })
+    Ok(DatabaseDef { name, tok, lists, starts })
 }
 
 /// After `uses:`: services with a name, and a database without one.
@@ -129,6 +135,7 @@ fn mark(stmts: &mut [Stmt], lists: &[String]) {
             Stmt::Test(TestStep::ActFails(act, _)) => mark(std::slice::from_mut(act), lists),
             Stmt::Set { .. }
             | Stmt::Remove { .. }
+            | Stmt::Update { .. }
             | Stmt::Print { .. }
             | Stmt::Return { .. }
             | Stmt::Stop { .. }

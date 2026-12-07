@@ -666,7 +666,7 @@ fn compile_with(c: &mut Compiler, programs: &[(String, Program)]) -> Result<Comp
     c.scopes = vec![HashMap::new()];
     if let Some(def) = &server {
         out.push_str(&c.request_def());
-        out.push_str(&c.database_def());
+        out.push_str(&c.database_def(programs)?);
         out.push_str(&c.glue(programs));
         let main = c.server_main(programs, def);
         out.push_str(&main.map_err(|e| e.in_file(start))?);
@@ -714,6 +714,7 @@ fn stmt_tok(stmt: &Stmt) -> &Token {
         | Stmt::Set { tok, .. }
         | Stmt::Add { tok, .. }
         | Stmt::Remove { tok, .. }
+        | Stmt::Update { tok, .. }
         | Stmt::Print { tok, .. }
         | Stmt::If { tok, .. }
         | Stmt::ForEach { tok, .. }
@@ -1577,6 +1578,41 @@ impl Compiler {
                     "{pad}{{ let gone = {code}; {path}.retain(|x| *x != gone); }}\n"
                 ))
             }
+            Stmt::Update { item, list, .. } => {
+                if let Some(code) = self.stored_update(item, list, &pad) {
+                    return code;
+                }
+                let signal = self.signal_target(list)?;
+                let (path, ty) = match &signal {
+                    Some((_, rest, ty)) => (format!("__s{rest}"), ty.clone()),
+                    None => self.changeable(list)?,
+                };
+                let Type::List(item_ty) = ty else {
+                    return Err(err(
+                        list,
+                        format!("you can only update something in a list, and this is a {}", ty.show()),
+                    ));
+                };
+                let code = self.expect(item, &item_ty)?;
+                let has_id = matches!(&*item_ty, Type::Named(n, _) if self
+                    .types
+                    .get(n)
+                    .is_some_and(|fields| fields.iter().any(|(f, t)| f == "id" && *t == Type::Id)));
+                if !has_id {
+                    let one = a(&item_ty.show());
+                    return Err(err(item, format!("{one} has no `Id id`, so `update` cannot find the old one"))
+                        .help("`update` takes the place of the one with the same id; here, use `remove` and `add`"));
+                }
+                let change = format!(
+                    "if let Some(__old) = {path}.iter_mut().find(|x| x.id == __new.id) {{ *__old = __new; }}"
+                );
+                Ok(match signal {
+                    Some((sig, ..)) => {
+                        format!("{pad}{{ let __new = {code}; {sig}.update(|__s| {change}); }}\n")
+                    }
+                    None => format!("{pad}{{ let __new = {code}; {change} }}\n"),
+                })
+            }
             Stmt::Print { value, .. } => {
                 let (code, ty) = self.expr(value, None)?;
                 if !self.can(&ty, Can::Print) {
@@ -1942,7 +1978,7 @@ impl Compiler {
                 let e = err(expr, format!("unknown word `{n}`"));
                 return Err(match closest(n, STATEMENT_WORDS.iter().copied()) {
                     Some(s) => e.help(format!("did you mean `{s}`?")),
-                    None => e.help("a line starts with `print`, `if`, `for each`, `set`, `add`, `remove`, `return`, a type, or a function name"),
+                    None => e.help("a line starts with `print`, `if`, `for each`, `set`, `add`, `remove`, `update`, `return`, a type, or a function name"),
                 });
             }
             return Err(err(
@@ -2225,7 +2261,7 @@ impl Compiler {
         }
     }
 
-    /// A place you can change with `set`, `add` or `remove`.
+    /// A place you can change with `set`, `add`, `remove` or `update`.
     fn changeable(&mut self, expr: &Expr) -> Result<(String, Type), Error> {
         let mut root = expr;
         while let ExprKind::Field(base, _) = &root.kind {

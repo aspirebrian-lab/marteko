@@ -365,6 +365,12 @@ pub enum Stmt {
         list: Expr,
         tok: Token,
     },
+    /// `update message in messages`: takes the place of the one with the same id.
+    Update {
+        item: Expr,
+        list: Expr,
+        tok: Token,
+    },
     Print {
         value: Expr,
         tok: Token,
@@ -629,6 +635,7 @@ pub const STATEMENT_WORDS: &[&str] = &[
     "set",
     "add",
     "remove",
+    "update",
     "return",
     "stop",
     "type",
@@ -2034,6 +2041,19 @@ fn parse_statement(lines: &[Line], i: &mut usize, in_function: bool) -> Result<S
                 tok: first.clone(),
             })
         }
+        // A function can be called `update` too.
+        "update" if toks.get(1).is_some_and(|t| !t.is("with") && t.tok != Tok::Equals) => {
+            c.next();
+            let item = c.value()?;
+            c.expect_word("in")?;
+            let list = c.value()?;
+            c.end()?;
+            Ok(Stmt::Update {
+                item,
+                list,
+                tok: first.clone(),
+            })
+        }
         "return" => {
             c.next();
             let value = if c.done() { None } else { Some(c.expr()?) };
@@ -2273,7 +2293,7 @@ fn unknown_start(line: &Line, first: &Token) -> Error {
     );
     match closest(word, STATEMENT_WORDS.iter().copied()) {
         Some(s) => err.help(format!("did you mean `{s}`?")),
-        None => err.help("a line starts with `print`, `if`, `for each`, `set`, `add`, `remove`, `return`, a type, or a function name"),
+        None => err.help("a line starts with `print`, `if`, `for each`, `set`, `add`, `remove`, `update`, `return`, a type, or a function name"),
     }
 }
 
