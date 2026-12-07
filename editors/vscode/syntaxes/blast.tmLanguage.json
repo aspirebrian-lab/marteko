@@ -87,7 +87,7 @@
     "declaration": {
       "patterns": [
         {
-          "match": "^\\s*(type|choice|class|contract|database|settings|page|server|event|action)\\s+([A-Z][A-Za-z0-9_]*)",
+          "match": "^\\s*(type|choice|class|contract|api|database|settings|page|server|event|action)\\s+([A-Z][A-Za-z0-9_]*)",
           "captures": {
             "1": { "name": "keyword.declaration.blast" },
             "2": { "name": "entity.name.type.blast" }
@@ -167,6 +167,14 @@
           "captures": { "1": { "name": "keyword.other.blast" } }
         },
         {
+          "comment": "`put item to \"/items/3\"` and `delete \"/items/3\"`",
+          "match": "\\b(?:(put|patch)(?=\\s.*\\sto\\s+\")|(delete)(?=\\s+\"))",
+          "captures": {
+            "1": { "name": "keyword.other.blast" },
+            "2": { "name": "keyword.other.blast" }
+          }
+        },
+        {
           "match": "\\b(run)\\s+([A-Z][A-Za-z0-9_]*)",
           "captures": {
             "1": { "name": "keyword.other.blast" },
@@ -180,7 +188,7 @@
       ]
     },
     "label": {
-      "match": "^\\s*(input|keep|returns|sends|uses|needs|at most|acts as|one for everyone|one per request|new every time)(:)|^\\s*(can fail)\\s*$",
+      "match": "^\\s*(input|keep|returns|sends|uses|needs|at most|address|header|wait at most|acts as|one for everyone|one per request|new every time)(:)|^\\s*(can fail)\\s*$",
       "captures": {
         "1": { "name": "keyword.other.label.blast" },
         "2": { "name": "punctuation.separator.blast" },

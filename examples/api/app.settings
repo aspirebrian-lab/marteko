@@ -7,6 +7,10 @@ settings History
     Number keep = 10000
         prd = 1000000
 
+settings WeatherSite
+    // See weather.blast
+    Text url = "https://api.open-meteo.com"
+
 // A password is never in this file. Here is only its name in Azure Key Vault:
 //
 // secrets

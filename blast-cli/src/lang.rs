@@ -132,7 +132,8 @@ pub fn start_file(file: &Path, text: Reader) -> std::path::PathBuf {
                         "type", "choice", "class", "function", "input:", "keep:", "returns:",
                         "can", "page", "show", "listen", "contract", "uses:", "acts", "answer",
                         "sends:", "action", "event", "when", "before", "after", "test",
-                        "database",
+                        "database", "every", "at", "needs:", "api", "address:", "header:",
+                        "wait",
                     ]
                     .contains(&first)
             })
@@ -295,7 +296,11 @@ fn build_and_run(
         let framework = crate::new::framework_path();
         let server = framework.with_file_name("blast-server");
         let server = if compiled.server {
-            let features = [("database", compiled.database), ("secrets", compiled.secrets)];
+            let features = [
+                ("database", compiled.database),
+                ("secrets", compiled.secrets),
+                ("outside", compiled.outside),
+            ];
             let features: Vec<&str> = features.iter().filter(|(_, on)| *on).map(|(f, _)| *f).collect();
             format!("blast-server = {{ path = '{}', features = {features:?} }}\n", server.display())
         } else {

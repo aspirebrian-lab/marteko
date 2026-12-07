@@ -3,6 +3,8 @@
 
 use crate::error::{Error, closest};
 use crate::lexer::{Line, StrPart, Tok, Token};
+pub(crate) use apis::{api_class, mark_apis};
+pub use apis::{ApiDef, PATIENCE, Sending};
 pub use checks::{Rule, RuleKind, TestDef, TestStep, Unit};
 pub use databases::DatabaseDef;
 pub(crate) use databases::mark_stored;
@@ -10,6 +12,7 @@ pub use fakes::{Fake, FakeAnswer, HowRan, Ran};
 pub use settings::{FILE, LOCAL_FILE, LocalSetting, SettingValue, SettingsDef, SettingsFile, is_settings};
 pub(crate) use settings::{mark_settings, parse as parse_settings, value_text};
 
+mod apis;
 mod checks;
 mod databases;
 mod fakes;
@@ -319,6 +322,8 @@ pub struct Program {
     /// Who gives which service, and how long it lives.
     pub services: Vec<ServiceDef>,
     pub contracts: Vec<ContractDef>,
+    /// Every `api`. Its functions are in `contracts` and `classes` too.
+    pub apis: Vec<ApiDef>,
     /// The names of the types that are an `event`.
     pub events: Vec<(String, Token)>,
     pub databases: Vec<DatabaseDef>,
@@ -639,6 +644,8 @@ pub enum ExprKind {
     Math(MathOp, Box<Expr>, Box<Expr>),
     /// `load "/api/channels"`: JSON from the server, on a page.
     Load(Box<Expr>),
+    /// `post order to "..."` or `delete "..."`: what comes back from another server.
+    Send(Sending, Option<Box<Expr>>, Box<Expr>),
     /// `in book open with 4, "random"`: a function of a class.
     Method(Box<Expr>, String, Vec<Expr>),
     Compare(Cmp, Box<Expr>, Box<Expr>),
@@ -696,6 +703,9 @@ const RESERVED: &[&str] = &[
     "otherwise",
 ];
 
+/// These can be the name of a function of an `api`: it is always used with `in`.
+const OF_AN_API: &[&str] = &["find", "load", "list", "check"];
+
 /// What a line can start with, for "did you mean" suggestions.
 pub const STATEMENT_WORDS: &[&str] = &[
     "if",
@@ -719,6 +729,11 @@ pub const STATEMENT_WORDS: &[&str] = &[
     "fail",
     "post",
     "reload",
+    "load",
+    "put",
+    "patch",
+    "delete",
+    "api",
     "listen to",
     "repeat",
     "answer",
@@ -830,6 +845,8 @@ pub fn parse(lines: &[Line]) -> Result<Program, Error> {
             program.databases.push(databases::parse_database(lines, &mut i)?);
         } else if first.is("contract") {
             program.contracts.push(parse_contract(lines, &mut i)?);
+        } else if apis::starts_api(line) {
+            apis::parse_api(lines, &mut i, &mut program)?;
         } else if let Some(life) = life_of(line) {
             program.services.push(parse_service(line, life)?);
             i += 1;
@@ -1132,17 +1149,18 @@ fn parse_check(
 
 fn parse_function(lines: &[Line], i: &mut usize) -> Result<Function, Error> {
     let header = &lines[*i];
-    let mut f = parse_header(lines, i)?;
+    let mut f = parse_header(lines, i, false)?;
     f.body = parse_block(lines, i, header, true)?;
     Ok(f)
 }
 
 /// A function without its block.
-fn parse_header(lines: &[Line], i: &mut usize) -> Result<Function, Error> {
+fn parse_header(lines: &[Line], i: &mut usize, api: bool) -> Result<Function, Error> {
     let header = &lines[*i];
     let mut c = Cursor::new(&header.tokens, header.number);
     c.expect_word("function")?;
-    let name = c.name("a function name")?;
+    let what = "a function name";
+    let name = if api { c.function(what)? } else { c.name(what)? };
     let type_params = c.type_params()?;
     c.end()?;
     *i += 1;
@@ -1168,7 +1186,7 @@ fn parse_contract(lines: &[Line], i: &mut usize) -> Result<ContractDef, Error> {
     *i += 1;
     let mut functions = Vec::new();
     while *i < lines.len() && lines[*i].indent == 0 && lines[*i].tokens[0].is("function") {
-        functions.push(parse_header(lines, i)?);
+        functions.push(parse_header(lines, i, false)?);
         if let Some(line) = lines.get(*i).filter(|l| l.indent > 0) {
             return Err(tok_error(
                 &line.tokens[0],
@@ -1730,7 +1748,7 @@ fn parse_class(lines: &[Line], i: &mut usize, program: &mut Program) -> Result<C
     while *i < lines.len() {
         let line = &lines[*i];
         let first = &line.tokens[0];
-        if first.is("class") {
+        if first.is("class") || apis::starts_api(line) {
             break;
         } else if first.is("function") {
             methods.push(parse_function(lines, i)?);
@@ -2495,6 +2513,8 @@ fn parse_statement(lines: &[Line], i: &mut usize, in_function: bool) -> Result<S
             match &expr.kind {
                 ExprKind::Call(..)
                 | ExprKind::Run(..)
+                | ExprKind::Load(_)
+                | ExprKind::Send(..)
                 | ExprKind::Name(_)
                 | ExprKind::Method(..)
                 | ExprKind::Field(..) => {
@@ -2662,6 +2682,14 @@ impl<'a> Cursor<'a> {
                 )))
             }
             _ => Err(self.error(format!("expected {what} here"))),
+        }
+    }
+
+    /// The name of a function of a contract or an `api`.
+    fn function(&mut self, what: &str) -> Result<(String, Token), Error> {
+        match self.peek() {
+            Some(t) if OF_AN_API.iter().any(|w| t.is(w)) => self.word_any(),
+            _ => self.name(what),
         }
     }
 
@@ -2944,6 +2972,15 @@ impl<'a> Cursor<'a> {
         }
     }
 
+    /// After `post`: is there a value, or is `post` a name?
+    fn sends_something(&self) -> bool {
+        self.peek().is_some_and(|t| match &t.tok {
+            Tok::Word(w) => !STOP_WORDS.contains(&w.as_str()) && w.starts_with(char::is_lowercase),
+            Tok::Str(_) | Tok::Number(_) | Tok::Decimal(_) => true,
+            _ => false,
+        })
+    }
+
     fn value(&mut self) -> Result<Expr, Error> {
         let Some(t) = self.next() else {
             return Err(self.error("expected a value here"));
@@ -3117,6 +3154,22 @@ impl<'a> Cursor<'a> {
                 "load" if self.peek().is_some_and(|t| matches!(t.tok, Tok::Str(_))) => {
                     let url = self.value()?;
                     expr(ExprKind::Load(Box::new(url)))
+                }
+                "delete" if self.peek().is_some_and(|t| matches!(t.tok, Tok::Str(_))) => {
+                    let url = self.value()?;
+                    expr(ExprKind::Send(Sending::Delete, None, Box::new(url)))
+                }
+                "post" | "put" | "patch" if self.sends_something() => {
+                    let how = match w.as_str() {
+                        "post" => Sending::Post,
+                        "put" => Sending::Put,
+                        _ => Sending::Patch,
+                    };
+                    let value = self.value()?;
+                    self.expect_word("to")
+                        .map_err(|e| e.help(format!("write `{w} <value> to \"...\"`")))?;
+                    let url = self.value()?;
+                    expr(ExprKind::Send(how, Some(Box::new(value)), Box::new(url)))
                 }
                 "find" => {
                     self.expect_word("in")?;

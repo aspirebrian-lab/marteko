@@ -89,6 +89,11 @@
     "description": "What a class must be able to do, like an interface",
     "body": ["contract ${1:ItemStore}", "", "function ${2:save}", "input: ${3:Item} ${4:item}", "$0"]
   },
+  "api": {
+    "prefix": "api",
+    "description": "Another server, and what you can ask it",
+    "body": ["api ${1:Shop}", "address: ${2:\"https://api.example.com\"}", "", "function ${3:find}", "input: Id ${4:id}", "returns: ${5:Item}", "    load \"/items/{${4:id}}\"", "$0"]
+  },
   "database": {
     "prefix": "database",
     "description": "Lists that stay when the server stops",

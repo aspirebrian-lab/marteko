@@ -194,8 +194,36 @@ struct Now {
     /// `None` until the unit uses the database: what it does before that, like
     /// making a password unreadable, keeps nobody waiting.
     writer: Option<Connection>,
-    /// Units inside units: an action that an answer runs.
+    /// Units inside units: an action that an answer runs. With a `writer`, every one
+    /// of them has its own savepoint.
     depth: usize,
+    /// Who gets the writer back.
+    db: Database,
+}
+
+/// This thread is going to wait for another server. Whatever that one does cannot be
+/// undone here, so what the units did until now is stored, and others can write.
+/// When they use the database again, they start again.
+pub(crate) fn pause() {
+    let stored = NOW.with_borrow_mut(|now| {
+        let now = now.as_mut()?;
+        let db = now.db.clone();
+        let Some(writer) = now.writer.take() else {
+            live::send_now();
+            return Some(Ok(()));
+        };
+        let mut writer = Lent(&db, Some(writer));
+        let connection = writer.1.as_mut().expect("it is only taken at the end");
+        let stored = connection.run("COMMIT", &[], |_| {});
+        if stored.is_err() {
+            let _ = connection.run("ROLLBACK", &[], |_| {});
+        } else {
+            // Before the next one can store something: see `Unit::keep`.
+            live::send_now();
+        }
+        Some(stored)
+    });
+    must(stored.unwrap_or(Ok(())));
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -295,6 +323,11 @@ impl Database {
             let mut writer = Lent(self, Some(self.take_writer()));
             writer.1.as_mut().expect("just taken").run("BEGIN IMMEDIATE", &[], |_| {})?;
             now.writer = writer.1.take();
+            // After a pause, the units that were there already are still inside.
+            let writer = now.writer.as_mut().expect("just taken");
+            for _ in 0..now.depth {
+                writer.run("SAVEPOINT unit", &[], |_| {})?;
+            }
         }
         Ok(now.writer.as_mut().expect("just taken"))
     }
@@ -382,7 +415,7 @@ impl Database {
             must(started);
             return unit;
         }
-        NOW.set(Some(Now { writer: None, depth: 0 }));
+        NOW.set(Some(Now { writer: None, depth: 0, db: self.clone() }));
         live::hold();
         unit(0)
     }

@@ -5,7 +5,7 @@
 //! connections that stay open. First it checks that they answer the same.
 
 use std::io::{ErrorKind, Read, Write};
-use std::net::{SocketAddr, TcpStream};
+use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
 use std::sync::{Barrier, OnceLock};
@@ -17,7 +17,7 @@ const ROUNDS: usize = 3;
 /// How many visitors ask at the same time.
 const VISITORS: [usize; 3] = [1, 64, 512];
 
-const TASKS: [(&str, &str, &str, &str); 7] = [
+const TASKS: [(&str, &str, &str, &str); 9] = [
     ("hello", "GET", "/hello", ""),
     ("one item", "GET", "/items/50", ""),
     ("100 items", "GET", "/items", ""),
@@ -25,6 +25,8 @@ const TASKS: [(&str, &str, &str, &str); 7] = [
     ("db one", "GET", "/notes/5000", ""),
     ("db 20", "GET", "/shelves/7", ""),
     ("db store", "POST", "/notes", r#"{"shelf":0,"text":"a new note"}"#),
+    ("far", "GET", "/far/50", ""),
+    ("far slow", "GET", "/slow", ""),
 ];
 
 fn main() {
@@ -45,6 +47,15 @@ fn run() -> Result<(), String> {
     let data = out.join("data");
     let _ = std::fs::remove_dir_all(&data);
     std::fs::create_dir_all(&data).map_err(|e| e.to_string())?;
+    // The one that both ask something, in its own folder.
+    let far = data.join("far");
+    std::fs::create_dir_all(&far).map_err(|e| e.to_string())?;
+    let _far = Server::start(
+        "far",
+        Command::new(&blast).env("PORT", "8193").env_remove("BLAST_DATA").current_dir(&far),
+        8193,
+    )?;
+    slow_server().map_err(|e| format!("port 8194: {e}"))?;
     let servers = [
         Server::start(
             "BLAST",
@@ -78,12 +89,12 @@ fn run() -> Result<(), String> {
     for (name, method, path, body) in tasks() {
         let request = request(method, path, body);
         let answers: Vec<(u16, String)> =
-            servers.iter().map(|s| s.ask(&request)).collect::<Result<_, _>>()?;
+            servers.iter().map(|s| s.ask(&request).map_err(|e| format!("{}, `{name}`: {e}", s.name))).collect::<Result<_, _>>()?;
         if answers[0].0 != 200 || answers[0] != answers[1] {
             return Err(format!("`{name}` gives different answers: {answers:?}"));
         }
         for s in &servers {
-            load(s.port, &request, 64, WARM_UP)?;
+            load(s.port, &request, 64, WARM_UP).map_err(|e| format!("{}, `{name}`: {e}", s.name))?;
         }
     }
 
@@ -99,7 +110,8 @@ fn run() -> Result<(), String> {
             // In turns, so a busy moment of the computer hits both.
             for _ in 0..ROUNDS {
                 for (s, best) in servers.iter().zip(&mut best) {
-                    let now = load(s.port, &request, visitors, MEASURE)?;
+                    let now = load(s.port, &request, visitors, MEASURE)
+                        .map_err(|e| format!("{}, `{name}`: {e}", s.name))?;
                     if best.as_ref().is_none_or(|b| now.per_second > b.per_second) {
                         *best = Some(now);
                     }
@@ -139,6 +151,40 @@ fn everyone_gets_a_turn() {
     }
 }
 
+/// Another server, which takes 50 ms for an item.
+fn slow_server() -> std::io::Result<()> {
+    const ITEM: &str = r#"{"id":50,"name":"item 50","price":2.5,"sold":false}"#;
+    let listener = TcpListener::bind(("127.0.0.1", 8194))?;
+    let reply = format!(
+        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{ITEM}",
+        ITEM.len()
+    );
+    let talk = move |mut stream: TcpStream| -> std::io::Result<()> {
+        stream.set_nodelay(true)?;
+        let mut seen = Vec::new();
+        let mut buffer = [0; 4096];
+        loop {
+            let n = stream.read(&mut buffer)?;
+            if n == 0 {
+                return Ok(());
+            }
+            seen.extend_from_slice(&buffer[..n]);
+            if seen.ends_with(b"\r\n\r\n") {
+                seen.clear();
+                std::thread::sleep(Duration::from_millis(50));
+                stream.write_all(reply.as_bytes())?;
+            }
+        }
+    };
+    std::thread::spawn(move || {
+        for stream in listener.incoming().flatten() {
+            let talk = talk.clone();
+            std::thread::spawn(move || talk(stream));
+        }
+    });
+    Ok(())
+}
+
 fn ms(d: Duration) -> f64 {
     d.as_secs_f64() * 1000.0
 }
@@ -157,12 +203,12 @@ fn build_blast(here: &Path, dir: &Path) -> Result<std::path::PathBuf, String> {
         let text = std::fs::read_to_string(here.join("server").join(name));
         text.map(|t| (name.to_string(), t)).map_err(|e| format!("{name}: {e}"))
     };
-    let files = [read("server.blast")?, read("items.blast")?];
+    let files = [read("server.blast")?, read("items.blast")?, read("shop.blast")?];
     let rust = blast_lang::compile_files(&files).map_err(|e| format!("{e:?}"))?;
     let root = here.parent().unwrap().display();
     let manifest = format!(
         "[package]\nname = \"bench-server\"\nversion = \"0.1.0\"\nedition = \"2024\"\n[workspace]\n\
-         [dependencies]\nblast = {{ path = '{root}/blast' }}\nblast-server = {{ path = '{root}/blast-server', features = [\"database\"] }}\n\
+         [dependencies]\nblast = {{ path = '{root}/blast' }}\nblast-server = {{ path = '{root}/blast-server', features = [\"database\", \"outside\"] }}\n\
          [profile.release]\nopt-level = 3\nlto = true\ncodegen-units = 1\n"
     );
     let write = |path: &str, text: String| std::fs::write(dir.join(path), text).map_err(|e| e.to_string());

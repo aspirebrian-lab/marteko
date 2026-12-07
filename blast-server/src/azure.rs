@@ -10,7 +10,6 @@ use std::time::Duration;
 
 use blast::json::{Json, parse};
 use ureq::Agent;
-use ureq::tls::{RootCerts, TlsConfig};
 
 /// How often to try, when Azure is busy or the network is not there yet.
 const TRIES: u32 = 4;
@@ -182,14 +181,12 @@ struct Web {
 impl Web {
     fn new(pause: Duration) -> Web {
         let config = || {
-            // Windows knows the certificates of the company. A small container has none.
-            let roots = if cfg!(windows) { RootCerts::PlatformVerifier } else { RootCerts::WebPki };
             Agent::config_builder()
                 .http_status_as_error(false)
                 // A token goes to this address and to no other.
                 .max_redirects(0)
                 .max_redirects_will_error(false)
-                .tls_config(TlsConfig::builder().root_certs(roots).build())
+                .tls_config(crate::tls())
                 .timeout_global(Some(Duration::from_secs(15)))
         };
         let near = config().proxy(None).timeout_connect(Some(Duration::from_secs(1)));

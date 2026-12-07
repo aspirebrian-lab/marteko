@@ -96,3 +96,20 @@ returns: Note
     Note note = new Note from sent_note
     add note to notes
     return note
+
+// ---------- Another server ----------
+
+// Asks another server for an item, and passes it on
+answer load "/far/{wanted}"
+input: Id wanted
+uses: Shop shop
+returns: Item
+can fail
+    return in shop find with wanted
+
+// The same, but the other server takes 50 ms
+answer load "/slow"
+uses: Slow slow
+returns: Item
+can fail
+    return in slow find

@@ -263,3 +263,56 @@ fn the_file_follows_the_type() {
     assert!(error.contains("make it `optional`"), "{error}");
     assert_eq!(open(NOTES).unwrap(), ["a", "b"]);
 }
+
+#[test]
+fn a_call_to_another_server_keeps_nobody_waiting() {
+    let db = Database::in_memory(NOTES);
+    let lines: Lines<()> = Lines::default();
+    let (me, open) = lines.join(());
+    let news = || {
+        let mut out = Vec::new();
+        open.write_news(&mut out);
+        String::from_utf8(out).unwrap()
+    };
+    let other = |text: &str| {
+        std::thread::scope(|s| s.spawn(|| add(&db, text)).join().unwrap());
+    };
+
+    // What was done before the call stays, what comes after it can still be undone.
+    let unit = db.begin();
+    add(&db, "a");
+    me.line.send(&1i64);
+    let inner = db.begin();
+    add(&db, "b");
+    me.line.send(&2i64);
+    crate::before_call();
+    other("other");
+    assert_eq!(news(), "data: 1\n\ndata: 2\n\n");
+    add(&db, "c");
+    me.line.send(&3i64);
+    inner.end(false);
+    assert_eq!(texts(&db), ["a", "b", "other"]);
+    add(&db, "d");
+    me.line.send(&4i64);
+    let inner = db.begin();
+    add(&db, "e");
+    inner.end(true);
+    assert_eq!(news(), "");
+    unit.end(true);
+    assert_eq!(news(), "data: 4\n\n");
+    assert_eq!(texts(&db), ["a", "b", "other", "d", "e"]);
+
+    // Nothing after the call, and nothing before it.
+    let unit = db.begin();
+    add(&db, "f");
+    crate::before_call();
+    unit.end(false);
+    let unit = db.begin();
+    let inner = db.begin();
+    crate::before_call();
+    other("last");
+    inner.end(true);
+    unit.end(true);
+    crate::before_call();
+    assert_eq!(texts(&db)[5..], ["f", "last"]);
+}

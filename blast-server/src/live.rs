@@ -34,7 +34,7 @@ impl Line {
         let json = value.to_json_string();
         let now = HELD.with_borrow_mut(|held| match held {
             Some(held) => {
-                held.push((self.0.clone(), json));
+                held.news.push((self.0.clone(), json));
                 None
             }
             None => Some(json),
@@ -63,7 +63,12 @@ fn deliver(mailbox: &Mutex<Mailbox>, json: String) {
 }
 
 /// News that waits until the database has stored what it is about.
-type Held = Vec<(Arc<Mutex<Mailbox>>, String)>;
+#[derive(Default)]
+struct Held {
+    /// How much was sent already, when there was a pause.
+    sent: usize,
+    news: Vec<(Arc<Mutex<Mailbox>>, String)>,
+}
 
 thread_local! {
     static HELD: RefCell<Option<Held>> = const { RefCell::new(None) };
@@ -71,17 +76,29 @@ thread_local! {
 
 /// From here on, the news of this thread waits.
 pub(crate) fn hold() {
-    HELD.set(Some(Vec::new()));
+    HELD.set(Some(Held::default()));
 }
 
-/// How much news is waiting.
+/// How much news there was until now.
 pub(crate) fn held() -> usize {
-    HELD.with_borrow(|held| held.as_ref().map_or(0, Vec::len))
+    HELD.with_borrow(|held| held.as_ref().map_or(0, |h| h.sent + h.news.len()))
 }
 
 /// It was stored: sends everything that waited.
 pub(crate) fn let_go() {
-    for (mailbox, json) in HELD.take().unwrap_or_default() {
+    for (mailbox, json) in HELD.take().unwrap_or_default().news {
+        deliver(&mailbox, json);
+    }
+}
+
+/// Sends everything that waited. What comes after this waits again.
+pub(crate) fn send_now() {
+    let news = HELD.with_borrow_mut(|held| {
+        let held = held.as_mut()?;
+        held.sent += held.news.len();
+        Some(std::mem::take(&mut held.news))
+    });
+    for (mailbox, json) in news.unwrap_or_default() {
         deliver(&mailbox, json);
     }
 }
@@ -91,7 +108,7 @@ pub(crate) fn forget(keep: usize, all: bool) {
     if all {
         HELD.set(None);
     } else {
-        HELD.with_borrow_mut(|held| held.iter_mut().for_each(|h| h.truncate(keep)));
+        HELD.with_borrow_mut(|held| held.iter_mut().for_each(|h| h.news.truncate(keep.saturating_sub(h.sent))));
     }
 }
 

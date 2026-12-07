@@ -63,7 +63,7 @@ pub(super) fn parse_fake(lines: &[Line], i: &mut usize, line: &Line) -> Result<F
         }
         let mut c = Cursor::new(&line.tokens, line.number);
         let (function, tok) = c
-            .name("a function of the contract")
+            .function("a function of the contract")
             .map_err(|e| e.help(ANSWERS))?;
         let fails = c.eat_word("fails");
         c.expect_word(if fails { "with" } else { "gives" })
@@ -100,7 +100,7 @@ pub(super) fn starts_ran(line: &Line) -> bool {
 
 pub(super) fn parse_ran(c: &mut Cursor) -> Result<Ran, Error> {
     const HOW: &str = "write `ran once`, `ran 2 times`, `never ran` or `ran with \"hi\"`";
-    let (function, tok) = c.name("a function of the fake")?;
+    let (function, tok) = c.function("a function of the fake")?;
     c.expect_word("of")?;
     let (fake, fake_tok) = c.name("the name of the fake")?;
     let number = |n, tok: &Token| {

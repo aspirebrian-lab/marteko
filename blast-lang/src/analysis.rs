@@ -95,6 +95,7 @@ pub(crate) fn read(files: &[(String, String)]) -> Result<Read, Error> {
     }
     parser::mark_stored(&mut programs);
     parser::mark_settings(&mut programs);
+    parser::mark_apis(&mut programs)?;
     Ok((all, programs))
 }
 
@@ -253,16 +254,17 @@ fn describe(source: &str, line: usize) -> (String, String) {
     let below = lines[line..].iter().copied();
     let mut code = vec![header];
     match first_word(header).as_str() {
-        "function" | "action" | "class" | "contract" => {
+        "function" | "action" | "class" | "contract" | "api" => {
             let label = |l: &&str| {
-                ["input:", "keep:", "returns:", "can", "uses:", "acts", "sends:"]
+                ["input:", "keep:", "returns:", "can", "uses:", "acts", "sends:", "address:", "header:", "wait"]
                     .contains(&first_word(l).as_str())
             };
             code.extend(below.clone().take_while(label));
-            if header.starts_with("cla") || header.starts_with("con") {
+            let owner = |l: &str| ["class ", "contract ", "api "].iter().any(|w| l.starts_with(w));
+            if owner(header) {
                 code.extend(
                     below
-                        .take_while(|l| !l.starts_with("class ") && !l.starts_with("contract "))
+                        .take_while(|l| !owner(l))
                         .filter(|l| l.starts_with("function ")),
                 );
             }

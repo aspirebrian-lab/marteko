@@ -64,7 +64,7 @@ fn page_rules() {
         .contains("was not made with `load`")
     );
     assert!(error("Number n = 1 + \"a\"").contains("`+` works on numbers"));
-    assert!(error("List of Text t = load \"/x\"").contains("only for what a page keeps"));
+    assert!(error("List of Text t = load \"/x\"").contains("only a server and a page can use"));
     assert!(error("post \"x\" to \"/x\"").contains("`post` is for pages"));
     assert!(
         error("Number n = 1\nif n is 1\n    stop\n    if it works\n        stop")

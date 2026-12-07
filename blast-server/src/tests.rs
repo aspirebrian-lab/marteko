@@ -378,6 +378,42 @@ mod connections {
         Server { port, lines }
     }
 
+    /// More visitors than threads wait for another server, and one does not.
+    #[cfg(windows)]
+    #[test]
+    fn waiting_for_another_server() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let server = Server { port: listener.local_addr().unwrap().port(), lines: Lines::default() };
+        static GO: std::sync::RwLock<()> = std::sync::RwLock::new(());
+        let closed = GO.write().unwrap();
+        std::thread::spawn(move || {
+            let respond = |r: &Request| {
+                if r.path == "/slow" {
+                    crate::shared::wait(|| drop(GO.read().unwrap()));
+                }
+                Response::json(200, "1".into())
+            };
+            crate::shared::run(&listener, Box::new(respond))
+        });
+        let mut slow: Vec<Visitor> = (0..300).map(|_| server.visit()).collect();
+        slow.iter_mut().for_each(|v| v.write("GET /slow HTTP/1.1
+Host: x
+
+"));
+
+        let mut quick = server.visit();
+        quick.write("GET /quick HTTP/1.1
+Host: x
+
+");
+
+        assert_eq!(quick.line(), "HTTP/1.1 200 OK");
+        drop(closed);
+        for mut v in slow {
+            assert_eq!(v.line(), "HTTP/1.1 200 OK");
+        }
+    }
+
     struct Visitor(BufReader<TcpStream>);
 
     impl Server {

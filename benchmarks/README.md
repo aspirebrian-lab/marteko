@@ -250,3 +250,31 @@ Requests per second:
   500 while warming up, and a run stopped at 512 visitors because Windows had no room
   left for connections (error 10055).
 - Not measured: SQLite from .NET without Entity Framework Core, and Linux.
+
+## Asking another server, 7 December 2026
+
+Two more tasks, against one shared `HttpClient` with generated JSON code. The answer asks
+another server for an item, checks it, and passes it on. `blast-bench-server far` runs
+only these.
+
+| Task | What it does |
+| --- | --- |
+| `far` | The other server answers at once |
+| `far slow` | The other server takes 50 ms, like one on the internet |
+
+Requests per second:
+
+| Task | 1 visitor: BLAST | .NET | 64 visitors: BLAST | .NET | 512 visitors: BLAST | .NET |
+| --- | --- | --- | --- | --- | --- | --- |
+| far | 9,339 | 7,021 | 123,232 | 122,046 | 109,659 | 120,440 |
+| far slow | 20 | 20 | 1,256 | 1,253 | 10,003 | 9,984 |
+
+- **1.3x with 1 visitor, level with 64, and 0.91x with 512** when the other server answers
+  at once. All of them run on one computer here.
+- **With a slow server it is level**: the other one decides how long it takes.
+- 99% of 512 visitors wait at most 6 ms with BLAST and 19 ms with .NET for `far`. The
+  single longest wait was 1 second for BLAST and 55 ms for .NET. Why is not known yet.
+- Memory with 512 visitors: 67 MB for BLAST, 219 MB for .NET.
+- The first version did 0.17x: the library looked up the address of the other server at
+  every call, and all calls waited for one list of connections.
+- Not measured: HTTPS, and Linux.

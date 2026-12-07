@@ -11,6 +11,8 @@ builder.Services.ConfigureHttpJsonOptions(o =>
 // that are read once, and nothing that keeps track of what was found.
 builder.Services.AddDbContextPool<BenchData>(o =>
     o.UseSqlite("Data Source=dotnet.db").AddInterceptors(new Sync()));
+// One client with its own connections for everyone: the fast way.
+builder.Services.AddSingleton(new HttpClient());
 var app = builder.Build();
 using (var scope = app.Services.CreateScope())
 {
@@ -71,6 +73,12 @@ app.MapPost("/notes", async (NewNote sent, BenchData db) =>
     await db.SaveChangesAsync();
     return TypedResults.Ok(note);
 });
+
+app.MapGet("/far/{wanted}", async (ulong wanted, HttpClient http) =>
+    TypedResults.Ok(await http.GetFromJsonAsync($"http://127.0.0.1:8193/items/{wanted}", BenchJson.Default.Item)));
+
+app.MapGet("/slow", async (HttpClient http) =>
+    TypedResults.Ok(await http.GetFromJsonAsync("http://127.0.0.1:8194/item", BenchJson.Default.Item)));
 
 app.Run();
 

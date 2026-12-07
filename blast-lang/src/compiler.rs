@@ -22,6 +22,7 @@ mod database;
 mod fakes;
 mod generics;
 pub mod index;
+mod outside;
 mod page;
 mod server;
 mod services;
@@ -345,6 +346,15 @@ struct Compiler {
     writers: HashSet<String>,
     /// What the program searches by: a list of the database, and fields.
     indexes: BTreeSet<(String, Vec<String>)>,
+    /// Every `api`, by the name of its class.
+    apis: HashMap<String, crate::parser::ApiDef>,
+    /// The functions that ask another server something: `Shop.pay`.
+    outside: HashSet<String>,
+    /// The code asks other servers something, and these types come back.
+    goes_outside: bool,
+    asked_types: BTreeSet<String>,
+    /// Some answer or `every` block changes what the server keeps.
+    server_changes: bool,
     settings: Option<SettingsFile>,
     /// What `app.local.settings` says: `Mail__key` and its value.
     local_settings: Vec<(String, String)>,
@@ -360,6 +370,8 @@ pub struct Compiled {
     pub database: bool,
     /// The server has secrets in a vault: the same, with another feature.
     pub secrets: bool,
+    /// The server asks other servers something: another feature.
+    pub outside: bool,
     /// The environment that is for your own computer.
     pub environment: Option<String>,
     /// What `app.local.settings` says, for that environment: `Mail__key` and its
@@ -570,6 +582,9 @@ fn compile_with(c: &mut Compiler, programs: &[(String, Program)]) -> Result<Comp
         c.check_endless(programs)?;
         c.find_writers(programs);
         c.find_readers(&all);
+        c.learn_apis(programs);
+        c.find_outside(programs);
+        c.check_waiting(programs)?;
         c.lines = c.lines(programs);
         for d in programs.iter().flat_map(|(_, p)| &p.types) {
             let fields = d.fields.iter().map(|f| f.comment.clone()).collect();
@@ -687,6 +702,7 @@ fn compile_with(c: &mut Compiler, programs: &[(String, Program)]) -> Result<Comp
             server: false,
             database: false,
             secrets: false,
+            outside: false,
             environment: None,
             local_settings: Vec::new(),
         });
@@ -700,6 +716,7 @@ fn compile_with(c: &mut Compiler, programs: &[(String, Program)]) -> Result<Comp
     if let Some(def) = &server {
         out.push_str(&c.request_def());
         out.push_str(&c.settings_def());
+        out.push_str(&c.asked_def());
         out.push_str(&c.database_def(programs)?);
         out.push_str(&c.glue(programs));
         let main = c.server_main(programs, def);
@@ -713,6 +730,7 @@ fn compile_with(c: &mut Compiler, programs: &[(String, Program)]) -> Result<Comp
             server: true,
             database: c.database.is_some(),
             secrets: c.has_secrets(),
+            outside: c.goes_outside,
             environment: c.settings.as_ref().and_then(|s| Some(s.environments.first()?.0.clone())),
             local_settings: std::mem::take(&mut c.local_settings),
         });
@@ -731,6 +749,7 @@ fn compile_with(c: &mut Compiler, programs: &[(String, Program)]) -> Result<Comp
         server: false,
         database: false,
         secrets: false,
+        outside: false,
         environment: None,
         local_settings: Vec::new(),
     })
@@ -1834,7 +1853,12 @@ impl Compiler {
                 tok,
                 works,
                 fails,
-            } => self.post(value, url, tok, works.as_ref(), fails.as_ref(), depth),
+            } => {
+                if self.server_mode {
+                    return self.post_outside(stmt, depth);
+                }
+                self.post(value, url, tok, works.as_ref(), fails.as_ref(), depth)
+            }
             Stmt::Reload {
                 name,
                 name_tok,
@@ -2013,6 +2037,7 @@ impl Compiler {
         let pad = indent(depth);
         let is_call = match &expr.kind {
             ExprKind::Call(..) | ExprKind::Method(..) | ExprKind::Run(..) => true,
+            ExprKind::Load(_) | ExprKind::Send(..) => true,
             ExprKind::Name(n) => {
                 self.lookup(n).is_none()
                     && (self.functions.contains_key(n)
@@ -3032,6 +3057,13 @@ impl Compiler {
                     return Ok((format!("({l} {sign} {r})"), Type::Decimal));
                 }
                 Ok((format!("({l} {sign} {r})"), Type::Number))
+            }
+            ExprKind::Load(url) if !self.page_mode => {
+                self.ask(expr, &outside::Asked { word: "load", value: None, url }, want)
+            }
+            ExprKind::Send(how, value, url) => {
+                let asked = outside::Asked { word: how.word(), value: value.as_deref(), url };
+                self.ask(expr, &asked, want)
             }
             ExprKind::Load(_) => Err(err(expr, "`load` is only for what a page keeps")
                 .help("put it at the top of the page file: `List of Channel channels = load \"/api/channels\"`")),

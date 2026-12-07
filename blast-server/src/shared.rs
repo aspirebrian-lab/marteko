@@ -12,13 +12,13 @@
 //! - Meanwhile nobody touches the buffer it uses. `reading` and `writing` say so,
 //!   and they only change under the lock of the connection.
 
-use std::cell::UnsafeCell;
+use std::cell::{OnceCell, UnsafeCell};
 use std::ffi::c_void;
 use std::io;
 use std::net::{Shutdown, TcpListener, TcpStream};
 use std::os::windows::io::AsRawSocket;
 use std::ptr::{null, null_mut};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 use std::time::{Duration, Instant};
 
@@ -31,6 +31,8 @@ const MAX_CONNECTIONS: usize = 16 * 1024;
 const PIECE: usize = 64 * 1024;
 /// After this many requests in a row, another connection gets a turn.
 const IN_A_ROW: usize = 64;
+/// With all of them waiting for other servers, the next visitor waits too.
+const MAX_THREADS: usize = 1024;
 
 /// What Windows keeps about one read or write.
 #[repr(C)]
@@ -79,9 +81,57 @@ struct Hub {
     port: Port,
     respond: Box<Respond>,
     begin: Instant,
+    /// How many threads must be there for whoever has something to do.
+    free: usize,
+    threads: AtomicUsize,
+    /// How many of them wait for another server.
+    away: AtomicUsize,
+}
+
+thread_local! {
+    /// The connections that this thread works for.
+    static HUB: OnceCell<Arc<Hub>> = const { OnceCell::new() };
+}
+
+/// Does something that can take seconds without doing much: asking another server.
+/// Meanwhile another thread takes the place of this one. Such a thread stays: there
+/// are never more than waited at the same time, and one without work costs little.
+#[cfg(any(feature = "outside", test))]
+pub(crate) fn wait<T>(call: impl FnOnce() -> T) -> T {
+    /// Also comes back when `call` panics.
+    struct Away(Arc<Hub>);
+    impl Drop for Away {
+        fn drop(&mut self) {
+            self.0.away.fetch_sub(1, Ordering::Relaxed);
+        }
+    }
+    let _away = HUB.with(|hub| hub.get().cloned()).map(|hub| {
+        hub.away.fetch_add(1, Ordering::Relaxed);
+        hub.hire();
+        Away(hub)
+    });
+    call()
 }
 
 impl Hub {
+    /// Starts threads until enough of them are free. Two that do this at once can
+    /// start one too many, and that is fine.
+    fn hire(self: &Arc<Hub>) {
+        loop {
+            let threads = self.threads.load(Ordering::Relaxed);
+            let needed = self.away.load(Ordering::Relaxed) + self.free;
+            if threads >= needed.min(MAX_THREADS) {
+                return;
+            }
+            self.threads.fetch_add(1, Ordering::Relaxed);
+            let hub = self.clone();
+            if std::thread::Builder::new().spawn(move || work(&hub)).is_err() {
+                self.threads.fetch_sub(1, Ordering::Relaxed);
+                return;
+            }
+        }
+    }
+
     /// Milliseconds since the start.
     fn now(&self) -> u64 {
         self.begin.elapsed().as_millis() as u64
@@ -384,7 +434,8 @@ impl State {
 }
 
 /// One of the threads that share the connections.
-fn work(hub: &Hub) {
+fn work(hub: &Arc<Hub>) {
+    HUB.with(|here| drop(here.set(hub.clone())));
     loop {
         let (mut bytes, mut key, mut what) = (0, 0, null_mut());
         // SAFETY: all of them are ours, and the port is never closed.
@@ -457,11 +508,14 @@ pub fn run(listener: &TcpListener, respond: Box<Respond>) -> io::Result<()> {
         port: Port(port),
         respond,
         begin: Instant::now(),
+        // More threads than processors: answers may have to wait for something.
+        free: (processors * 4).max(64),
+        threads: AtomicUsize::new(0),
+        away: AtomicUsize::new(0),
     });
-    // More threads than processors: answers may have to wait for something.
-    for _ in 0..(processors * 4).max(64) {
-        let hub = hub.clone();
-        std::thread::Builder::new().spawn(move || work(&hub))?;
+    hub.hire();
+    if hub.threads.load(Ordering::Relaxed) == 0 {
+        return Err(io::Error::other("cannot start a thread"));
     }
     let all = Arc::new(Mutex::new(Vec::new()));
     let (watched, watching) = (all.clone(), hub.clone());

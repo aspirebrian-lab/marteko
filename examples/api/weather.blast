@@ -1,0 +1,55 @@
+// ---------- Another server ----------
+
+// The weather now, anywhere. It comes from Open-Meteo, which is free and needs no key
+answer load "/api/weather"
+input: Decimal latitude, Decimal longitude
+returns: Weather
+can fail
+    return run LookOutside with latitude, longitude
+
+action LookOutside
+input: Decimal latitude, Decimal longitude
+uses: OpenMeteo site
+returns: Weather
+can fail
+    Forecast forecast = in site now with latitude, longitude
+        // Every call to another server can fail, so you have to say what happens then
+        if it fails
+            print error
+            fail "the weather is not there now"
+    return current of forecast
+
+// A test never goes to the internet: a fake stands in for the other server
+test "the other server is closed"
+    arrange
+        fake OpenMeteo site
+            now fails with "OpenMeteo answers 503"
+    act
+        run LookOutside with 51.05, 3.72
+    assert
+        it fails with "the weather is not there now"
+        now of site ran with 51.05, 3.72
+
+// What Open-Meteo sends back. It sends more, and BLAST skips that
+type Forecast
+    Weather current
+
+type Weather
+    // In degrees Celsius
+    Decimal temperature_2m
+    // In km per hour
+    Decimal wind_speed_10m
+
+// An `api` is another server: where it is, and what you can ask it. Every answer can
+// use it, and you do not have to name it in api.blast
+api OpenMeteo
+uses: WeatherSite site
+address: url of site
+wait at most: 5 seconds
+// Does it want a key? Put a Secret in app.settings, and write:
+// header: "Authorization" is "Bearer {key of site}"
+
+function now
+input: Decimal latitude, Decimal longitude
+returns: Forecast
+    load "/v1/forecast?latitude={latitude}&longitude={longitude}&current=temperature_2m,wind_speed_10m"

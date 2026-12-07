@@ -20,6 +20,7 @@ pub(super) fn plain(text: &str) -> String {
         .replace("a __Server", "the server")
         .replace(SERVER, "the server")
         .replace("__action_", "")
+        .replace("__Api", "")
         .replace("__run_", "");
     let blocks = [
         ("`__answer", "this answer"),
@@ -322,8 +323,8 @@ impl Compiler {
                 let shown = format!("{} ({file}, line {})", e.shown, f.tok.line);
                 writeln!(
                     jobs,
-                    "                ::blast_server::Job {{ name: {shown:?}, when: ::blast_server::When::{when}, run: |__kept: &::blast_server::Kept<{SERVER}>| __kept.{}().{}(&__Request::default()) }},",
-                    self.lock_for(&f.name),
+                    "                ::blast_server::Job {{ name: {shown:?}, when: ::blast_server::When::{when}, run: |__kept: &::blast_server::Kept<{SERVER}>| {}.{}(&__Request::default()) }},",
+                    self.server_for(&f.name),
                     f.name
                 )
                 .unwrap();
@@ -352,11 +353,6 @@ impl Compiler {
         )
         .unwrap();
         Ok(format!("fn main() {{\n{}{out}", self.read_settings()))
-    }
-
-    /// Does this block only read what the server keeps? Then others can go on.
-    fn lock_for(&self, name: &str) -> &'static str {
-        if self.readers.contains(&format!("{SERVER}.{name}")) { "read" } else { "change" }
     }
 
     /// One address: what goes in, what comes out, and the code in between.
@@ -450,7 +446,7 @@ impl Compiler {
             }
             None => "None".into(),
         };
-        let lock = self.lock_for(&f.name);
+        let server = self.server_for(&f.name);
         // The value is kept apart first, so others do not wait for the JSON.
         let question = if sig.can_fail { "?" } else { "" };
         let pad = "                        ";
@@ -463,7 +459,7 @@ impl Compiler {
                 "{pad}let __lines = __kept.read().{}.clone();
 {pad}let (__me, __open) = __lines.join((__Request::default(){inputs}{comma}));
 {pad}let __who = &__me.who;
-{pad}let __out = __kept.{lock}().{}(&__who.0, &__me.line, {});
+{pad}let __out = {server}.{}(&__who.0, &__me.line, {});
 {pad}let () = __out{question};
 {pad}Ok(::blast_server::Reply::Live(__open))",
                 actions::line_name(answer),
@@ -473,7 +469,7 @@ impl Compiler {
             .unwrap();
         } else {
             args.insert(0, "&__Request::default()".into());
-            writeln!(code, "{pad}let __out = __kept.{lock}().{}({});", f.name, args.join(", "))
+            writeln!(code, "{pad}let __out = {server}.{}({});", f.name, args.join(", "))
                 .unwrap();
         }
         if answer.kind == AnswerKind::Listen {
@@ -513,7 +509,7 @@ impl Compiler {
     }
 
     /// A type, described for the documentation and for checking what arrives.
-    fn schema(&self, ty: &Type, used: &mut BTreeSet<String>) -> String {
+    pub(super) fn schema(&self, ty: &Type, used: &mut BTreeSet<String>) -> String {
         let inner = match ty {
             Type::List(t) => format!("List(Box::new({}))", self.schema(t, used)),
             Type::Maybe(t) => return self.schema(t, used),
@@ -527,7 +523,7 @@ impl Compiler {
     }
 
     /// Every type that is sent, also through a field of another one.
-    fn type_infos(&self, mut todo: BTreeSet<String>) -> String {
+    pub(super) fn type_infos(&self, mut todo: BTreeSet<String>) -> String {
         let mut out = String::new();
         let mut done = BTreeSet::new();
         while let Some(name) = todo.pop_first() {

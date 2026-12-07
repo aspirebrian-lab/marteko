@@ -4,6 +4,7 @@
 //! - `http.rs`: reads requests and writes replies
 //! - `shared.rs` (Windows) and `threads.rs` (other systems): the connections
 //! - `settings.rs` and `azure.rs`: what is different everywhere, and secrets
+//! - `outside.rs`: asks other servers something
 //! - `clock.rs`: work that starts by itself
 //! - `limits.rs`: how often one visitor may use an answer
 //! - `live.rs`: who listens to live news
@@ -28,6 +29,8 @@ mod http;
 mod limits;
 mod live;
 mod login;
+#[cfg(feature = "outside")]
+mod outside;
 mod rules;
 mod settings;
 #[cfg(windows)]
@@ -56,6 +59,8 @@ pub use live::{Line, Lines, Listener, Open};
 pub use login::{Password, quick_passwords};
 #[cfg(any(windows, feature = "database"))]
 pub use login::{log_in, log_out, visitor};
+#[cfg(feature = "outside")]
+pub use outside::{Call, open, part, query};
 pub use rules::Rule;
 pub use settings::{Secret, Setting, SettingType, Settings};
 #[cfg(any(windows, feature = "database"))]
@@ -186,6 +191,14 @@ impl<S> Kept<S> {
 
     pub fn change(&self) -> RwLockWriteGuard<'_, S> {
         change(&self.0)
+    }
+
+    /// As it is now, for an answer that takes a while: others can go on changing it.
+    pub fn copy(&self) -> S
+    where
+        S: Clone,
+    {
+        self.read().clone()
     }
 }
 
@@ -393,7 +406,8 @@ impl<S> App<S> {
                     }
                     let json =
                         parse(text).map_err(|e| bad(format!("what was sent is not JSON: {e}")))?;
-                    self.check(&json, &input.schema, "").map_err(bad)?;
+                    fits(&self.server.types, &json, &input.schema, "")
+                        .map_err(bad)?;
                     json
                 }
             };
@@ -402,42 +416,43 @@ impl<S> App<S> {
         Ok(given)
     }
 
-    /// Does `json` fit the type? `at` is where we are: `messages[2].text`.
-    fn check(&self, json: &Json, schema: &Schema, at: &str) -> Result<(), String> {
-        let whole = |n: f64| n.fract() == 0.0 && n.abs() <= MAX_WHOLE;
-        match (schema, json) {
-            (Schema::Number, Json::Number(n)) if whole(*n) => Ok(()),
-            (Schema::Id, Json::Number(n)) if whole(*n) && *n >= 0.0 => Ok(()),
-            (Schema::Decimal, Json::Number(_))
-            | (Schema::Text, Json::String(_))
-            | (Schema::Boolean, Json::Bool(_)) => Ok(()),
-            (Schema::List(item), Json::Array(items)) => items
-                .iter()
-                .enumerate()
-                .try_for_each(|(i, json)| self.check(json, item, &format!("{at}[{i}]"))),
-            (Schema::Type(name), Json::Object(_)) => {
-                let info = self.server.types.iter().find(|t| t.name == *name);
-                for field in info.into_iter().flat_map(|t| &t.fields) {
-                    let value = json.get(field.name);
-                    let at = if at.is_empty() {
-                        field.name.to_string()
-                    } else {
-                        format!("{at}.{}", field.name)
-                    };
-                    if !value.is_null() {
-                        self.check(value, &field.schema, &at)?;
-                        if let Some(wrong) = field.rules.iter().find_map(|r| r.broken(value)) {
-                            return Err(format!("`{at}` {wrong}"));
-                        }
-                    } else if !field.optional {
-                        return Err(format!("`{at}` is missing: it must be {}", field.schema.a()));
+}
+
+/// Does `json` fit the type? `at` is where we are: `messages[2].text`.
+pub(crate) fn fits(types: &[TypeInfo], json: &Json, schema: &Schema, at: &str) -> Result<(), String> {
+    let whole = |n: f64| n.fract() == 0.0 && n.abs() <= MAX_WHOLE;
+    match (schema, json) {
+        (Schema::Number, Json::Number(n)) if whole(*n) => Ok(()),
+        (Schema::Id, Json::Number(n)) if whole(*n) && *n >= 0.0 => Ok(()),
+        (Schema::Decimal, Json::Number(_))
+        | (Schema::Text, Json::String(_))
+        | (Schema::Boolean, Json::Bool(_)) => Ok(()),
+        (Schema::List(item), Json::Array(items)) => items
+            .iter()
+            .enumerate()
+            .try_for_each(|(i, json)| fits(types, json, item, &format!("{at}[{i}]"))),
+        (Schema::Type(name), Json::Object(_)) => {
+            let info = types.iter().find(|t| t.name == *name);
+            for field in info.into_iter().flat_map(|t| &t.fields) {
+                let value = json.get(field.name);
+                let at = if at.is_empty() {
+                    field.name.to_string()
+                } else {
+                    format!("{at}.{}", field.name)
+                };
+                if !value.is_null() {
+                    fits(types, value, &field.schema, &at)?;
+                    if let Some(wrong) = field.rules.iter().find_map(|r| r.broken(value)) {
+                        return Err(format!("`{at}` {wrong}"));
                     }
+                } else if !field.optional {
+                    return Err(format!("`{at}` is missing: it must be {}", field.schema.a()));
                 }
-                Ok(())
             }
-            _ if at.is_empty() => Err(format!("what was sent must be {}", schema.a())),
-            _ => Err(format!("`{at}` must be {}", schema.a())),
+            Ok(())
         }
+        _ if at.is_empty() => Err(format!("what was sent must be {}", schema.a())),
+        _ => Err(format!("`{at}` must be {}", schema.a())),
     }
 }
 
@@ -507,4 +522,20 @@ impl Schema {
             Schema::Type(name) => name.to_string(),
         }
     }
+}
+
+/// This answer is going to ask another server something, and that cannot be undone. So
+/// what it did until now is stored, and the database is free for others while it waits.
+pub fn before_call() {
+    #[cfg(any(windows, feature = "database"))]
+    database::pause();
+}
+
+/// Who can be trusted with HTTPS. Windows knows the certificates of the company, and a
+/// small container has none.
+#[cfg(any(feature = "secrets", feature = "outside"))]
+fn tls() -> ureq::tls::TlsConfig {
+    use ureq::tls::{RootCerts, TlsConfig};
+    let roots = if cfg!(windows) { RootCerts::PlatformVerifier } else { RootCerts::WebPki };
+    TlsConfig::builder().root_certs(roots).build()
 }

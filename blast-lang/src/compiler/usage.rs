@@ -33,6 +33,12 @@ pub(super) fn visit_expr(expr: &Expr, f: &mut dyn FnMut(&Expr)) {
         | ExprKind::HasNoItems(a)
         | ExprKind::IsCase(a, _, _)
         | ExprKind::Not(a) => visit_expr(a, f),
+        ExprKind::Send(_, value, url) => {
+            if let Some(value) = value {
+                visit_expr(value, f);
+            }
+            visit_expr(url, f);
+        }
         ExprKind::Find(a, b)
         | ExprKind::CountWhere(a, b)
         | ExprKind::Any(a, b)

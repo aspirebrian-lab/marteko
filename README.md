@@ -16,7 +16,7 @@ practise with.
 | `chat-server/` | A chat backend (JSON API + live events). See `chat-server/API.md` |
 | `chat-shared/` | Rust types for that API, usable from an app |
 | `examples/hello/` | A BLAST program: types, lists, queries, `can fail`, a class |
-| `examples/api/` | A BLAST server: the API of a small chat, with services, actions, live news and documentation |
+| `examples/api/` | A BLAST server: the API of a small chat, with services, actions, live news, another server and documentation |
 | `examples/chat/` | A BLAST page app: the chat frontend, live on `examples/api` or on `chat-server` |
 | `editors/vscode/` | The VS Code extension: colours, errors while you type, hover, go to definition, completion. Install with `install.cmd` |
 | `docs/GUIDE.md` | Everything BLAST can do, with examples |
@@ -363,6 +363,59 @@ In an answer, an action, a class or a test: `uses: Mail mail`, and then `url of 
   On your own computer it uses `az login`.
 - Tests have the values of the first environment, and nothing from outside. A secret is
   its own name there.
+
+Other servers (`HttpClient`, Refit and Polly): describe one with `api`, in its own file.
+
+```
+api Payments
+uses: Pay pay
+address: url of pay
+header: "Authorization" is "Bearer {key of pay}"
+
+function find
+input: Id payment
+returns: Payment
+    load "/payments/{payment}"
+
+function start
+input: NewPayment wanted
+returns: Payment
+    post wanted to "/payments"
+```
+
+An answer, an action or a class uses it like a service, and BLAST makes it:
+`uses: Payments payments`, and then `Payment payment = in payments start with wanted`.
+Here `Pay` is in `app.settings`, with `Text url` and `Secret key`.
+
+For one call, you do not need an `api`:
+
+```
+Weather weather = load "{url of api}/today?city={city}"
+    if it fails
+        fail "the weather is not there now"
+```
+
+- `load`, `post ... to`, `put ... to`, `patch ... to` and `delete`. What is sent and what
+  comes back is JSON. A Text can also be a page or a plain text.
+- A call can always fail, so the compiler asks what to do then: `if it fails`, or
+  `can fail`. What comes back is checked against your `type`, with its rules.
+- A call takes at most 10 seconds in all. In an `api`, `wait at most: 30 seconds` changes
+  that. `load` tries 3 times when the other server is busy or gone. The others try once:
+  nobody pays twice.
+- A value between `{` and `}` stays one part of the address, whatever is in it.
+- A `Secret` can be in a `header:` and in the address. Messages only have the name of the
+  `api` or the other computer, never an address. A call with a header, and one that
+  sends something, does not follow a redirect.
+- `fake Payments payments` works at once. A test never goes to the internet: without a
+  `fake`, the test fails and says so.
+- Nobody else waits for the other server. The database is free during a call. So what an
+  answer stored before the call stays, also when the answer fails later; only what comes
+  after it is undone.
+- An answer that changes what the server keeps in memory cannot ask another server: the
+  compiler says where to keep it instead. An answer that only reads it, sees it as it was
+  at the start.
+- The certificates of Windows count, and elsewhere the list of Mozilla. `HTTPS_PROXY` in
+  the environment works.
 
 Rules on fields: the server checks them when data comes in (FluentValidation).
 

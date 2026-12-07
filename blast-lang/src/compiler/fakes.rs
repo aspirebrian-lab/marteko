@@ -243,11 +243,13 @@ impl Compiler {
                     );
                     format!("panic!(\"{{}}\", {why:?})")
                 };
+                // Like the real one.
+                let before = if self.is_api(contract) { "        ::blast_server::before_call();\n" } else { "" };
                 let result = if sig.can_fail { "__out" } else { "__out.unwrap()" };
                 writeln!(
                     functions,
                     "    {} {{
-        let __gives = {{
+{before}        let __gives = {{
             let mut __state = self.state();
             __state.{field}.calls.push(({inputs}));
             __state.{field}.gives.clone()

@@ -18,6 +18,11 @@ impl Secret {
         Secret(text.to_string())
     }
 
+    #[cfg(feature = "outside")]
+    pub(crate) fn text(&self) -> &str {
+        &self.0
+    }
+
     /// Is this the secret? It takes as long for one that is almost right.
     pub fn fits(&self, text: &str) -> bool {
         let (one, two) = (sha512(self.0.as_bytes()), sha512(text.as_bytes()));
