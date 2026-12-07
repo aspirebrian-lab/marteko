@@ -30,6 +30,15 @@ pub fn compile_files(files: &[(String, String)]) -> Result<String, Error> {
     compile_app(files).map(|c| c.rust)
 }
 
+/// The tests of a program, as a Rust program that runs them. `None` when there
+/// are none.
+pub fn compile_tests(files: &[(String, String)]) -> Result<Option<compiler::Compiled>, Error> {
+    let (_, programs) = analysis::read(files)?;
+    let sources = files.iter().map(|(_, text)| text.clone()).collect();
+    let compiled = compiler::compile_tests(&programs, sources)?;
+    Ok(programs.iter().any(|(_, p)| !p.tests.is_empty()).then_some(compiled))
+}
+
 /// Like [`compile_files`], and also says whether the program is a page app
 /// (a library for the browser) or a program (with `main`).
 pub fn compile_app(files: &[(String, String)]) -> Result<compiler::Compiled, Error> {

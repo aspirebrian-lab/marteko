@@ -5,6 +5,7 @@
 //! - `shared.rs` (Windows) and `threads.rs` (other systems): the connections
 //! - `live.rs`: who listens to live news
 //! - `docs.rs`: `/docs` and `/openapi.json`, made from the same description
+//! - `rules.rs`: what a field must be like, such as `is not empty`
 //! - this file: finds the answer for a request and checks what arrives
 //!
 //! What the server keeps is shared: answers that only read it run at the same
@@ -13,6 +14,7 @@
 mod docs;
 mod http;
 mod live;
+mod rules;
 #[cfg(windows)]
 mod shared;
 #[cfg(test)]
@@ -26,6 +28,7 @@ use std::sync::{Arc, PoisonError, RwLock, RwLockReadGuard, RwLockWriteGuard};
 use blast::json::{Json, JsonValue, parse};
 pub use http::{Request, Response};
 pub use live::{Line, Lines, Listener, Open};
+pub use rules::Rule;
 
 /// Whole numbers above this cannot be told apart in JSON.
 const MAX_WHOLE: f64 = 9_007_199_254_740_991.0;
@@ -109,6 +112,7 @@ pub struct FieldInfo {
     pub about: &'static str,
     pub optional: bool,
     pub schema: Schema,
+    pub rules: Vec<Rule>,
 }
 
 /// A class that answers and other classes use, or a contract (`dyn`) it acts as.
@@ -337,6 +341,9 @@ impl<S> App<S> {
                     };
                     if !value.is_null() {
                         self.check(value, &field.schema, &at)?;
+                        if let Some(wrong) = field.rules.iter().find_map(|r| r.broken(value)) {
+                            return Err(format!("`{at}` {wrong}"));
+                        }
                     } else if !field.optional {
                         return Err(format!("`{at}` is missing: it must be {}", field.schema.a()));
                     }

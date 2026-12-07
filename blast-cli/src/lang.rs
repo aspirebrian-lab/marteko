@@ -1,4 +1,4 @@
-//! `blast run`, `blast check` and `blast rust`: the BLAST language.
+//! `blast run`, `blast test`, `blast check` and `blast rust`: the BLAST language.
 
 use std::path::Path;
 use std::process::Command;
@@ -56,11 +56,14 @@ fn compile(path: &str) -> Result<blast_lang::compiler::Compiled, String> {
         return Err(format!("`{path}` is not a .blast file"));
     }
     let files = read_files(Path::new(path))?;
-    blast_lang::compile_app(&files).map_err(|e| {
-        eprintln!();
-        eprint!("{}", render(&e, &files));
-        "The program was not run. Fix the line above and try again.".to_string()
-    })
+    blast_lang::compile_app(&files).map_err(|e| show(&e, &files))
+}
+
+/// Prints an error nicely, and gives the last line.
+fn show(e: &blast_lang::Error, files: &[(String, String)]) -> String {
+    eprintln!();
+    eprint!("{}", render(e, files));
+    "The program was not run. Fix the line above and try again.".to_string()
 }
 
 /// `blast check hello.blast`: only the checks.
@@ -122,7 +125,7 @@ pub fn start_file(file: &Path, text: Reader) -> std::path::PathBuf {
                     && ![
                         "type", "choice", "class", "function", "input:", "keep:", "returns:",
                         "can", "page", "show", "listen", "contract", "uses:", "acts", "answer",
-                        "sends:", "action", "event", "when", "before", "after",
+                        "sends:", "action", "event", "when", "before", "after", "test",
                     ]
                     .contains(&first)
             })
@@ -171,7 +174,50 @@ pub fn run(path: &str) -> Result<(), String> {
             "{path} is a page, for the browser. Run `blast dev` in its folder instead."
         ));
     }
-    let file = Path::new(path);
+    let status = build_and_run(Path::new(path), "", &compiled)?;
+    if !status.success() {
+        return Err("The program stopped with an error. If Rust reported a problem in main.rs, that is a bug in BLAST itself: please share it.".into());
+    }
+    Ok(())
+}
+
+/// `blast test`: runs every test in a folder. `path` is the folder, or a file
+/// in it.
+pub fn test(path: &str) -> Result<(), String> {
+    let path = Path::new(path);
+    let file = if path.is_dir() {
+        let entries = std::fs::read_dir(path).map_err(|e| e.to_string())?;
+        let mut files: Vec<_> = entries.filter_map(|e| e.ok().map(|e| e.path())).collect();
+        files.retain(|p| p.extension().is_some_and(|x| x == "blast") && p.is_file());
+        files.sort();
+        files.into_iter().next().ok_or_else(|| {
+            format!("There is no .blast file in {}. Run `blast test` in the folder of your program, or name it: blast test my-folder", path.display())
+        })?
+    } else {
+        path.to_path_buf()
+    };
+    let start = start_file(&file, &|p| std::fs::read_to_string(p));
+    let files = read_files(&start)?;
+    let Some(compiled) = blast_lang::compile_tests(&files).map_err(|e| show(&e, &files))? else {
+        println!("  There are no tests yet. A test looks like this, in any file:\n");
+        println!("test \"one and one\"\n    act\n        Number sum = 1 + 1\n    assert\n        sum is 2");
+        return Ok(());
+    };
+    let status = build_and_run(&start, "-test", &compiled)?;
+    match status.code() {
+        Some(0) => Ok(()),
+        // The tests said themselves what is wrong.
+        Some(3) => std::process::exit(1),
+        _ => Err("The tests did not run. If Rust reported a problem in main.rs, that is a bug in BLAST itself: please share it.".into()),
+    }
+}
+
+/// Makes the Rust project of a program, and runs it.
+fn build_and_run(
+    file: &Path,
+    suffix: &str,
+    compiled: &blast_lang::compiler::Compiled,
+) -> Result<std::process::ExitStatus, String> {
     let dir = file
         .parent()
         .filter(|d| !d.as_os_str().is_empty())
@@ -180,6 +226,7 @@ pub fn run(path: &str) -> Result<(), String> {
         .file_stem()
         .and_then(|s| s.to_str())
         .unwrap_or("program");
+    let stem = &format!("{stem}{suffix}");
     let crate_name: String = stem
         .chars()
         .map(|c| {
@@ -197,29 +244,29 @@ pub fn run(path: &str) -> Result<(), String> {
     let mut manifest = format!(
         "[package]\nname = \"blast-{crate_name}\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[workspace]\n"
     );
-    if compiled.server {
+    if compiled.server || compiled.page {
         let framework = crate::new::framework_path();
         let server = framework.with_file_name("blast-server");
+        let server = if compiled.server {
+            format!("blast-server = {{ path = '{}' }}\n", server.display())
+        } else {
+            String::new()
+        };
         // The parts that never change are made fast once.
         manifest.push_str(&format!(
-            "\n[dependencies]\nblast = {{ path = '{}' }}\nblast-server = {{ path = '{}' }}\n\n[profile.dev.package.\"*\"]\nopt-level = 3\n",
-            framework.display(),
-            server.display()
+            "\n[dependencies]\nblast = {{ path = '{}' }}\n{server}\n[profile.dev.package.\"*\"]\nopt-level = 3\n",
+            framework.display()
         ));
     }
     write_if_changed(&project.join("Cargo.toml"), &manifest)?;
     write_if_changed(&project.join("src").join("main.rs"), &compiled.rust)?;
 
-    let status = Command::new("cargo")
+    Command::new("cargo")
         .args(["run", "--quiet", "--manifest-path"])
         .arg(project.join("Cargo.toml"))
         .env("CARGO_TARGET_DIR", dir.join(".blast").join("target"))
         .status()
-        .map_err(|e| format!("Cannot run cargo: {e}"))?;
-    if !status.success() {
-        return Err("The program stopped with an error. If Rust reported a problem in main.rs, that is a bug in BLAST itself: please share it.".into());
-    }
-    Ok(())
+        .map_err(|e| format!("Cannot run cargo: {e}"))
 }
 
 /// Only rewrite files that changed, so Rust does not rebuild for nothing.

@@ -55,6 +55,7 @@ for each Channel channel in channels
 | Command | What it does |
 | --- | --- |
 | `blast run hello.blast` | Check, turn into Rust, and run (with every other `.blast` file in the folder) |
+| `blast test` | Run every `test` in this folder; `blast test examples\api` for another one |
 | `blast check hello.blast` | Only check |
 | `blast rust hello.blast` | Show the Rust code BLAST makes |
 | `blast lsp` | The language server: an editor starts it for errors, hover and go to definition |
@@ -187,6 +188,42 @@ sends: Text
 - It works inside one running server: two servers do not hear each other yet.
   At most 16,384 connections are open at the same time on Windows, live ones
   included, and 1024 on other systems.
+
+Rules on fields: the server checks them when data comes in (FluentValidation).
+
+```
+type NewOrder
+    Text name is not empty, is at most 40 letters
+    optional Number age is at least 18
+    List of Text items is not empty
+```
+
+- A wrong value gets status 400 and a text like `` `name` is empty ``. `/docs` and
+  `/openapi.json` show the rules.
+- Also `is more than`, `is less than`, `contains "@"`, `starts with` and
+  `ends with`. A field that is `optional` may be missing.
+- `new NewOrder` in your own code is not checked.
+
+Tests: in any file of a program, a page app or a server (xUnit).
+
+```
+test "an order is saved"
+uses: OrderStore store
+    arrange
+        Text order = "a pen"
+    act
+        run PlaceOrder with order
+    assert
+        in store size is 1
+```
+
+- `arrange` is what you need first, and can be left out. `act` is the one thing
+  you test. Every line in `assert` must be true.
+- `it fails`, or `it fails with "say what you want"`, checks that `act` failed.
+- On a server, every test starts with a new one: new services, and everything
+  it keeps as it is at the start. A test can `run` actions and use services.
+- A test of a page app can use everything except the page file itself.
+- `blast run` skips tests, but checks that they are written well.
 
 Speed: `repeat`, `Decimal`, `/` and `round of`; the compiler borrows and moves
 instead of copying. On the benchmarks in `benchmarks/`, BLAST is as fast as

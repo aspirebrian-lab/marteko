@@ -12,7 +12,7 @@
     ["{", "}"]
   ],
   "indentationRules": {
-    "increaseIndentPattern": "^\\s*(if|else|for each|repeat|try|check|is|otherwise|when|show|listen to|function|class|type|choice|page)\\b.*$|^\\s*[A-Z][A-Za-z ]*\\s+\\w+\\s*=\\s*$",
+    "increaseIndentPattern": "^\\s*(if|else|for each|repeat|try|check|is|otherwise|when|show|listen to|function|class|type|choice|page|test|arrange|act|assert)\\b.*$|^\\s*[A-Z][A-Za-z ]*\\s+\\w+\\s*=\\s*$",
     "decreaseIndentPattern": "^\\s*(else|otherwise)\\b"
   },
   "onEnterRules": [],

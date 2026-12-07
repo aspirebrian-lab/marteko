@@ -3,7 +3,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use crate::parser::{Expr, ExprKind, StepKind, Stmt, TextPart};
+use crate::parser::{Expr, ExprKind, StepKind, Stmt, TestStep, TextPart};
 
 /// Calls `f` on `expr` and every expression inside it.
 pub(super) fn visit_expr(expr: &Expr, f: &mut dyn FnMut(&Expr)) {
@@ -193,6 +193,13 @@ pub(super) fn visit_stmts(
                     visit_stmts(body, on_stmt, on_expr);
                 }
             }
+            Stmt::Test(step) => match step {
+                TestStep::ActFails(act, _) => {
+                    visit_stmts(std::slice::from_ref(act), on_stmt, on_expr);
+                }
+                TestStep::That(e) | TestStep::Fails(Some(e), _) => visit_expr(e, on_expr),
+                TestStep::Line(_) | TestStep::Fails(None, _) => {}
+            },
             Stmt::Stop { .. } | Stmt::Reload { .. } => {}
         }
     }

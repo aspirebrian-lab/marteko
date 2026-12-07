@@ -5,6 +5,7 @@
 //! blast dev          build, serve and reload on every change
 //! blast build        build an optimised app into dist/
 //! blast run <file>   run a .blast program
+//! blast test         run the tests of a program
 //! ```
 //!
 //! Install it once from the BLAST folder: `cargo install --path blast-cli`.
@@ -29,6 +30,7 @@ Usage:
   blast build         Build an optimised version into dist/
 
   blast run <file>    Check a .blast program, turn it into Rust and run it
+  blast test          Run every `test` in this folder (or: blast test <folder>)
   blast check <file>  Only check a .blast program (add --json for editors)
   blast rust <file>   Show the Rust code BLAST makes from a .blast program
   blast lsp           For editors: errors, hover and go to definition
@@ -58,6 +60,7 @@ fn main() -> ExitCode {
                 None => Err("Which file? For example: blast check --json hello.blast".into()),
             }
         }
+        Some("test") => lang::test(args.get(1).map_or(".", String::as_str)),
         Some(cmd @ ("run" | "check" | "rust")) => match args.get(1) {
             Some(file) => match cmd {
                 "run" => lang::run(file),

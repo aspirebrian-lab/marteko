@@ -3,7 +3,7 @@
 
 use blast::json::Json;
 
-use crate::{Kind, Route, Schema, Server, Source, TypeInfo};
+use crate::{Kind, Route, Schema, Server, Source, TypeInfo, rules};
 
 /// Reads `/openapi.json` and shows it.
 pub const PAGE: &str = include_str!("docs.html");
@@ -124,6 +124,9 @@ fn type_schema(t: &TypeInfo) -> Json {
         .iter()
         .map(|f| {
             let mut json = schema(&f.schema);
+            if let Json::Object(fields) = &mut json {
+                rules::describe(&f.rules, matches!(f.schema, Schema::List(_)), fields);
+            }
             if f.optional {
                 // Also `null`: that is how a missing value is sent back.
                 let null = Json::object([("type", Json::from("null"))]);

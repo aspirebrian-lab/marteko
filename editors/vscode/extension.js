@@ -26,7 +26,8 @@ const WORDS = [
   "input:", "keep:", "returns:", "can fail", "page", "show", "load", "reload",
   "server", "answer load", "answer post", "answer listen", "sends:", "send", "action", "run", "event",
   "announce", "when announced", "before every action", "after every action",
-  "contract", "acts as:", "uses:",
+  "contract", "acts as:", "uses:", "test", "arrange", "act", "assert", "it fails", "it fails with",
+  "is not empty", "letters", "items",
   "one for everyone:", "one per request:", "new every time:",
   "post", "listen to", "when clicked", "when sent", "when typed", "a to z",
   "z to a", "newest first", "oldest first", "highest first", "lowest first",
@@ -52,7 +53,8 @@ function activate(context) {
     vscode.languages.registerDefinitionProvider("blast", { provideDefinition: definition }),
     vscode.languages.registerCompletionItemProvider("blast", { provideCompletionItems: complete }, " "),
     vscode.commands.registerCommand("blast.check", checkNow),
-    vscode.commands.registerCommand("blast.run", runProgram),
+    vscode.commands.registerCommand("blast.run", () => inTerminal((file) => `run "${file}"`)),
+    vscode.commands.registerCommand("blast.test", () => inTerminal((file) => `test "${path.dirname(file)}"`)),
   );
   vscode.workspace.textDocuments.forEach((doc) => server.open(doc));
 }
@@ -374,7 +376,7 @@ function folderTexts(doc) {
 
 // ---------------------------------------------------------------- run
 
-async function runProgram() {
+async function inTerminal(args) {
   const doc = vscode.window.activeTextEditor?.document;
   if (!doc || doc.languageId !== "blast") {
     vscode.window.showWarningMessage("BLAST: open a .blast file first.");
@@ -388,7 +390,7 @@ async function runProgram() {
   const blast = blastCommand();
   // A path with spaces needs PowerShell's `&`; the plain command works in every shell.
   const command = /\s/.test(blast) ? `& "${blast}"` : blast;
-  terminal.sendText(`${command} run "${doc.uri.fsPath}"`);
+  terminal.sendText(`${command} ${args(doc.uri.fsPath)}`);
 }
 
 function deactivate() {}

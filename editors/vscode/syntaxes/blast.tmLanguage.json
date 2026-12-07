@@ -83,6 +83,26 @@
           }
         },
         {
+          "match": "^(test)(?=\\s+\")",
+          "captures": { "1": { "name": "keyword.declaration.function.blast" } }
+        },
+        {
+          "match": "^\\s+(arrange|act|assert)\\s*$",
+          "captures": { "1": { "name": "keyword.other.label.blast" } }
+        },
+        {
+          "match": "^\\s+(it fails)\\b",
+          "captures": { "1": { "name": "keyword.control.handler.blast" } }
+        },
+        {
+          "comment": "`is at most 500 letters`",
+          "match": "\\b([0-9]+)\\s+(letters?|items?)\\b",
+          "captures": {
+            "1": { "name": "constant.numeric.blast" },
+            "2": { "name": "keyword.operator.word.blast" }
+          }
+        },
+        {
           "match": "^\\s*(before every action|after every action)\\s*$",
           "captures": { "1": { "name": "keyword.declaration.function.blast" } }
         },
@@ -161,7 +181,7 @@
       "name": "keyword.control.blast"
     },
     "operator-word": {
-      "match": "\\b(is not|is more than|is less than|is at least|is at most|is empty|is|and|or|not|contains|starts with|ends with|has no items)\\b",
+      "match": "\\b(is not empty|is not|is more than|is less than|is at least|is at most|is empty|is|and|or|not|contains|starts with|ends with|has no items)\\b",
       "name": "keyword.operator.word.blast"
     },
     "keyword": {

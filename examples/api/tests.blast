@@ -1,0 +1,43 @@
+// Run these with: blast test examples\api
+// Tests can be in any file. Every test starts with a new server, so they never
+// get in each other's way. `blast run` skips them
+
+test "a message gets an id"
+uses: MessageStore messages
+    // What you need first
+    arrange
+        NewMessage sent = new NewMessage with author "Bo", text "hi"
+    // The one thing you test
+    act
+        Message message = in messages save with 1, sent
+    // What must be true now
+    assert
+        id of message is 1
+        text of message is "hi"
+
+test "a sent message is in its channel"
+uses: MessageStore messages
+    arrange
+        NewMessage sent = new NewMessage with author "Bo", text "hi"
+    act
+        Message message = run SendMessage with 2, sent
+    assert
+        in messages inChannel with 2 contains message
+        in messages inChannel with 1 has no items
+
+test "a message is more than your name"
+uses: MessageStore messages
+    arrange
+        NewMessage sent = new NewMessage with author "Bo", text "Bo"
+    act
+        run SendMessage with 1, sent
+    assert
+        it fails with "say more than your name"
+        in messages inChannel with 1 has no items
+
+test "a channel must exist"
+uses: ChannelGuard guard
+    act
+        in guard mustExist with 9
+    assert
+        it fails with "there is no channel 9"

@@ -50,6 +50,10 @@
         "title": "BLAST: Run this program"
       },
       {
+        "command": "blast.test",
+        "title": "BLAST: Run the tests"
+      },
+      {
         "command": "blast.check",
         "title": "BLAST: Check this file"
       }

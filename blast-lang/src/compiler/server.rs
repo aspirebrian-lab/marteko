@@ -27,6 +27,7 @@ pub(super) fn plain(text: &str) -> String {
         ("`__when", "this block"),
         ("`__before", "this block"),
         ("`__after", "this block"),
+        ("`__test", "this test"),
     ];
     for (start, words) in blocks {
         while let Some(at) = out.find(start) {
@@ -193,6 +194,7 @@ pub(super) fn class_of(p: &Program) -> Result<ClassDef, Error> {
             tok: tok.clone(),
             optional: false,
             comment: String::new(),
+            rules: Vec::new(),
         });
     }
     let keep = inputs
@@ -259,7 +261,7 @@ impl Compiler {
         self.moves_off += 1;
         let body = self.block(&p.main, 1);
         self.moves_off -= 1;
-        let mut out = format!("fn main() {{\n{}", body?);
+        let mut out = body?;
         let shared = self.make_shared(&mut out)?;
         let mut kept: Vec<String> = def
             .inputs
@@ -279,6 +281,13 @@ impl Compiler {
                 routes.push_str(&self.tolerate(route).map_err(|e| e.in_file(file))?);
             }
         }
+        let kept = format!("{SERVER} {{ {} }}", kept.join(", "));
+        if self.testing {
+            // `stop` can end it early.
+            return Ok(format!(
+                "fn __fresh(__out: &mut Option<{SERVER}>) {{\n{out}    *__out = Some({kept});\n}}\n\n"
+            ));
+        }
         let (name, _) = p.server.as_ref().expect("checked in check_files");
         write!(
             out,
@@ -291,16 +300,15 @@ impl Compiler {
             types: vec![
 {}            ],
         }},
-        {SERVER} {{ {} }},
+        {kept},
     );
 }}
 ",
             p.server_comment,
-            self.type_infos(used),
-            kept.join(", ")
+            self.type_infos(used)
         )
         .unwrap();
-        Ok(out)
+        Ok(format!("fn main() {{\n{out}"))
     }
 
     /// One address: what goes in, what comes out, and the code in between.
@@ -482,10 +490,11 @@ impl Compiler {
                 let mut used = BTreeSet::new();
                 writeln!(
                     out,
-                    "                        ::blast_server::FieldInfo {{ name: {field:?}, about: {:?}, optional: {}, schema: {} }},",
+                    "                        ::blast_server::FieldInfo {{ name: {field:?}, about: {:?}, optional: {}, schema: {}, rules: vec![{}] }},",
                     comments.get(i).map_or("", String::as_str),
                     matches!(ty, Type::Maybe(_)),
-                    self.schema(ty, &mut used)
+                    self.schema(ty, &mut used),
+                    self.rules.get(&format!("{name}.{field}")).map_or("", String::as_str)
                 )
                 .unwrap();
                 todo.extend(used);

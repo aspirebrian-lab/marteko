@@ -131,6 +131,7 @@ input:focus-visible, textarea:focus-visible { outline-offset: 0; }
 .fields td { padding: var(--space-2) var(--space-4) var(--space-2) 0; border-top: 1px solid var(--line); vertical-align: baseline; }
 .fields td:last-child { width: 100%; padding-right: 0; color: var(--ink-2); font-size: var(--text-s); white-space: pre-line; }
 .fields td:first-child { min-width: 112px; }
+.fields .rules { display: block; color: var(--ink); }
 .fields td:nth-child(2) { min-width: 80px; white-space: nowrap; }
 textarea { display: block; field-sizing: content; width: 100%; min-height: 112px; max-height: 60dvh; margin-top: var(--space-3); padding: var(--space-3) var(--space-4); resize: vertical; font: var(--text-s)/1.6 var(--mono); background: var(--surface); border: 1px solid var(--field); border-radius: var(--radius-s); }
 
@@ -267,9 +268,12 @@ function example(schema, seen = []) {
   }
   if (s.type === "array") {
     const item = refName(s.items);
-    return item && seen.includes(item) ? [] : [example(s.items, seen)];
+    return item && seen.includes(item) ? [] : Array.from({ length: s.minItems ?? Math.min(1, s.maxItems ?? 1) }, () => example(s.items, seen));
   }
-  return { integer: 1, number: 1.5, string: "text", boolean: true }[s.type];
+  if (s.type === "string") return "text".padEnd(s.minLength ?? 0, ".").slice(0, s.maxLength);
+  if (s.type === "boolean") return true;
+  const least = Math.max(s.type === "integer" ? 1 : 1.5, s.minimum ?? -Infinity, (s.exclusiveMinimum ?? -Infinity) + 1);
+  return Math.min(least, s.maximum ?? Infinity, (s.exclusiveMaximum ?? Infinity) - 1);
 }
 
 /** A long address goes to the next line at a `/`, not inside a word. */
@@ -291,8 +295,14 @@ function heading(text, plain) {
   return [el("h2", { tabindex: "-1" }, title), rest ? el("p.about", null, rest) : ""];
 }
 
+/** The comment above a field, and its rules: "not empty, at most 500 letters". */
+function aboutField(schema, about) {
+  const rules = whole(schema)["x-blast-rules"];
+  return [about || "", rules ? el("span.rules", null, rules) : ""];
+}
+
 const row = (name, schema, about) => el("tr", null,
-  el("td", null, el("code", null, name)), el("td", null, typeText(schema)), el("td", null, about || ""));
+  el("td", null, el("code", null, name)), el("td", null, typeText(schema)), el("td", null, ...aboutField(schema, about)));
 
 const table = (rows) => el("table.fields", null, el("tbody", null, ...rows));
 

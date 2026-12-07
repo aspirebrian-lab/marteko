@@ -3,6 +3,9 @@
 
 use crate::error::{Error, closest};
 use crate::lexer::{Line, StrPart, Tok, Token};
+pub use checks::{Rule, RuleKind, TestDef, TestStep, Unit};
+
+mod checks;
 
 // ----------------------------------------------------------------------
 // The tree
@@ -55,6 +58,8 @@ pub struct Field {
     pub optional: bool,
     /// The comment above a field of a `type`.
     pub comment: String,
+    /// What it must be like when it comes in (only in a `type`).
+    pub rules: Vec<Rule>,
 }
 
 /// `listen to "/api/events" with ServerEvent event`, and what to do with each event.
@@ -266,6 +271,7 @@ pub struct Program {
     pub actions: Vec<Function>,
     pub listeners: Vec<Listener>,
     pub hooks: Vec<Hook>,
+    pub tests: Vec<TestDef>,
 }
 
 /// The value of `with name value` on an element.
@@ -418,6 +424,8 @@ pub enum Stmt {
         value: Expr,
         tok: Token,
     },
+    /// Only in a test.
+    Test(TestStep),
     /// `check shape` with an `is ...` block per case, and maybe `otherwise`.
     Check {
         name: String,
@@ -629,6 +637,7 @@ pub const STATEMENT_WORDS: &[&str] = &[
     "announce",
     "run",
     "send",
+    "test",
 ];
 
 /// What a line in a query block can start with.
@@ -677,6 +686,8 @@ pub fn parse(lines: &[Line]) -> Result<Program, Error> {
             && line.tokens.get(1).is_some_and(|t| t.is("every"))
         {
             program.hooks.push(parse_hook(lines, &mut i)?);
+        } else if checks::starts_test(line) {
+            program.tests.push(checks::parse_test(lines, &mut i)?);
         } else if first.is("choice") {
             program.choices.push(parse_choice(lines, &mut i)?);
         } else if first.is("function") {
@@ -832,13 +843,19 @@ fn parse_type_def(lines: &[Line], i: &mut usize) -> Result<TypeDef, Error> {
         let optional = c.eat_word("optional");
         let ty = c.type_expr()?;
         let (name, tok) = c.name("a field name")?;
+        let rules = checks::parse_rules(&mut c)?;
         c.end()?;
+        if let Some(rule) = rules.first().filter(|_| event) {
+            return Err(tok_error(&rule.tok, "a field of an event has no rules")
+                .help("rules are for what comes in from outside, and your own code makes an event; put them in a `type`"));
+        }
         fields.push(Field {
             ty,
             name,
             tok,
             optional,
             comment: field_line.comment.clone(),
+            rules,
         });
         *i += 1;
     }
@@ -899,6 +916,7 @@ fn parse_choice(lines: &[Line], i: &mut usize) -> Result<ChoiceDef, Error> {
                 tok: ftok,
                 optional,
                 comment: String::new(),
+                rules: Vec::new(),
             });
             *i += 1;
         }
@@ -1173,6 +1191,7 @@ fn parse_listener(lines: &[Line], i: &mut usize) -> Result<Listener, Error> {
         tok: name_tok,
         optional: false,
         comment: String::new(),
+        rules: Vec::new(),
     };
     Ok(Listener {
         event,
@@ -1215,6 +1234,7 @@ fn parse_hook(lines: &[Line], i: &mut usize) -> Result<Hook, Error> {
         tok,
         optional: false,
         comment: String::new(),
+        rules: Vec::new(),
     }];
     f.body = parse_block(lines, i, header, true)?;
     Ok(Hook {
@@ -1472,6 +1492,8 @@ fn parse_class(lines: &[Line], i: &mut usize, program: &mut Program) -> Result<C
             methods.push(parse_function(lines, i)?);
         } else if first.is("type") {
             program.types.push(parse_type_def(lines, i)?);
+        } else if checks::starts_test(line) {
+            program.tests.push(checks::parse_test(lines, i)?);
         } else {
             return Err(Error::new(line.number, first.col, first.len, format!("this line is inside class {name}, but it is not a function"))
                 .help(format!("a class goes on until the end of its file; put loose code in the start file, or above `class {name}`")));
@@ -2419,6 +2441,7 @@ impl<'a> Cursor<'a> {
                 tok,
                 optional: false,
                 comment: String::new(),
+                rules: Vec::new(),
             });
             if !self.eat(&Tok::Comma) {
                 return Ok(fields);

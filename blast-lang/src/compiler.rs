@@ -12,11 +12,12 @@ use crate::error::{Error, closest};
 use crate::lexer::Token;
 use crate::parser::{
     CheckBranch, ChoiceDef, ClassDef, Cmp, Expr, ExprKind, Field, Function, Handler, MathOp,
-    Program, Rounding, STATEMENT_WORDS, ServiceDef, Step, StepKind, Stmt, TextPart, TypeDef, TypeExpr,
+    Program, Rounding, STATEMENT_WORDS, ServiceDef, Step, StepKind, Stmt, TestStep, TextPart, TypeDef, TypeExpr,
 };
 use generics::{Bindings, Can, rust_args, rust_bounds};
 
 pub(crate) mod actions;
+mod checks;
 mod generics;
 pub mod index;
 mod page;
@@ -305,6 +306,12 @@ struct Compiler {
     lines: Vec<(String, String)>,
     /// The comments of every type and its fields, for the documentation.
     comments: HashMap<String, (String, Vec<String>)>,
+    /// The rules of every field, as Rust: `NewMessage.text`.
+    rules: HashMap<String, String>,
+    /// For `blast test`: make a program that runs the tests.
+    testing: bool,
+    /// The text of every file, to show the line where a test failed.
+    sources: Vec<String>,
 }
 
 /// The Rust code BLAST made, and whether it is a page app.
@@ -321,12 +328,27 @@ pub fn compile(programs: &[(String, Program)]) -> Result<Compiled, Error> {
     compile_with(&mut Compiler::default(), programs).map_err(Error::plain)
 }
 
+/// Compiles the tests of a program into a `main.rs` that runs them. `sources`
+/// is the text of every file.
+pub fn compile_tests(
+    programs: &[(String, Program)],
+    sources: Vec<String>,
+) -> Result<Compiled, Error> {
+    let mut c = Compiler {
+        testing: true,
+        sources,
+        ..Compiler::default()
+    };
+    compile_with(&mut c, programs).map_err(Error::plain)
+}
+
 fn compile_with(c: &mut Compiler, programs: &[(String, Program)]) -> Result<Compiled, Error> {
     let start = &programs[0].0;
     c.page_mode = page::check_files(programs)?;
     c.server_mode = server::check_files(programs)?;
     services::check_files(programs)?;
     actions::check_files(programs)?;
+    checks::check_files(programs)?;
     c.start.clone_from(start);
     c.index.learn(programs, c.page_mode);
 
@@ -465,6 +487,7 @@ fn compile_with(c: &mut Compiler, programs: &[(String, Program)]) -> Result<Comp
         }
     }
 
+    c.learn_rules(programs)?;
     for (file, p) in programs {
         for def in &p.contracts {
             c.learn_contract(def).map_err(|e| e.in_file(file))?;
@@ -596,10 +619,15 @@ fn compile_with(c: &mut Compiler, programs: &[(String, Program)]) -> Result<Comp
         out.push_str(generics::SORT_TRAIT);
     }
     out.push_str(&functions);
+    let tests = c.test_functions(programs)?;
+    if c.testing {
+        out.push_str(&tests);
+    }
     c.file.clone_from(start);
     c.index.file = 0;
     if c.page_mode {
-        out.push_str(&c.page(&programs[0].1).map_err(|e| e.in_file(start))?);
+        let page = c.page(&programs[0].1).map_err(|e| e.in_file(start))?;
+        out.push_str(&if c.testing { c.tests_main(programs) } else { page });
         return Ok(Compiled {
             rust: out,
             page: true,
@@ -617,6 +645,9 @@ fn compile_with(c: &mut Compiler, programs: &[(String, Program)]) -> Result<Comp
         out.push_str(&c.glue(programs));
         let main = c.server_main(programs, def);
         out.push_str(&main.map_err(|e| e.in_file(start))?);
+        if c.testing {
+            out.push_str(&c.tests_main(programs));
+        }
         return Ok(Compiled {
             rust: out,
             page: false,
@@ -626,7 +657,11 @@ fn compile_with(c: &mut Compiler, programs: &[(String, Program)]) -> Result<Comp
     let body = c
         .block(&programs[0].1.main, 1)
         .map_err(|e| e.in_file(start))?;
-    writeln!(out, "fn main() {{\n{body}}}").unwrap();
+    if c.testing {
+        out.push_str(&c.tests_main(programs));
+    } else {
+        writeln!(out, "fn main() {{\n{body}}}").unwrap();
+    }
     Ok(Compiled {
         rust: out,
         page: false,
@@ -665,7 +700,8 @@ fn stmt_tok(stmt: &Stmt) -> &Token {
         | Stmt::Send { tok, .. }
         | Stmt::Reload { tok, .. }
         | Stmt::Check { tok, .. } => tok,
-        Stmt::Call { expr, .. } => &expr.tok,
+        Stmt::Call { expr, .. } | Stmt::Test(TestStep::That(expr)) => &expr.tok,
+        Stmt::Test(TestStep::Line(tok) | TestStep::ActFails(_, tok) | TestStep::Fails(_, tok)) => tok,
     }
 }
 
@@ -1027,6 +1063,8 @@ impl Compiler {
 
     fn function(&mut self, f: &Function, class: Option<&str>) -> Result<String, Error> {
         let sig = match class {
+            // Nothing calls a test, so nobody else has to know it.
+            _ if f.name.starts_with(checks::TEST) => self.signature(f)?,
             Some(c) => self.classes[c].methods[&f.name].clone(),
             None if self.in_page => self.page_functions[&f.name].clone(),
             None => self.functions[&f.name].clone(),
@@ -1275,9 +1313,15 @@ impl Compiler {
         Ok(())
     }
 
+    fn in_test(&self) -> bool {
+        self.in_function.is_some() && self.starts_with == "test"
+    }
+
     /// The word that leaves the current code: `return` in a function, `stop` in the program.
     fn leave_word(&self) -> &'static str {
-        if self.in_function.is_some() {
+        if self.in_test() {
+            "fail"
+        } else if self.in_function.is_some() {
             "return"
         } else {
             "stop"
@@ -1372,7 +1416,7 @@ impl Compiler {
                         Some((fails_tok, block)) => {
                             if !diverges(block) {
                                 return Err(Error::new(fails_tok.line, fails_tok.col, 12, format!("after this block, `{name}` would have no value"))
-                                    .help(format!("end the `if it fails` block with `{}` or `fail`, so the code below only runs when it worked", self.leave_word())));
+                                    .help(format!("end the `if it fails` block with {}`fail`, so the code below only runs when it worked", match self.leave_word() { "fail" => String::new(), word => format!("`{word}` or ") })));
                             }
                             let handler = self.handler_code(block, depth + 2)?;
                             let (code, used) = self
@@ -1593,6 +1637,11 @@ impl Compiler {
                     "{pad}for {binding}{} in {code} {{\n{inner}{pad}}}\n",
                     ident(name)
                 ))
+            }
+            Stmt::Test(step) => self.test_step(step, depth),
+            Stmt::Return { tok, .. } | Stmt::Stop { tok } if self.in_test() => {
+                Err(tok_err(tok, "a test goes on until its last check")
+                    .help("remove this line; when something is wrong already, write `fail \"...\"`"))
             }
             Stmt::Return { value, tok } => {
                 let can_fail = self.can_fail;

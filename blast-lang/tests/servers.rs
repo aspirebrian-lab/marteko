@@ -467,7 +467,11 @@ fn the_example_answers() {
     );
     assert_eq!(
         server.ask("POST", messages, r#"{"author":"Bo","text":""}"#),
-        r#"400 {"error":"write something first"}"#
+        r#"400 {"error":"`text` is empty"}"#
+    );
+    assert_eq!(
+        server.ask("POST", messages, r#"{"author":"Bo","text":"Bo"}"#),
+        r#"400 {"error":"say more than your name"}"#
     );
     assert_eq!(
         server.ask("GET", "/api/channels/9/messages", ""),

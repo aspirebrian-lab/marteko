@@ -1,14 +1,13 @@
-// What a message must be like
+// What a message must be like. A rule about one field stands in types.blast; this
+// one needs two
 class MessageRules
 
 function approve
 input: NewMessage sent
 can fail
-    if author of sent is empty
-        fail "say who you are"
-    if text of sent is empty
+    if text of sent is author of sent
         // The page gets this text in `if it fails`
-        fail "write something first"
+        fail "say more than your name"
 
 // A class can use services too
 class ChannelGuard

@@ -156,8 +156,9 @@ impl Compiler {
         // Everything after `uses:` must be there.
         for (file, p) in programs {
             let classes = p.classes.iter().flat_map(|d| &d.uses);
-            let answers = p.answers.iter().flat_map(|a| &a.function.uses);
-            for f in classes.chain(answers) {
+            let tests = p.tests.iter().map(|t| &t.function);
+            let blocks = actions::functions(p).chain(tests).flat_map(|f| &f.uses);
+            for f in classes.chain(blocks) {
                 self.check_used(f, programs).map_err(|e| e.in_file(file))?;
             }
         }

@@ -30,6 +30,7 @@ fn app() -> App<Counter> {
         about: "",
         optional,
         schema,
+        rules: Vec::new(),
     };
     let order = Input {
         name: "order",
@@ -200,6 +201,45 @@ fn checking_what_is_sent() {
     // So deep that reading it would run out of memory.
     let deep = "[".repeat(200_000);
     assert!(error(&deep).contains("not JSON"));
+}
+
+#[test]
+fn rules() {
+    use crate::rules::describe;
+    let wrong = |rule: Rule, json: &str| rule.broken(&parse(json).unwrap()).unwrap_or_default();
+    assert_eq!(wrong(Rule::MinSize(1), r#""""#), "is empty");
+    assert_eq!(wrong(Rule::MinSize(1), "[]"), "is empty");
+    assert_eq!(wrong(Rule::MinSize(1), r#"" ""#), "");
+    // Letters, not bytes.
+    assert_eq!(wrong(Rule::MaxSize(2), r#""éé""#), "");
+    assert_eq!(wrong(Rule::MaxSize(2), r#""abc""#), "must have at most 2 letters");
+    assert_eq!(wrong(Rule::MaxSize(1), "[1,2]"), "must have at most 1 item");
+    assert_eq!(wrong(Rule::MinSize(2), "[1]"), "must have at least 2 items");
+    assert_eq!(wrong(Rule::AtLeast(18.0), "17.9"), "must be at least 18");
+    assert_eq!(wrong(Rule::AtLeast(18.0), "18"), "");
+    assert_eq!(wrong(Rule::AtMost(-1.5), "-1"), "must be at most -1.5");
+    assert_eq!(wrong(Rule::MoreThan(0.0), "0"), "must be more than 0");
+    assert_eq!(wrong(Rule::LessThan(2.0), "2"), "must be less than 2");
+    assert_eq!(wrong(Rule::Contains("@"), r#""a""#), "must contain \"@\"");
+    assert_eq!(wrong(Rule::StartsWith("a"), r#""ba""#), "must start with \"a\"");
+    assert_eq!(wrong(Rule::EndsWith("a"), r#""ab""#), "must end with \"a\"");
+    assert_eq!(wrong(Rule::EndsWith("a"), r#""ba""#), "");
+
+    let schema = |rules: &[Rule], list| {
+        let mut fields = vec![("minimum".to_string(), Json::Number(0.0))];
+        describe(rules, list, &mut fields);
+        Json::Object(fields).to_string()
+    };
+    assert_eq!(schema(&[], false), r#"{"minimum":0}"#);
+    assert_eq!(
+        schema(&[Rule::AtLeast(5.0), Rule::LessThan(9.0)], false),
+        r#"{"minimum":5,"exclusiveMaximum":9,"x-blast-rules":"at least 5, less than 9"}"#
+    );
+    assert_eq!(
+        schema(&[Rule::MinSize(1), Rule::MinSize(3), Rule::EndsWith(".nl")], false),
+        r#"{"minimum":0,"minLength":3,"allOf":[{"pattern":"\\.nl$"}],"x-blast-rules":"not empty, at least 3 letters, ends with \".nl\""}"#
+    );
+    assert!(schema(&[Rule::MaxSize(3)], true).contains(r#""maxItems":3"#));
 }
 
 #[test]

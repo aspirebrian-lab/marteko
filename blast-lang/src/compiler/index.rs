@@ -91,7 +91,9 @@ impl Index {
         }
         let show = |f: &Field| {
             let optional = if f.optional { "optional " } else { "" };
-            Some(format!("{optional}{} {}", f.ty.show(), f.name))
+            let rules: Vec<String> = f.rules.iter().map(|r| r.kind.show()).collect();
+            let code = format!("{optional}{} {} {}", f.ty.show(), f.name, rules.join(", "));
+            Some(code.trim_end().to_string())
         };
         for (i, (_, p)) in programs.iter().enumerate() {
             self.file = i;

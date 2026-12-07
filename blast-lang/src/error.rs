@@ -31,6 +31,12 @@ impl Error {
         self
     }
 
+    /// The same place, with another message.
+    pub fn say(mut self, message: impl Into<String>) -> Error {
+        self.message = message.into();
+        self
+    }
+
     pub fn help(mut self, help: impl Into<String>) -> Error {
         self.help = Some(help.into());
         self

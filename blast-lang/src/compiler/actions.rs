@@ -44,6 +44,9 @@ pub(crate) fn number(p: &mut Program, next: &mut usize) {
     for h in &mut p.hooks {
         name(&mut h.function);
     }
+    for t in &mut p.tests {
+        name(&mut t.function);
+    }
 }
 
 /// The word that a function starts with, for messages.
@@ -55,6 +58,8 @@ pub(super) fn word_of(f: &Function) -> &'static str {
         "action"
     } else if is("__before") {
         "before every action"
+    } else if is(checks::TEST) {
+        "test"
     } else if is("__") {
         ""
     } else {
