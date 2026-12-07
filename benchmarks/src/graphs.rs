@@ -167,7 +167,8 @@ fn scale(most: f64) -> (f64, usize) {
 
 fn short(v: f64) -> String {
     match v {
-        v if v >= 10_000.0 => format!("{:.0}K", v / 1000.0),
+        v if v >= 100_000.0 => format!("{:.0}K", v / 1000.0),
+        v if v >= 1000.0 => format!("{:.1}K", v / 1000.0).replace(".0K", "K"),
         v if v >= 10.0 || v.fract() == 0.0 => format!("{v:.0}"),
         v => format!("{v:.1}"),
     }
@@ -181,6 +182,6 @@ mod tests {
     fn round_steps() {
         assert_eq!(scale(351_000.0), (100_000.0, 4));
         assert_eq!(scale(8.0), (2.0, 4));
-        assert_eq!([short(0.0), short(2.5), short(400.0), short(125_400.0)], ["0", "2.5", "400", "125K"]);
+        assert_eq!([short(0.0), short(2.5), short(400.0), short(5723.0), short(125_400.0)], ["0", "2.5", "400", "5.7K", "125K"]);
     }
 }

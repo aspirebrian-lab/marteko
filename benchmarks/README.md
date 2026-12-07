@@ -95,7 +95,7 @@ single runs jump by several milliseconds on this machine; compare a few runs.
 slim builder and generated JSON code. The tool builds both with full
 optimisation, checks that they answer the same, and sends requests over
 connections that stay open. It needs the .NET 10 SDK, gets
-Entity Framework Core from NuGet, and takes roughly 10 minutes.
+Entity Framework Core from NuGet, and takes roughly 25 minutes.
 
 ```powershell
 cargo run -p blast-bench --release --bin blast-bench-server
@@ -304,3 +304,30 @@ when thousands wait. The tool has a new column, `work`: the processor time for o
 - Memory with 512 visitors: 55 MB for BLAST, 222 MB for .NET.
 - Some runs stopped at 512 visitors with a network error of Windows (10054 or 10055), for
   BLAST and for .NET. Why is not known.
+
+## Everything again, 7 December 2026
+
+With more steps between 1 and 512 visitors, for the graphs in the main README. The tool now
+writes `results.csv` and `graphs/` when it measures everything. `blast-bench-server graphs`
+only draws the graphs again.
+
+| Task | 1 visitor: BLAST | .NET | 64 visitors: BLAST | .NET | 512 visitors: BLAST | .NET |
+| --- | --- | --- | --- | --- | --- | --- |
+| hello | 39,994 | 22,651 | 326,861 | 283,420 | 259,259 | 267,354 |
+| one item | 38,218 | 25,734 | 319,133 | 266,346 | 254,974 | 254,664 |
+| 100 items | 24,427 | 16,178 | 224,800 | 174,561 | 210,524 | 169,151 |
+| send | 35,753 | 21,701 | 313,634 | 256,475 | 270,212 | 242,350 |
+| db one | 28,896 | 9,097 | 279,590 | 81,077 | 251,451 | 78,618 |
+| db 20 | 15,015 | 6,719 | 201,124 | 71,956 | 182,028 | 71,350 |
+| db store | 9,128 | 3,971 | 12,848 | 4,606 | 12,635 | 5,723 |
+| far | 16,452 | 10,379 | 144,367 | 119,680 | 130,676 | 112,435 |
+| far slow | 20 | 20 | 1,264 | 1,248 | 9,993 | 9,962 |
+
+- **With 512 visitors, `hello` is 0.97x and `one item` is level.** The others are 1.1 to
+  3.2x, and `far slow` is level.
+- The longest wait for `far` with 512 visitors was 42 ms for BLAST this time, and 106 ms for
+  .NET. In other runs it was about a second for BLAST.
+- Storing with 64 visitors: .NET lets one wait for 4.8 seconds, BLAST 47 ms.
+- Windows gave a network error twice with 512 visitors, and the tool tried again after 2
+  minutes: once for BLAST (`send`, 10055), once for .NET (`far slow`, no free port).
+- Memory is after all tasks with that many visitors.

@@ -43,7 +43,53 @@ blast run examples\api\api.blast                            # an API, on :8080/d
 cd examples\chat; blast dev                                  # the chat, on :3000
 ```
 
-@@BENCH@@
+## Benchmarks
+
+The same server twice: in BLAST, and as a .NET 10 minimal API with Entity Framework Core.
+Measured on 7 December 2026, on Windows 11 with 20 cores.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="benchmarks/graphs/speed-dark.svg">
+  <img alt="Six line graphs with requests per second for 1 to 512 visitors, BLAST and .NET" src="benchmarks/graphs/speed-light.svg">
+</picture>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="benchmarks/graphs/waiting-dark.svg">
+  <img alt="Three line graphs with waiting time and memory for 1 to 512 visitors, BLAST and .NET" src="benchmarks/graphs/waiting-light.svg">
+</picture>
+
+Requests per second:
+
+| Task | 1 visitor: BLAST | .NET | 64 visitors: BLAST | .NET | 512 visitors: BLAST | .NET |
+| --- | --- | --- | --- | --- | --- | --- |
+| One word | 39,994 | 22,651 | 326,861 | 283,420 | 259,259 | 267,354 |
+| 100 items as JSON | 24,427 | 16,178 | 224,800 | 174,561 | 210,524 | 169,151 |
+| Receive and check JSON | 35,753 | 21,701 | 313,634 | 256,475 | 270,212 | 242,350 |
+| Read from the database | 28,896 | 9,097 | 279,590 | 81,077 | 251,451 | 78,618 |
+| Store in the database | 9,128 | 3,971 | 12,848 | 4,606 | 12,635 | 5,723 |
+| Ask another server | 16,452 | 10,379 | 144,367 | 119,680 | 130,676 | 112,435 |
+
+- **Up to 256 visitors, BLAST is ahead on every task in the graphs.** With 512 and the
+  smallest answer, .NET is 3% faster.
+- **The database is 2 to 3.5x faster**: SQLite, against Entity Framework Core.
+- **It starts in 34 ms** and .NET in 756 ms. It uses 73 MB with 512 visitors, and .NET 242 MB.
+- The visitors run on the same computer, so they use a large part of it too. These are the
+  best of 3 rounds. Linux and HTTPS are not measured.
+- With 512 visitors who ask another server, one of them sometimes waits about a second in
+  BLAST. Why is not known yet.
+
+Programs, against hand-written Rust and C (Linux, 2 cores, 6 December 2026):
+
+| Task | BLAST | Rust | C |
+| --- | --- | --- | --- |
+| 125 million function calls | 85 ms | 86 ms | 53 ms |
+| Filter and sort four million numbers | 27 ms | 28 ms | 167 ms |
+| Search and sort 524,288 people | 60 ms | 58 ms | 57 ms |
+| Pi in 200 million steps | 208 ms | 208 ms | 206 ms |
+
+All numbers are in [`results.csv`](benchmarks/results.csv), and how it was measured is in
+[`benchmarks/README.md`](benchmarks/README.md). To measure it yourself, and make the graphs
+again: `cargo run -p blast-bench --release --bin blast-bench-server`.
 
 ## Install the command line tool (once)
 
