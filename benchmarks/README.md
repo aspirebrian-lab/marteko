@@ -145,7 +145,7 @@ What this says:
   few threads between all connections. The visitors of this tool are threads
   too, which may make it worse; that is not measured separately yet.
 - Not measured: a database, HTTPS, many connections that do nothing (BLAST
-  stops at 1024), and Linux.
+  stopped at 1024), and Linux.
 
 ## Second measurement: a turn for everyone, and JSON in one go, 7 December 2026
 
@@ -186,3 +186,30 @@ How long a visitor waits for `hello`, in milliseconds:
   0.87x). One thread per connection means that the computer switches between
   hundreds of threads. Sharing a few threads is the way to fix that, and also to
   go past 1024 connections.
+
+## Third measurement: shared threads, 7 December 2026
+
+On Windows a few threads now share all connections (an I/O completion port, which
+is also what .NET uses). A quiet connection costs no thread, so 16,384 can be
+open instead of 1024. Other systems still have a thread per connection.
+
+Requests per second:
+
+| Task | 1 visitor: BLAST | .NET | 64 visitors: BLAST | .NET | 512 visitors: BLAST | .NET |
+| --- | --- | --- | --- | --- | --- | --- |
+| hello | 29,688 | 17,738 | 326,570 | 263,026 | 267,621 | 254,364 |
+| one item | 28,236 | 17,227 | 311,216 | 263,115 | 262,200 | 249,064 |
+| 100 items | 18,269 | 12,809 | 223,075 | 172,905 | 198,551 | 163,682 |
+| send | 27,674 | 16,561 | 306,968 | 256,567 | 275,850 | 232,074 |
+
+(The computer was slower for both in the part with 1 visitor than the time before.)
+
+- **BLAST is ahead on every task**: 1.4 to 1.7x with 1 visitor, 1.2 to 1.3x with 64.
+- **With 512 visitors it is 1.0 to 1.2x**. In a second run `hello`, `one item` and
+  `send` were level (1.00 to 1.03x). The 512 visitors use much of the same
+  computer, so this says little about a server of its own.
+- **99% of 512 visitors** wait at most 3 to 8 ms with BLAST, and 11 to 25 ms with
+  .NET. The single longest wait jumps around for both, up to 470 ms for BLAST and
+  160 ms for .NET. Why is not known yet; giving the thread that accepts
+  connections priority did not help.
+- Memory: 7 to 12 MB for BLAST, 49 to 113 MB for .NET.

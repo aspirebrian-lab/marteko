@@ -185,7 +185,8 @@ sends: Text
 - Lines above `when announced` run once, when someone starts to listen. With
   `can fail` they can refuse.
 - It works inside one running server: two servers do not hear each other yet.
-  At most 1024 connections are open at the same time, live ones included.
+  At most 16,384 connections are open at the same time on Windows, live ones
+  included, and 1024 on other systems.
 
 Speed: `repeat`, `Decimal`, `/` and `round of`; the compiler borrows and moves
 instead of copying. On the benchmarks in `benchmarks/`, BLAST is as fast as

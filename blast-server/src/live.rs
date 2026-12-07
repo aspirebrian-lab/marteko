@@ -1,9 +1,9 @@
 //! `answer listen`: who is listening, and what is on its way to them.
 //!
-//! An announcement only puts the news in the queue of everyone who listens, so
-//! it never waits for a slow connection. `http.rs` empties those queues.
+//! An announcement only puts the news in the mailbox of everyone who listens, so
+//! it never waits for a slow connection. The connection empties that mailbox.
 
-use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
+use std::collections::VecDeque;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use blast::json::JsonValue;
@@ -16,17 +16,33 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
+#[derive(Default)]
+struct Mailbox {
+    news: VecDeque<String>,
+    closed: bool,
+    /// Tells the connection that there is something in an empty mailbox.
+    wake: Option<Box<dyn Fn() + Send>>,
+}
+
 /// The way to one listener.
-pub struct Line(Mutex<Option<SyncSender<String>>>);
+pub struct Line(Arc<Mutex<Mailbox>>);
 
 impl Line {
     /// `send message`
     pub fn send<T: JsonValue>(&self, value: &T) {
-        let mut queue = lock(&self.0);
-        if let Some(open) = &*queue
-            && open.try_send(value.to_json_string()).is_err()
+        let mut mailbox = lock(&self.0);
+        if mailbox.closed {
+            return;
+        }
+        if mailbox.news.len() == MAX_WAITING {
+            mailbox.closed = true;
+            return;
+        }
+        mailbox.news.push_back(value.to_json_string());
+        if mailbox.news.len() == 1
+            && let Some(wake) = &mailbox.wake
         {
-            *queue = None;
+            wake();
         }
     }
 }
@@ -55,13 +71,13 @@ impl<T> Clone for Lines<T> {
 impl<T: Send + Sync + 'static> Lines<T> {
     /// Someone starts to listen, until the [`Open`] is dropped.
     pub fn join(&self, who: T) -> (Arc<Listener<T>>, Open) {
-        let (sender, news) = sync_channel(MAX_WAITING);
-        let line = Line(Mutex::new(Some(sender)));
+        let mailbox = Arc::new(Mutex::new(Mailbox::default()));
+        let line = Line(mailbox.clone());
         let me = Arc::new(Listener { who, line });
         lock(&self.0).push(me.clone());
         let (all, left) = (self.clone(), me.clone());
-        let leave = move || lock(&all.0).retain(|l| !Arc::ptr_eq(l, &left));
-        (me, Open { news, leave: Box::new(leave) })
+        let leave = Box::new(move || lock(&all.0).retain(|l| !Arc::ptr_eq(l, &left)));
+        (me, Open { mailbox, leave })
     }
 
     /// Does something for everyone who listens now.
@@ -81,12 +97,32 @@ impl<T: Send + Sync + 'static> Lines<T> {
 
 /// The other end of a [`Line`]: the news that the connection must write.
 pub struct Open {
-    pub news: Receiver<String>,
+    mailbox: Arc<Mutex<Mailbox>>,
     leave: Box<dyn Fn() + Send>,
+}
+
+impl Open {
+    /// Runs `wake` when news comes into an empty mailbox. It must not wait.
+    pub(crate) fn when_news(&self, wake: Box<dyn Fn() + Send>) {
+        lock(&self.mailbox).wake = Some(wake);
+    }
+
+    /// Empties the mailbox into `out`, as events. Gives true when nothing will
+    /// come any more.
+    pub(crate) fn write_news(&self, out: &mut Vec<u8>) -> bool {
+        let mut mailbox = lock(&self.mailbox);
+        for json in mailbox.news.drain(..) {
+            out.extend_from_slice(b"data: ");
+            out.extend_from_slice(json.as_bytes());
+            out.extend_from_slice(b"\n\n");
+        }
+        mailbox.closed
+    }
 }
 
 impl Drop for Open {
     fn drop(&mut self) {
+        lock(&self.mailbox).closed = true;
         (self.leave)();
     }
 }

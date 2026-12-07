@@ -1,12 +1,11 @@
-//! HTTP/1.1 on top of `std::net`: one thread per connection, and a connection
-//! stays open for the next request. No TLS: put it behind a web server that
-//! has it before you open it to the internet.
+//! HTTP/1.1: reads requests and writes answers. A connection stays open for the
+//! next request. `shared.rs` and `threads.rs` move the bytes. No TLS: put it
+//! behind a web server that has it before you open it to the internet.
 
-use std::io::{self, BufRead, BufReader, Read, Write};
-use std::net::{TcpListener, TcpStream};
+use std::io;
+use std::net::TcpListener;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::Arc;
-use std::sync::mpsc::RecvTimeoutError;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
@@ -14,14 +13,15 @@ use blast::json::Json;
 
 use crate::live::Open;
 
-const MAX_HEAD: u64 = 16 * 1024;
+const MAX_HEAD: usize = 16 * 1024;
 const MAX_BODY: usize = 2 * 1024 * 1024;
-const MAX_CONNECTIONS: usize = 1024;
+/// A quiet connection keeps this much memory for the next request.
+const MIN_SPACE: usize = 4 * 1024;
 /// How long a quiet connection stays open, and a slow one may take per read.
-const PATIENCE: Duration = Duration::from_secs(20);
+pub(crate) const PATIENCE: Duration = Duration::from_secs(20);
 /// Without news, a live connection gets a sign of life this often. It is also
 /// how the server finds out that the other side left.
-const SIGN_OF_LIFE: Duration = Duration::from_secs(15);
+pub(crate) const SIGN_OF_LIFE: Duration = Duration::from_secs(15);
 
 pub struct Request {
     pub method: String,
@@ -130,7 +130,12 @@ impl Response {
         )
     }
 
-    fn write(&self, out: &mut impl Write, head_only: bool, keep_open: bool) -> io::Result<()> {
+    pub(crate) fn too_busy() -> Response {
+        Response::problem(503, "the server is too busy; try again later")
+    }
+
+    /// Adds this to `out`, as HTTP.
+    pub(crate) fn write(&self, out: &mut Vec<u8>, head_only: bool, keep_open: bool) {
         let reason = match self.status {
             200 => "OK",
             204 => "No Content",
@@ -144,120 +149,210 @@ impl Response {
             503 => "Service Unavailable",
             _ => "Unknown",
         };
-        let mut text = format!("HTTP/1.1 {} {reason}\r\n", self.status);
+        let body = if head_only { "" } else { &self.body };
+        out.reserve(256 + body.len());
+        let mut add = |text: &str| out.extend_from_slice(text.as_bytes());
+        add(&format!("HTTP/1.1 {} {reason}\r\n", self.status));
         if self.status != 204 {
-            text.push_str(&format!("Content-Type: {}\r\n", self.content_type));
+            add("Content-Type: ");
+            add(self.content_type);
+            add("\r\n");
         }
         if self.live.is_some() {
             // A web server in between must not save it up.
-            text.push_str("X-Accel-Buffering: no\r\n");
+            add("X-Accel-Buffering: no\r\n");
         } else if self.status != 204 {
-            text.push_str(&format!("Content-Length: {}\r\n", self.body.len()));
+            add(&format!("Content-Length: {}\r\n", self.body.len()));
         }
         if self.status == 405 {
-            text.push_str("Allow: GET, HEAD, POST\r\n");
+            add("Allow: GET, HEAD, POST\r\n");
         }
-        text.push_str("Cache-Control: no-cache\r\nX-Content-Type-Options: nosniff\r\n");
+        add("Cache-Control: no-cache\r\nX-Content-Type-Options: nosniff\r\n");
         if !keep_open {
-            text.push_str("Connection: close\r\n");
+            add("Connection: close\r\n");
         }
-        text.push_str("\r\n");
-        if !head_only {
-            text.push_str(&self.body);
+        add("\r\n");
+        add(body);
+    }
+}
+
+/// What a connection has to do now.
+pub(crate) enum Step {
+    /// Read more: there is no whole request yet.
+    More,
+    /// Tell the other side to send the rest.
+    GoOn,
+    Answer(Request),
+    /// This is not a good request. The connection must close after this answer.
+    Broken(u16, &'static str),
+}
+
+/// What came in over a connection, and is not answered yet.
+#[derive(Default)]
+pub(crate) struct Arriving {
+    bytes: Vec<u8>,
+    /// How much of `bytes` is filled.
+    filled: usize,
+    head: Option<Head>,
+}
+
+struct Head {
+    request: Request,
+    /// Where the content starts and ends in `bytes`.
+    start: usize,
+    end: usize,
+    /// The other side waits for a sign before it sends the content.
+    waits: bool,
+}
+
+impl Arriving {
+    /// Where the next bytes must go. Call [`Arriving::arrived`] after that.
+    pub fn space(&mut self) -> &mut [u8] {
+        // Grows while it arrives, so a promise of a lot of data costs nothing.
+        if self.bytes.len() - self.filled < MIN_SPACE / 2 {
+            self.bytes.resize((self.filled * 2).max(MIN_SPACE), 0);
         }
-        // In one go, so it fits in as few packets as possible.
-        out.write_all(text.as_bytes())?;
-        out.flush()
+        &mut self.bytes[self.filled..]
+    }
+
+    pub fn arrived(&mut self, count: usize) {
+        self.filled += count;
+    }
+
+    pub fn next(&mut self) -> Step {
+        if self.head.is_none() {
+            let now = &self.bytes[..self.filled];
+            let Some(start) = end_of_head(&now[..now.len().min(MAX_HEAD)]) else {
+                return if now.len() >= MAX_HEAD {
+                    Step::Broken(431, "the headers are too long")
+                } else {
+                    Step::More
+                };
+            };
+            match read_head(&now[..start]) {
+                Ok(head) => self.head = Some(head),
+                Err((status, message)) => return Step::Broken(status, message),
+            }
+        }
+        let Some(head) = &mut self.head else {
+            return Step::More;
+        };
+        if self.filled < head.end {
+            return if std::mem::take(&mut head.waits) { Step::GoOn } else { Step::More };
+        }
+        let Some(Head { mut request, start, end, .. }) = self.head.take() else {
+            return Step::More;
+        };
+        request.body = self.bytes[start..end].to_vec();
+        // The next request may be there already.
+        self.bytes.copy_within(end..self.filled, 0);
+        self.filled -= end;
+        if self.bytes.len() > MAX_HEAD && self.filled < MIN_SPACE {
+            self.bytes.truncate(MIN_SPACE);
+            self.bytes.shrink_to_fit();
+        }
+        Step::Answer(request)
     }
 }
 
-/// Why a request could not be read.
-#[derive(Debug, PartialEq)]
-pub enum Broken {
-    /// The connection is gone, or too slow: there is nobody to answer.
-    Gone,
-    Answer(u16, &'static str),
-}
-
-impl From<io::Error> for Broken {
-    fn from(_: io::Error) -> Broken {
-        Broken::Gone
+/// The head ends with an empty line. Gives where the content starts.
+fn end_of_head(bytes: &[u8]) -> Option<usize> {
+    let mut line = 0;
+    while let Some(length) = bytes[line..].iter().position(|b| *b == b'\n') {
+        let next = line + length + 1;
+        if matches!(&bytes[line..next], b"\n" | b"\r\n") {
+            return Some(next);
+        }
+        line = next;
     }
+    None
 }
 
-/// One line of the head, without its end.
-fn read_line(head: &mut io::Take<&mut impl BufRead>) -> Result<String, Broken> {
-    let mut bytes = Vec::new();
-    head.read_until(b'\n', &mut bytes)?;
-    if bytes.last() != Some(&b'\n') {
-        return Err(if head.limit() == 0 {
-            Broken::Answer(431, "the headers are too long")
-        } else {
-            Broken::Gone
-        });
-    }
-    let text = String::from_utf8_lossy(&bytes);
-    Ok(text.trim_end_matches(['\r', '\n']).to_string())
-}
-
-/// Reads one request. `out` is for telling the other side to go on.
-pub fn read(input: &mut impl BufRead, out: &mut impl Write) -> Result<Request, Broken> {
-    let mut head = input.take(MAX_HEAD);
-    let first = read_line(&mut head)?;
-    let words: Vec<&str> = first.split(' ').collect();
-    let [method, target, version] = words[..] else {
-        return Err(Broken::Answer(400, "this is not an HTTP request"));
+fn read_head(bytes: &[u8]) -> Result<Head, (u16, &'static str)> {
+    let text = String::from_utf8_lossy(bytes);
+    let mut lines = text.lines();
+    let mut words = lines.next().unwrap_or("").split(' ');
+    let (Some(method), Some(target), Some(version), None) =
+        (words.next(), words.next(), words.next(), words.next())
+    else {
+        return Err((400, "this is not an HTTP request"));
     };
     if !version.starts_with("HTTP/1.") {
-        return Err(Broken::Answer(400, "this server speaks HTTP/1.1"));
+        return Err((400, "this server speaks HTTP/1.1"));
     }
     let mut request = Request::new(method, target, "");
     request.keep_open = version != "HTTP/1.0";
     let mut length: Option<usize> = None;
     let mut waits = false;
-    loop {
-        let header = read_line(&mut head)?;
-        if header.is_empty() {
-            break;
-        }
+    for header in lines.take_while(|l| !l.is_empty()) {
         let Some((name, value)) = header.split_once(':') else {
-            return Err(Broken::Answer(400, "a header has no `:`"));
+            return Err((400, "a header has no `:`"));
         };
         let value = value.trim();
-        match name.to_ascii_lowercase().as_str() {
-            "content-length" => {
-                let digits = !value.is_empty() && value.bytes().all(|b| b.is_ascii_digit());
-                let given = value.parse().ok().filter(|_| digits);
-                if given.is_none() || length.is_some_and(|l| Some(l) != given) {
-                    return Err(Broken::Answer(400, "Content-Length is not right"));
-                }
-                length = given;
+        let is = |other: &str| name.eq_ignore_ascii_case(other);
+        if is("content-length") {
+            let digits = !value.is_empty() && value.bytes().all(|b| b.is_ascii_digit());
+            let given = value.parse().ok().filter(|_| digits);
+            if given.is_none() || length.is_some_and(|l| Some(l) != given) {
+                return Err((400, "Content-Length is not right"));
             }
-            "transfer-encoding" => {
-                return Err(Broken::Answer(411, "send it with a Content-Length"));
-            }
-            "connection" => {
-                let close = value.to_ascii_lowercase().contains("close");
-                request.keep_open = request.keep_open && !close;
-            }
-            "expect" => waits = value.eq_ignore_ascii_case("100-continue"),
-            _ => {}
+            length = given;
+        } else if is("transfer-encoding") {
+            return Err((411, "send it with a Content-Length"));
+        } else if is("connection") {
+            let close = value.to_ascii_lowercase().contains("close");
+            request.keep_open = request.keep_open && !close;
+        } else if is("expect") {
+            waits = value.eq_ignore_ascii_case("100-continue");
         }
     }
     let length = length.unwrap_or(0);
     if length > MAX_BODY {
-        return Err(Broken::Answer(413, "this is too much to send at once"));
+        return Err((413, "this is too much to send at once"));
     }
-    if waits && length > 0 {
-        out.write_all(b"HTTP/1.1 100 Continue\r\n\r\n")?;
-        out.flush()?;
+    Ok(Head {
+        request,
+        start: bytes.len(),
+        end: bytes.len() + length,
+        waits,
+    })
+}
+
+/// Makes the answer to a request.
+pub(crate) type Respond = dyn Fn(&Request) -> Response + Send + Sync;
+
+/// What happens with the connection after an answer.
+pub(crate) struct After {
+    /// It must close.
+    pub last: bool,
+    /// Or it stays open for news.
+    pub live: Option<Open>,
+}
+
+/// Does a step that is not [`Step::More`]: adds what must be sent to `out`.
+pub(crate) fn answer(step: &Step, respond: &Respond, out: &mut Vec<u8>) -> After {
+    let mut after = After {
+        last: false,
+        live: None,
+    };
+    match step {
+        Step::More => {}
+        Step::GoOn => out.extend_from_slice(b"HTTP/1.1 100 Continue\r\n\r\n"),
+        Step::Broken(status, message) => {
+            Response::problem(*status, message).write(out, false, false);
+            after.last = true;
+        }
+        Step::Answer(request) => {
+            // A bug in one answer must not stop the server.
+            let response = catch_unwind(AssertUnwindSafe(|| respond(request)))
+                .unwrap_or_else(|_| Response::problem(500, "something went wrong on the server"));
+            let keep_open = request.keep_open && response.live.is_none();
+            response.write(out, request.method == "HEAD", keep_open);
+            after.last = !keep_open && response.live.is_none();
+            after.live = response.live;
+        }
     }
-    // Grows while it arrives, so a promise of a lot of data costs nothing.
-    input.take(length as u64).read_to_end(&mut request.body)?;
-    if request.body.len() < length {
-        return Err(Broken::Gone);
-    }
-    Ok(request)
+    after
 }
 
 /// Answers every request, forever. Gives a message when it cannot start.
@@ -289,57 +384,25 @@ pub fn listen(
     }
     println!("Press Ctrl+C to stop.");
 
-    everyone_gets_a_turn();
-    let respond = Arc::new(respond);
-    let open = Arc::new(AtomicUsize::new(0));
-    for stream in listener.incoming() {
-        let Ok(stream) = stream else {
-            // Too many open files, for example: give it a moment.
-            std::thread::sleep(Duration::from_millis(10));
-            continue;
-        };
-        let place = Place::take(&open);
-        let respond = respond.clone();
-        let spawned = std::thread::Builder::new().spawn(move || {
-            // A visitor who leaves halfway is not a problem of the server.
-            let _ = connection(stream, &*respond, place.full);
-            drop(place);
-        });
-        if let Err(e) = spawned {
-            eprintln!("Cannot start a thread for a visitor: {e}");
-        }
-    }
-    Ok(())
-}
-
-/// Windows lets a thread that just woke up go first. Every visitor has a thread
-/// here, so with many of them the busy ones would keep waking each other up, and
-/// someone else could wait for seconds. This turns that off for this program.
-fn everyone_gets_a_turn() {
     #[cfg(windows)]
-    {
-        unsafe extern "system" {
-            fn GetCurrentProcess() -> *mut std::ffi::c_void;
-            fn SetProcessPriorityBoost(process: *mut std::ffi::c_void, disable: i32) -> i32;
-        }
-        // Safe: it only changes a setting of this program. When it does not
-        // work, the server still does.
-        unsafe { SetProcessPriorityBoost(GetCurrentProcess(), 1) };
-    }
+    use crate::shared::run;
+    #[cfg(not(windows))]
+    use crate::threads::run;
+    run(&listener, Box::new(respond)).map_err(|e| format!("The server cannot start: {e}"))
 }
 
 /// Counts the open connections.
-struct Place {
+pub(crate) struct Place {
     open: Arc<AtomicUsize>,
-    full: bool,
+    /// How many there were before this one.
+    pub number: usize,
 }
 
 impl Place {
-    fn take(open: &Arc<AtomicUsize>) -> Place {
-        let before = open.fetch_add(1, Ordering::Relaxed);
+    pub fn take(open: &Arc<AtomicUsize>) -> Place {
         Place {
+            number: open.fetch_add(1, Ordering::Relaxed),
             open: open.clone(),
-            full: before >= MAX_CONNECTIONS,
         }
     }
 }
@@ -347,54 +410,5 @@ impl Place {
 impl Drop for Place {
     fn drop(&mut self) {
         self.open.fetch_sub(1, Ordering::Relaxed);
-    }
-}
-
-/// Writes news when there is some, until the other side leaves or is too slow.
-fn send_news(open: &Open, out: &mut impl Write) -> io::Result<()> {
-    loop {
-        let text = match open.news.recv_timeout(SIGN_OF_LIFE) {
-            Ok(json) => format!("data: {json}\n\n"),
-            Err(RecvTimeoutError::Timeout) => ":\n\n".into(),
-            Err(RecvTimeoutError::Disconnected) => return Ok(()),
-        };
-        out.write_all(text.as_bytes())?;
-        out.flush()?;
-    }
-}
-
-fn connection(
-    stream: TcpStream,
-    respond: &dyn Fn(&Request) -> Response,
-    full: bool,
-) -> io::Result<()> {
-    stream.set_read_timeout(Some(PATIENCE))?;
-    stream.set_write_timeout(Some(PATIENCE))?;
-    stream.set_nodelay(true)?;
-    let mut out = &stream;
-    if full {
-        return Response::problem(503, "the server is too busy; try again later")
-            .write(&mut out, false, false);
-    }
-    let mut input = BufReader::new(&stream);
-    loop {
-        let request = match read(&mut input, &mut out) {
-            Ok(r) => r,
-            Err(Broken::Gone) => return Ok(()),
-            Err(Broken::Answer(status, message)) => {
-                return Response::problem(status, message).write(&mut out, false, false);
-            }
-        };
-        // A bug in one answer must not stop the server.
-        let response = catch_unwind(AssertUnwindSafe(|| respond(&request)))
-            .unwrap_or_else(|_| Response::problem(500, "something went wrong on the server"));
-        let keep_open = request.keep_open && response.live.is_none();
-        response.write(&mut out, request.method == "HEAD", keep_open)?;
-        if let Some(open) = response.live {
-            return send_news(&open, &mut out);
-        }
-        if !keep_open {
-            return Ok(());
-        }
     }
 }

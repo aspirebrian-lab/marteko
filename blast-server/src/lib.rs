@@ -2,6 +2,7 @@
 //! (every address, with what goes in and out) and calls [`serve`].
 //!
 //! - `http.rs`: reads requests and writes replies
+//! - `shared.rs` (Windows) and `threads.rs` (other systems): the connections
 //! - `live.rs`: who listens to live news
 //! - `docs.rs`: `/docs` and `/openapi.json`, made from the same description
 //! - this file: finds the answer for a request and checks what arrives
@@ -12,8 +13,12 @@
 mod docs;
 mod http;
 mod live;
+#[cfg(windows)]
+mod shared;
 #[cfg(test)]
 mod tests;
+#[cfg(any(not(windows), test))]
+mod threads;
 
 use std::collections::HashMap;
 use std::sync::{Arc, PoisonError, RwLock, RwLockReadGuard, RwLockWriteGuard};

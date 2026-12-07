@@ -1,4 +1,4 @@
-use crate::http::{Broken, decode, read};
+use crate::http::{Arriving, Step, decode};
 use crate::*;
 
 #[derive(Default)]
@@ -128,6 +128,15 @@ fn keeping_and_failing() {
     );
 }
 
+/// Everything that waits: "1, 10"
+fn news(open: &Open) -> String {
+    let mut out = Vec::new();
+    open.write_news(&mut out);
+    let text = String::from_utf8(out).unwrap();
+    let all: Vec<&str> = text.lines().filter_map(|l| l.strip_prefix("data: ")).collect();
+    all.join(", ")
+}
+
 #[test]
 fn listening() {
     let app = app();
@@ -140,16 +149,18 @@ fn listening() {
         lines.each(|_, _| {});
         line.send(&(who.0 * 10));
         if who.0 == 1 {
-            assert_eq!(two.take().unwrap().news.try_iter().collect::<Vec<_>>(), ["2"]);
+            assert_eq!(news(&two.take().unwrap()), "2");
         }
     });
-    assert_eq!(one.news.try_iter().collect::<Vec<_>>(), ["1", "10"]);
+    assert_eq!(news(&one), "1, 10");
     assert_eq!(lines.count(), 1);
     // Who does not read is cut off, and nobody waits for them.
     for n in 0..1000i64 {
         lines.each(|_, line| line.send(&n));
     }
-    assert!(one.news.iter().count() < 1000);
+    let mut out = Vec::new();
+    assert!(one.write_news(&mut out), "it must close");
+    assert!(out.len() < 1000 * "data: 1\n\n".len());
     drop(one);
     assert_eq!(lines.count(), 0);
 
@@ -209,22 +220,34 @@ fn documentation() {
     assert!(ask(&quiet, "GET", "/docs", "").starts_with("404"));
 }
 
-fn read_text_request(text: &str) -> Result<Request, Broken> {
-    read(&mut text.as_bytes(), &mut Vec::new())
+fn read_text_request(text: &str) -> Arriving {
+    let mut arriving = Arriving::default();
+    for piece in text.as_bytes().chunks(1000) {
+        arriving.space()[..piece.len()].copy_from_slice(piece);
+        arriving.arrived(piece.len());
+    }
+    arriving
+}
+
+fn one(text: &str) -> Request {
+    match read_text_request(text).next() {
+        Step::Answer(request) => request,
+        _ => panic!("this is a whole request: {text}"),
+    }
 }
 
 #[test]
 fn reading_http() {
-    let r = read_text_request("POST /a?b=c HTTP/1.1\r\nHost: x\r\ncontent-length: 2\r\n\r\nhiX").unwrap();
+    let r = one("POST /a?b=c HTTP/1.1\r\nHost: x\r\ncontent-length: 2\r\n\r\nhiX");
     assert_eq!((r.method.as_str(), r.path.as_str(), r.raw_query.as_str()), ("POST", "/a", "b=c"));
     assert_eq!((r.body.as_slice(), r.keep_open), (b"hi".as_slice(), true));
-    let r = read_text_request("GET / HTTP/1.1\r\nConnection: Close\r\n\r\n").unwrap();
+    let r = one("GET / HTTP/1.1\r\nConnection: Close\r\n\r\n");
     assert!(!r.keep_open);
 
-    let status = |text: &str| match read_text_request(text) {
-        Err(Broken::Answer(status, _)) => status,
-        Err(Broken::Gone) => 0,
-        Ok(_) => 200,
+    let status = |text: &str| match read_text_request(text).next() {
+        Step::Broken(status, _) => status,
+        Step::More | Step::GoOn => 0,
+        Step::Answer(_) => 200,
     };
     assert_eq!(status(""), 0);
     assert_eq!(status("GET / HT"), 0);
@@ -237,10 +260,15 @@ fn reading_http() {
     assert_eq!(status("POST / HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n"), 411);
     assert_eq!(status(&format!("GET / HTTP/1.1\r\nx: {}\r\n\r\n", "y".repeat(20_000))), 431);
 
-    let mut out = Vec::new();
-    let text = "POST / HTTP/1.1\r\nExpect: 100-continue\r\nContent-Length: 1\r\n\r\n1";
-    assert!(read(&mut text.as_bytes(), &mut out).is_ok());
-    assert!(out.starts_with(b"HTTP/1.1 100"));
+    let mut r = read_text_request("POST / HTTP/1.1\r\nExpect: 100-continue\r\nContent-Length: 1\r\n\r\n");
+    assert!(matches!(r.next(), Step::GoOn));
+    assert!(matches!(r.next(), Step::More));
+    // Two requests at once.
+    let mut r = read_text_request("GET /a HTTP/1.1\n\nGET /b HTTP/1.1\r\n\r\nGET");
+    for path in ["/a", "/b"] {
+        assert!(matches!(r.next(), Step::Answer(r) if r.path == path));
+    }
+    assert!(matches!(r.next(), Step::More));
 }
 
 #[test]
@@ -254,4 +282,227 @@ fn addresses_with_special_letters() {
     assert_eq!(r.query("café").as_deref(), Some("1"));
     assert_eq!(r.query("empty").as_deref(), Some(""));
     assert_eq!(r.query("no"), None);
+}
+
+/// Real connections. Every test runs with both ways to handle them.
+mod connections {
+    use std::io::{BufRead, BufReader, Read, Write};
+    use std::net::{Shutdown, TcpListener, TcpStream};
+    use std::time::{Duration, Instant};
+
+    use super::*;
+
+    type Run = fn(&TcpListener, Box<crate::http::Respond>) -> std::io::Result<()>;
+
+    const WAYS: &[Run] = &[
+        #[cfg(windows)]
+        crate::shared::run,
+        crate::threads::run,
+    ];
+
+    struct Server {
+        port: u16,
+        lines: Lines<(i64,)>,
+    }
+
+    fn start(run: Run) -> Server {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let app = app();
+        let lines = app.kept.read().lines.clone();
+        std::thread::spawn(move || {
+            let respond = move |r: &Request| match r.path.as_str() {
+                "/panic" => panic!("on purpose"),
+                "/size" => Response::json(200, r.body.len().to_string()),
+                "/large" => Response::json(200, "x".repeat(5_000_000)),
+                _ => app.respond(r),
+            };
+            run(&listener, Box::new(respond))
+        });
+        Server { port, lines }
+    }
+
+    struct Visitor(BufReader<TcpStream>);
+
+    impl Server {
+        fn visit(&self) -> Visitor {
+            let stream = TcpStream::connect(("127.0.0.1", self.port)).unwrap();
+            stream.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
+            Visitor(BufReader::new(stream))
+        }
+
+        fn wait_for_listeners(&self, count: usize) {
+            let begin = Instant::now();
+            while self.lines.count() != count {
+                assert!(begin.elapsed() < Duration::from_secs(10), "{}", self.lines.count());
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        }
+    }
+
+    impl Visitor {
+        fn write(&mut self, text: &str) {
+            self.0.get_mut().write_all(text.as_bytes()).unwrap();
+        }
+
+        fn line(&mut self) -> String {
+            let mut line = String::new();
+            self.0.read_line(&mut line).unwrap();
+            line.trim_end().to_string()
+        }
+
+        /// "status body"
+        fn read(&mut self) -> String {
+            let first = self.line();
+            let status = first.split(' ').nth(1).unwrap_or("closed").to_string();
+            let mut length = 0;
+            loop {
+                let line = self.line();
+                if line.is_empty() {
+                    break;
+                }
+                if let Some(l) = line.strip_prefix("Content-Length: ") {
+                    length = l.parse().unwrap();
+                }
+            }
+            let mut body = vec![0; length];
+            self.0.read_exact(&mut body).unwrap();
+            format!("{status} {}", String::from_utf8(body).unwrap())
+        }
+
+        fn closed(&mut self) -> bool {
+            matches!(self.0.read(&mut [0; 1]), Ok(0) | Err(_))
+        }
+    }
+
+    const ASK: &str = "GET /n/5 HTTP/1.1\r\n\r\n";
+
+    #[test]
+    fn many_requests_over_one_connection() {
+        for run in WAYS {
+            let server = start(*run);
+            let mut v = server.visit();
+            for _ in 0..3 {
+                v.write(ASK);
+                assert_eq!(v.read(), "200 5");
+            }
+            // All at once, and more than one turn.
+            v.write(&ASK.repeat(500));
+            for _ in 0..500 {
+                assert_eq!(v.read(), "200 5");
+            }
+            // One letter at a time.
+            for letter in ASK.chars() {
+                v.write(&letter.to_string());
+            }
+            assert_eq!(v.read(), "200 5");
+            // A bug in an answer does not stop the others.
+            v.write("GET /panic HTTP/1.1\r\n\r\n");
+            assert!(v.read().starts_with("500"));
+            v.write("GET /n/6 HTTP/1.1\r\nConnection: close\r\n\r\n");
+            assert_eq!(v.read(), "200 6");
+            assert!(v.closed());
+        }
+    }
+
+    #[test]
+    fn broken_and_half_requests() {
+        for run in WAYS {
+            let server = start(*run);
+            let mut v = server.visit();
+            v.write("hello\r\n\r\n");
+            assert!(v.read().starts_with("400"));
+            assert!(v.closed());
+            // Leaves halfway: nobody else notices.
+            let mut half = server.visit();
+            half.write("POST /size HTTP/1.1\r\nContent-Length: 10\r\n\r\nabc");
+            drop(half);
+            // Stops sending, but still listens for the answer.
+            let mut v = server.visit();
+            v.write(ASK);
+            v.0.get_ref().shutdown(Shutdown::Write).unwrap();
+            assert_eq!(v.read(), "200 5");
+            assert!(v.closed());
+        }
+    }
+
+    #[test]
+    fn a_lot_of_data() {
+        for run in WAYS {
+            let server = start(*run);
+            let mut v = server.visit();
+            let size = 2 * 1024 * 1024;
+            v.write(&format!(
+                "POST /size HTTP/1.1\r\nExpect: 100-continue\r\nContent-Length: {size}\r\n\r\n"
+            ));
+            assert_eq!(v.line(), "HTTP/1.1 100 Continue");
+            assert_eq!(v.line(), "");
+            v.write(&"x".repeat(size));
+            assert_eq!(v.read(), format!("200 {size}"));
+            // Someone who does not read yet does not hold up the others.
+            v.write("GET /large HTTP/1.1\r\n\r\n");
+            let mut slow: Vec<Visitor> = (0..100).map(|_| server.visit()).collect();
+            for s in &mut slow {
+                s.write("GET /large HTTP/1.1\r\n\r\n");
+            }
+            let mut other = server.visit();
+            other.write(ASK);
+            assert_eq!(other.read(), "200 5");
+            assert_eq!(v.read().len(), 4 + 5_000_000);
+            assert_eq!(slow.pop().unwrap().read().len(), 4 + 5_000_000);
+        }
+    }
+
+    #[test]
+    fn listening_over_a_connection() {
+        for run in WAYS {
+            let server = start(*run);
+            let mut all: Vec<Visitor> = (0..50).map(|_| server.visit()).collect();
+            for v in &mut all {
+                v.write("GET /live/1 HTTP/1.1\r\n\r\n");
+                assert_eq!(v.line(), "HTTP/1.1 200 OK");
+                while !v.line().is_empty() {}
+                assert_eq!((v.line(), v.line()), ("data: 1".into(), String::new()));
+            }
+            server.wait_for_listeners(50);
+            // From many threads at once: everyone gets everything.
+            std::thread::scope(|s| {
+                for _ in 0..4 {
+                    s.spawn(|| {
+                        for n in 0..50i64 {
+                            server.lines.each(|_, line| line.send(&n));
+                        }
+                    });
+                }
+            });
+            for v in &mut all {
+                let mut sum = 0;
+                for _ in 0..200 {
+                    sum += v.line().strip_prefix("data: ").unwrap().parse::<i64>().unwrap();
+                    v.line();
+                }
+                assert_eq!(sum, 4 * (0..50).sum::<i64>());
+            }
+        }
+    }
+
+    /// Only with shared threads: a thread for everyone has a lower limit, and
+    /// hears later that someone left.
+    #[cfg(windows)]
+    #[test]
+    fn thousands_of_connections() {
+        let server = start(crate::shared::run);
+        let mut all: Vec<Visitor> = (0..3000).map(|_| server.visit()).collect();
+        for v in &mut all {
+            v.write("GET /live/1 HTTP/1.1\r\n\r\n");
+        }
+        server.wait_for_listeners(3000);
+        let mut v = server.visit();
+        v.write(ASK);
+        assert_eq!(v.read(), "200 5");
+        all.truncate(10);
+        server.wait_for_listeners(10);
+        drop(all);
+        server.wait_for_listeners(0);
+    }
 }
