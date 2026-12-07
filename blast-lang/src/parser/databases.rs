@@ -95,6 +95,7 @@ pub(crate) fn mark_stored(programs: &mut [(String, Program)]) {
             .chain(&mut p.actions)
             .chain(p.listeners.iter_mut().map(|l| &mut l.function))
             .chain(p.hooks.iter_mut().map(|h| &mut h.function))
+            .chain(p.every.iter_mut().map(|e| &mut e.function))
             .chain(p.tests.iter_mut().map(|t| &mut t.function))
             .filter(|f| !f.data.is_empty());
         let classes = p.classes.iter_mut().filter(|d| !d.data.is_empty());

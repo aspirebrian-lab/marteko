@@ -5,7 +5,7 @@
 //! its functions. `blast-server` reads the requests and writes the replies.
 
 use super::*;
-use crate::parser::{Answer, AnswerKind, Keep, PathPart};
+use crate::parser::{Answer, AnswerKind, EveryWhen, Keep, PathPart};
 
 /// The name of that class. `plain` keeps it out of messages.
 pub(super) const SERVER: &str = "__Server";
@@ -27,6 +27,7 @@ pub(super) fn plain(text: &str) -> String {
         ("`__when", "this block"),
         ("`__before", "this block"),
         ("`__after", "this block"),
+        ("`__every", "this block"),
         ("`__test", "this test"),
     ];
     for (start, words) in blocks {
@@ -304,6 +305,24 @@ impl Compiler {
                 self.fake_defs()
             ));
         }
+        let mut jobs = String::new();
+        for (file, p) in programs {
+            for e in &p.every {
+                let f = &e.function;
+                let when = match e.when {
+                    EveryWhen::Seconds(n) => format!("Every({n})"),
+                    EveryWhen::At(n) => format!("At({n})"),
+                };
+                let shown = format!("{} ({file}, line {})", e.shown, f.tok.line);
+                writeln!(
+                    jobs,
+                    "                ::blast_server::Job {{ name: {shown:?}, when: ::blast_server::When::{when}, run: |__kept: &::blast_server::Kept<{SERVER}>| __kept.{}().{}(&__Request::default()) }},",
+                    self.lock_for(&f.name),
+                    f.name
+                )
+                .unwrap();
+            }
+        }
         let (name, _) = p.server.as_ref().expect("checked in check_files");
         write!(
             out,
@@ -313,6 +332,8 @@ impl Compiler {
             about: {:?},
             routes: vec![
 {routes}            ],
+            jobs: vec![
+{jobs}            ],
             types: vec![
 {}            ],
         }},
@@ -325,6 +346,11 @@ impl Compiler {
         )
         .unwrap();
         Ok(format!("fn main() {{\n{out}"))
+    }
+
+    /// Does this block only read what the server keeps? Then others can go on.
+    fn lock_for(&self, name: &str) -> &'static str {
+        if self.readers.contains(&format!("{SERVER}.{name}")) { "read" } else { "change" }
     }
 
     /// One address: what goes in, what comes out, and the code in between.
@@ -418,11 +444,7 @@ impl Compiler {
             }
             None => "None".into(),
         };
-        let lock = if self.readers.contains(&format!("{SERVER}.{}", f.name)) {
-            "read"
-        } else {
-            "change"
-        };
+        let lock = self.lock_for(&f.name);
         // The value is kept apart first, so others do not wait for the JSON.
         let question = if sig.can_fail { "?" } else { "" };
         let pad = "                        ";

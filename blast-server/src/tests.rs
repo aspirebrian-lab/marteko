@@ -66,6 +66,7 @@ fn app() -> App<Counter> {
             }),
             route(Kind::Post, "/fail", vec![], |_, _| Err("no <luck>".to_string())?),
         ],
+        jobs: Vec::new(),
         types: vec![
             TypeInfo {
                 name: "Order",

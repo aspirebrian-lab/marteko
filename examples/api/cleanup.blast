@@ -1,0 +1,17 @@
+// This runs by itself, every night, for as long as the server runs.
+// It can also be `every 5 minutes`, `every hour`, and so on
+every day at 03:00
+    run CleanUp with 10000
+
+// Keeps the newest messages, and removes the others. It is an action, so a test can
+// run it too
+action CleanUp
+input: Number keep
+uses: ChatData
+    List of Message old =
+        from messages
+        sort by id, newest first
+        skip keep
+    for each Message message in old
+        remove message from messages
+    print "Removed {count of old} old messages"

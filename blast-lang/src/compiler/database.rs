@@ -293,10 +293,10 @@ impl Compiler {
         self.writers = writers;
     }
 
-    /// The block of an answer or action that changes the database: all of it
-    /// happens, or nothing.
+    /// The block of an answer, an action or `every` that changes the database: all
+    /// of it happens, or nothing.
     pub(super) fn as_unit(&self, f: &Function, sig: &Signature, body: String) -> String {
-        let whole = f.name.starts_with("__action_") || f.name.starts_with("__answer");
+        let whole = ["__action_", "__answer", "__every"].iter().any(|start| f.name.starts_with(start));
         if !whole || !self.writers.contains(&self.current) {
             return body;
         }

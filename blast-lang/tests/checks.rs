@@ -388,7 +388,7 @@ fn the_tests_of_the_example() {
     files.sort_by_key(|(name, _)| name != "api.blast");
     let list: Vec<(&str, &str)> = files.iter().map(|(n, s)| (n.as_str(), s.as_str())).collect();
     let (said, code) = run("example", &list);
-    assert!(said.ends_with("8 tests, all good.\n"), "{said}");
+    assert!(said.ends_with("9 tests, all good.\n"), "{said}");
     assert_eq!(code, 0);
 }
 

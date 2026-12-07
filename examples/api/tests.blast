@@ -75,6 +75,17 @@ uses: Accounts accounts, ChatData
     assert
         it fails with "this name or password is not right"
 
+test "only the newest messages stay"
+uses: ChatData
+    arrange
+        add new Message with author "Bo", text "old", channel_id 1 to messages
+        add new Message with author "Bo", text "new", channel_id 1 to messages
+    act
+        run CleanUp with 1
+    assert
+        count of messages is 1
+        any in messages where text is "new"
+
 // A fake stands in for a contract, everywhere in this test. So this one needs no
 // real channels
 test "it looks for the channel before it saves"

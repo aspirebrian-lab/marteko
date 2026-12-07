@@ -25,7 +25,7 @@ const WORDS = [
   "nothing", "optional", "readonly", "type", "choice", "class", "function",
   "input:", "keep:", "returns:", "can fail", "page", "show", "load", "reload",
   "server", "answer load", "answer post", "answer listen", "sends:", "send", "action", "run", "event",
-  "announce", "when announced", "before every action", "after every action",
+  "announce", "when announced", "before every action", "after every action", "every", "every day at", "minutes", "hours",
   "contract", "database", "acts as:", "uses:", "needs:", "at most:", "per second", "per minute", "per hour", "per day", "test", "arrange", "act", "assert", "it fails", "it fails with",
   "is not empty", "letters", "items", "fake", "gives", "fails with", "ran once", "ran with", "never ran",
   "one for everyone:", "one per request:", "new every time:",

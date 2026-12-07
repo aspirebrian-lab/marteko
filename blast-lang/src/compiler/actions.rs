@@ -22,6 +22,7 @@ pub(super) fn functions(p: &Program) -> impl Iterator<Item = &Function> {
         .chain(&p.actions)
         .chain(p.listeners.iter().map(|l| &l.function))
         .chain(p.hooks.iter().map(|h| &h.function))
+        .chain(p.every.iter().map(|e| &e.function))
 }
 
 /// Gives every block without a name its own one: no other file uses it.
@@ -43,6 +44,9 @@ pub(crate) fn number(p: &mut Program, next: &mut usize) {
     }
     for h in &mut p.hooks {
         name(&mut h.function);
+    }
+    for e in &mut p.every {
+        name(&mut e.function);
     }
     for t in &mut p.tests {
         name(&mut t.function);
@@ -77,7 +81,8 @@ pub(super) fn check_files(programs: &[(String, Program)]) -> Result<(), Error> {
         let found = event
             .or(p.actions.first().map(|f| (&f.tok, "`action`")))
             .or(p.listeners.first().map(|l| (&l.tok, "`when announced`")))
-            .or(p.hooks.first().map(|h| (&h.function.tok, "`every action`")));
+            .or(p.hooks.first().map(|h| (&h.function.tok, "`every action`")))
+            .or(p.every.first().map(|e| (&e.function.tok, "`every`")));
         if let Some((tok, what)) = found {
             return Err(tok_err(tok, format!("{what} belongs to a server"))
                 .help(format!(

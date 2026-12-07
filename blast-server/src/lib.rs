@@ -3,6 +3,7 @@
 //!
 //! - `http.rs`: reads requests and writes replies
 //! - `shared.rs` (Windows) and `threads.rs` (other systems): the connections
+//! - `clock.rs`: work that starts by itself
 //! - `limits.rs`: how often one visitor may use an answer
 //! - `live.rs`: who listens to live news
 //! - `docs.rs`: `/docs` and `/openapi.json`, made from the same description
@@ -14,6 +15,7 @@
 //! What the server keeps is shared: answers that only read it run at the same
 //! time, an answer that changes it runs alone.
 
+mod clock;
 #[cfg(any(windows, feature = "database"))]
 mod database;
 #[cfg(all(test, any(windows, feature = "database")))]
@@ -43,6 +45,7 @@ pub use database::{
     Column, ColumnKind, Database, Field, Stored, Table, Unit, fill, pack, pack_optional, unpack,
     unpack_optional,
 };
+pub use clock::{Job, When};
 pub use http::{Request, Response};
 pub use limits::{Limit, Per};
 pub use live::{Line, Lines, Listener, Open};
@@ -62,6 +65,8 @@ pub struct Server<S> {
     pub about: &'static str,
     pub routes: Vec<Route<S>>,
     pub types: Vec<TypeInfo>,
+    /// Every `every`.
+    pub jobs: Vec<Job<S>>,
 }
 
 /// The word after `answer`.
@@ -243,8 +248,13 @@ pub fn reply<T: JsonValue>(value: &T) -> Result<Reply, Problem> {
 pub fn serve<S: Send + Sync + 'static>(server: Server<S>, kept: S) {
     let docs = std::env::var("BLAST_DOCS").as_deref() != Ok("off");
     let name = server.name;
-    let app = App::new(server, kept, docs);
-    if let Err(message) = http::listen(name, docs, move |request| app.respond(request)) {
+    let app = Arc::new(App::new(server, kept, docs));
+    let listen = || {
+        clock::start(&app)?;
+        let app = app.clone();
+        http::listen(name, docs, move |request| app.respond(request))
+    };
+    if let Err(message) = listen() {
         eprintln!("error: {message}");
         std::process::exit(1);
     }

@@ -282,6 +282,28 @@ needs: User user where admin
 - A page on another website cannot post to your server: it gets status 403.
 - How long an answer takes can tell whether a name exists.
 
+Work that starts by itself (`BackgroundService`, Hangfire):
+
+```
+every 5 minutes
+uses: ShopData
+    print "There are {count of orders} orders"
+
+every day at 03:00
+    run CleanUp
+```
+
+- `second`, `minute`, `hour` and `day`, with a number in front for more. The first time
+  is one turn after the start.
+- `at` uses the clock of the computer. When the server is off at that time, that day is
+  skipped.
+- A block never runs twice at once. A turn that it misses is skipped.
+- When something fails, you see it in the window, and the next turn comes. What it
+  changed in the database is stored as a whole, or not at all. From the first time it
+  uses the database until its end, others wait to store something, so keep it short.
+- Every copy of the server runs it.
+- To test it, put the work in an action.
+
 Not too often (the rate limiter):
 
 ```
