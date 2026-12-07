@@ -229,22 +229,26 @@ pub fn run(path: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// `blast test`: runs every test in a folder. `path` is the folder, or a file
-/// in it.
-pub fn test(path: &str) -> Result<(), String> {
-    let path = Path::new(path);
+/// The start file of the program at `path`: a folder, or a file in it.
+pub fn find_start(path: &Path) -> Result<std::path::PathBuf, String> {
     let file = if path.is_dir() {
         let entries = std::fs::read_dir(path).map_err(|e| e.to_string())?;
         let mut files: Vec<_> = entries.filter_map(|e| e.ok().map(|e| e.path())).collect();
         files.retain(|p| p.extension().is_some_and(|x| x == "blast") && p.is_file());
         files.sort();
         files.into_iter().next().ok_or_else(|| {
-            format!("There is no .blast file in {}. Run `blast test` in the folder of your program, or name it: blast test my-folder", path.display())
+            format!("There is no .blast file in {}. Go to the folder of your program, or name it", path.display())
         })?
     } else {
         path.to_path_buf()
     };
-    let start = start_file(&file, &|p| std::fs::read_to_string(p));
+    Ok(start_file(&file, &|p| std::fs::read_to_string(p)))
+}
+
+/// `blast test`: runs every test in a folder. `path` is the folder, or a file
+/// in it.
+pub fn test(path: &str) -> Result<(), String> {
+    let start = find_start(Path::new(path))?;
     let files = read_files(&start)?;
     let Some(compiled) = blast_lang::compile_tests(&files).map_err(|e| show(&e, &files))? else {
         println!("  There are no tests yet. A test looks like this, in any file:\n");
@@ -260,16 +264,26 @@ pub fn test(path: &str) -> Result<(), String> {
     }
 }
 
-/// Makes the Rust project of a program, and runs it.
-fn build_and_run(
+/// The Rust project that a program became.
+pub struct Project {
+    pub dir: std::path::PathBuf,
+    /// The name of its program.
+    pub name: String,
+    /// Where Cargo builds it.
+    pub target: std::path::PathBuf,
+}
+
+pub fn folder_of(file: &Path) -> &Path {
+    file.parent().filter(|d| !d.as_os_str().is_empty()).unwrap_or(Path::new("."))
+}
+
+/// Makes the Rust project of a program.
+pub fn make_project(
     file: &Path,
     suffix: &str,
     compiled: &blast_lang::compiler::Compiled,
-) -> Result<std::process::ExitStatus, String> {
-    let dir = file
-        .parent()
-        .filter(|d| !d.as_os_str().is_empty())
-        .unwrap_or(Path::new("."));
+) -> Result<Project, String> {
+    let dir = folder_of(file);
     let stem = file
         .file_stem()
         .and_then(|s| s.to_str())
@@ -312,9 +326,28 @@ fn build_and_run(
             framework.display()
         ));
     }
+    // `blast publish` makes it as fast as it can be. A number that does not fit still stops
+    // an answer, as in `blast run`: it must not go on with a wrong one.
+    manifest.push_str(
+        "\n[profile.release]\nopt-level = 3\nlto = true\ncodegen-units = 1\nstrip = true\noverflow-checks = true\n\n[profile.release.package.\"*\"]\noverflow-checks = false\n",
+    );
     write_if_changed(&project.join("Cargo.toml"), &manifest)?;
     write_if_changed(&project.join("src").join("main.rs"), &compiled.rust)?;
+    Ok(Project {
+        dir: project,
+        name: format!("blast-{crate_name}"),
+        target: dir.join(".blast").join("target"),
+    })
+}
 
+/// Makes the Rust project of a program, and runs it.
+fn build_and_run(
+    file: &Path,
+    suffix: &str,
+    compiled: &blast_lang::compiler::Compiled,
+) -> Result<std::process::ExitStatus, String> {
+    let project = make_project(file, suffix, compiled)?;
+    let dir = folder_of(file);
     warn_about_git(dir);
     // A database is kept next to the .blast files, wherever this is started from.
     let data = std::env::var_os("BLAST_DATA").unwrap_or_else(|| {
@@ -324,8 +357,8 @@ fn build_and_run(
         .args(["run", "--quiet", "--manifest-path"])
         .env("BLAST_DATA", data)
         .envs(home_settings(compiled))
-        .arg(project.join("Cargo.toml"))
-        .env("CARGO_TARGET_DIR", dir.join(".blast").join("target"))
+        .arg(project.dir.join("Cargo.toml"))
+        .env("CARGO_TARGET_DIR", project.target)
         .status()
         .map_err(|e| format!("Cannot run cargo: {e}"))
 }

@@ -1,4 +1,3 @@
-use std::sync::mpsc::channel;
 use std::time::{Duration, Instant};
 
 use super::*;
@@ -23,7 +22,7 @@ fn everywhere(test: fn()) {
     std::thread::spawn(test).join().unwrap();
     #[cfg(windows)]
     {
-        let (say, hear) = channel();
+        let (say, hear) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
             let first = Cell::new(true);
             crate::fibers::start(move || {

@@ -75,7 +75,7 @@ pub(crate) struct Wish {
 }
 
 #[cfg(not(any(windows, feature = "database")))]
-enum Wish {}
+pub(crate) enum Wish {}
 
 thread_local! {
     /// A request stays on one thread, or one fiber.

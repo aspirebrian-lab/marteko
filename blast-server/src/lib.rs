@@ -14,10 +14,14 @@
 //! - `database.rs` and `sqlite.rs`: lists that are kept in a file
 //! - `login.rs`: who is it, and passwords
 //! - `rules.rs`: what a field must be like, such as `is not empty`
+//! - `stop.rs`: lets the answers finish when the server must stop (not on Windows)
 //! - this file: finds the answer for a request and checks what arrives
 //!
 //! What the server keeps is shared: answers that only read it run at the same
 //! time, an answer that changes it runs alone.
+
+// Without a database nobody stores or logs in, and some parts have nothing to do.
+#![cfg_attr(not(any(windows, feature = "database")), allow(dead_code))]
 
 #[cfg(feature = "secrets")]
 mod azure;
@@ -43,11 +47,18 @@ mod settings;
 mod shared;
 #[cfg(any(windows, feature = "database"))]
 mod sqlite;
+#[cfg(not(windows))]
+mod stop;
 #[cfg(test)]
 mod tests;
 #[cfg(any(not(windows), test))]
 mod threads;
 mod together;
+
+/// The one of musl is slow when many threads ask for memory.
+#[cfg(target_env = "musl")]
+#[global_allocator]
+static MEMORY: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
 use std::any::Any;
 use std::collections::HashMap;

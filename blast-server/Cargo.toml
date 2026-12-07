@@ -18,10 +18,16 @@ rustls-platform-verifier = { version = "0.7", optional = true }
 [target.'cfg(not(windows))'.dependencies]
 # The certificates that Mozilla trusts.
 webpki-roots = { version = "1", optional = true }
+# SQLite itself, as C code.
+libsqlite3-sys = { version = "0.40", optional = true, features = ["bundled"] }
+
+[target.'cfg(target_env = "musl")'.dependencies]
+# Faster memory, for `blast publish`.
+mimalloc = { version = "0.1", default-features = false }
 
 [features]
 # Windows comes with SQLite. Elsewhere only a server with a `database` needs it.
-database = []
+database = ["dep:libsqlite3-sys"]
 # Only a server with `secret "..."` in its settings needs it.
 secrets = ["client"]
 # Only a server that asks other servers something needs it.

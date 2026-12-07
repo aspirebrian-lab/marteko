@@ -1,5 +1,5 @@
 //! SQLite, which keeps a database in one file. Windows comes with it
-//! (`winsqlite3.dll`); on other systems it is the library `sqlite3`.
+//! (`winsqlite3.dll`); on other systems it becomes a part of the program.
 //!
 //! All `unsafe` code for databases is in this file. What keeps it right:
 //! - Only one thread at a time has a [`Connection`]: everything needs `&mut`.
@@ -13,13 +13,16 @@ use std::ptr::{null, null_mut};
 use std::slice;
 use std::sync::Once;
 
+// Only for its SQLite.
+#[cfg(not(windows))]
+use libsqlite3_sys as _;
+
 #[repr(C)]
 struct RawDb(c_void);
 #[repr(C)]
 struct RawStatement(c_void);
 
 #[cfg_attr(windows, link(name = "winsqlite3", kind = "raw-dylib"))]
-#[cfg_attr(not(windows), link(name = "sqlite3"))]
 unsafe extern "C" {
     fn sqlite3_config(what: c_int, ...) -> c_int;
     fn sqlite3_open_v2(file: *const c_char, db: *mut *mut RawDb, flags: c_int, vfs: *const c_char) -> c_int;

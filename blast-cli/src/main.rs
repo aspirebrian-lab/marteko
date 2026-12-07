@@ -6,6 +6,7 @@
 //! blast build        build an optimised app into dist/
 //! blast run <file>   run a .blast program
 //! blast test         run the tests of a program
+//! blast publish      make a container image of a program
 //! ```
 //!
 //! Install it once from the BLAST folder: `cargo install --path blast-cli`.
@@ -13,9 +14,13 @@
 mod build;
 mod config;
 mod dev;
+mod image;
 mod lang;
+mod linux;
 mod lsp;
 mod new;
+mod publish;
+mod registry;
 mod server;
 
 use std::process::ExitCode;
@@ -31,6 +36,8 @@ Usage:
 
   blast run <file>    Check a .blast program, turn it into Rust and run it
   blast test          Run every `test` in this folder (or: blast test <folder>)
+  blast publish <file>   Make a container image for Linux, without Docker (--arm: for ARM)
+  blast publish <file> to <address>   The same, and send it: shop.azurecr.io/shop:1
   blast check <file>  Only check a .blast program (add --json for editors)
   blast rust <file>   Show the Rust code BLAST makes from a .blast program
   blast lsp           For editors: errors, hover and go to definition
@@ -39,6 +46,9 @@ Usage:
 Run `blast dev` and `blast build` inside an app folder (where Blast.toml is).";
 
 fn main() -> ExitCode {
+    if let Some(done) = linux::play() {
+        return done;
+    }
     let args: Vec<String> = std::env::args().skip(1).collect();
     let result = match args.first().map(String::as_str) {
         Some("new") => {
@@ -50,6 +60,7 @@ fn main() -> ExitCode {
         }
         Some("dev") => dev::run(),
         Some("build") => build::run(),
+        Some("publish") => publish::run(&args[1..]),
         Some("lsp") => lsp::run(),
         Some("check") if args.iter().any(|a| a == "--json") => {
             match args.iter().skip(1).find(|a| !a.starts_with("--")) {

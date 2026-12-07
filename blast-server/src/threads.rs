@@ -20,6 +20,10 @@ pub fn run(listener: &TcpListener, respond: Box<Respond>) -> io::Result<()> {
             std::thread::sleep(Duration::from_millis(10));
             continue;
         };
+        #[cfg(not(windows))]
+        if crate::stop::stopping() {
+            continue;
+        }
         let place = Place::take(&places);
         let respond = respond.clone();
         let spawned = std::thread::Builder::new().spawn(move || {
@@ -54,10 +58,14 @@ fn connection(mut stream: &TcpStream, respond: &Respond, full: bool) -> io::Resu
             arriving.arrived(n);
             continue;
         }
+        #[cfg(not(windows))]
+        let busy = crate::stop::Busy::new();
         let response = answer(&step, respond, &mut out);
         // In one go, so it fits in as few packets as possible.
         stream.write_all(&out)?;
         out.clear();
+        #[cfg(not(windows))]
+        drop(busy);
         if let Some(open) = response.live {
             return send_news(&open, stream);
         }

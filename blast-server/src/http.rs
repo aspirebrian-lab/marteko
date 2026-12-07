@@ -465,6 +465,8 @@ pub fn listen(
     use crate::shared::run;
     #[cfg(not(windows))]
     use crate::threads::run;
+    #[cfg(not(windows))]
+    crate::stop::listen().map_err(|e| format!("The server cannot start: {e}"))?;
     run(&listener, Box::new(respond)).map_err(|e| format!("The server cannot start: {e}"))
 }
 

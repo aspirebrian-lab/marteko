@@ -14,3 +14,5 @@ path = "src/main.rs"
 blast = { path = "../blast" }
 # The BLAST language compiler, for `blast run`.
 blast-lang = { path = "../blast-lang" }
+# Makes the layers of an image smaller, for `blast publish`.
+flate2 = "1"

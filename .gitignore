@@ -7,3 +7,4 @@ chat-server/data/
 *.db-shm
 app.local.settings
 .hallmark/
+dist/
