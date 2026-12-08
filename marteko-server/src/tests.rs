@@ -89,7 +89,7 @@ fn app() -> App<Counter> {
 
 fn ask(app: &App<Counter>, method: &str, target: &str, body: &str) -> String {
     let r = app.respond(&Request::new(method, target, body));
-    format!("{} {}", r.status, r.body)
+    format!("{} {}", r.status, String::from_utf8_lossy(&r.body))
 }
 
 #[test]

@@ -18,7 +18,8 @@ use crate::log::Level;
 use crate::trace::Parent;
 
 const MAX_HEAD: usize = 16 * 1024;
-const MAX_BODY: usize = 2 * 1024 * 1024;
+/// More than this cannot come in at once.
+static MAX_BODY: AtomicUsize = AtomicUsize::new(2 * 1024 * 1024);
 /// A quiet connection keeps this much memory for the next request.
 const MIN_SPACE: usize = 4 * 1024;
 /// How long a quiet connection stays open, and a slow one may take per read.
@@ -34,6 +35,8 @@ pub struct Request {
     pub raw_query: String,
     /// `name=value; other=value`
     pub cookies: String,
+    /// The header with the same name.
+    pub authorization: String,
     /// The web server in front of this one speaks HTTPS with the visitor.
     pub https: bool,
     /// The browser says that a page on another website asks this.
@@ -56,6 +59,7 @@ impl Request {
             path: path.into(),
             raw_query: query.into(),
             cookies: String::new(),
+            authorization: String::new(),
             https: false,
             from_elsewhere: false,
             peer: Ipv4Addr::LOCALHOST.into(),
@@ -121,7 +125,7 @@ pub fn decode(text: &str, query: bool) -> Option<String> {
 pub struct Response {
     pub status: u16,
     pub content_type: &'static str,
-    pub body: String,
+    pub body: Vec<u8>,
     /// More comes later: the connection stays open for it.
     pub live: Option<Open>,
     /// For `Set-Cookie`.
@@ -131,11 +135,11 @@ pub struct Response {
 }
 
 impl Response {
-    fn new(status: u16, content_type: &'static str, body: String) -> Response {
+    fn new(status: u16, content_type: &'static str, body: impl Into<Vec<u8>>) -> Response {
         Response {
             status,
             content_type,
-            body,
+            body: body.into(),
             live: None,
             cookie: None,
             wait: None,
@@ -147,18 +151,24 @@ impl Response {
     }
 
     pub fn html(body: &str) -> Response {
-        Response::new(200, "text/html; charset=utf-8", body.into())
+        Response::new(200, "text/html; charset=utf-8", body)
+    }
+
+    /// Something for another program.
+    #[cfg(feature = "own-server")]
+    pub(crate) fn bytes(body: Vec<u8>) -> Response {
+        Response::new(200, "application/octet-stream", body)
     }
 
     pub fn live(open: Open) -> Response {
         Response {
             live: Some(open),
-            ..Response::new(200, "text/event-stream; charset=utf-8", String::new())
+            ..Response::new(200, "text/event-stream; charset=utf-8", "")
         }
     }
 
     pub fn empty(status: u16) -> Response {
-        Response::new(status, "", String::new())
+        Response::new(status, "", "")
     }
 
     /// `{"error": "..."}`: a Marteko page shows it in `if it fails`.
@@ -183,6 +193,7 @@ impl Response {
             403 => "Forbidden",
             404 => "Not Found",
             405 => "Method Not Allowed",
+            409 => "Conflict",
             411 => "Length Required",
             413 => "Content Too Large",
             429 => "Too Many Requests",
@@ -191,7 +202,7 @@ impl Response {
             503 => "Service Unavailable",
             _ => "Unknown",
         };
-        let body = if head_only { "" } else { &self.body };
+        let body = if head_only { &[][..] } else { &self.body };
         out.reserve(256 + body.len());
         let mut add = |text: &str| out.extend_from_slice(text.as_bytes());
         add(&format!("HTTP/1.1 {} {reason}\r\n", self.status));
@@ -221,11 +232,12 @@ impl Response {
             add("Connection: close\r\n");
         }
         add("\r\n");
-        add(body);
+        out.extend_from_slice(body);
     }
 }
 
 /// What a connection has to do now.
+#[allow(clippy::large_enum_variant)] // There is one for each connection that is busy.
 pub(crate) enum Step {
     /// Read more: there is no whole request yet.
     More,
@@ -373,6 +385,8 @@ fn read_head(bytes: &[u8]) -> Result<Head, (u16, &'static str)> {
                 request.cookies.push(';');
             }
             request.cookies.push_str(value);
+        } else if is("authorization") {
+            request.authorization = value.into();
         } else if is("sec-fetch-site") {
             request.from_elsewhere = value.eq_ignore_ascii_case("cross-site");
         } else if is("x-forwarded-for") {
@@ -389,7 +403,7 @@ fn read_head(bytes: &[u8]) -> Result<Head, (u16, &'static str)> {
         }
     }
     let length = length.unwrap_or(0);
-    if length > MAX_BODY {
+    if length > MAX_BODY.load(Ordering::Relaxed) {
         return Err((413, "this is too much to send at once"));
     }
     Ok(Head {
@@ -398,6 +412,12 @@ fn read_head(bytes: &[u8]) -> Result<Head, (u16, &'static str)> {
         end: bytes.len() + length,
         waits,
     })
+}
+
+/// For a server that gets its questions from other programs.
+#[cfg(feature = "own-server")]
+pub fn allow_body(most: usize) {
+    MAX_BODY.store(most, Ordering::Relaxed);
 }
 
 /// Makes the answer to a request.

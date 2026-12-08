@@ -34,10 +34,10 @@ impl From<String> for Trouble {
 pub(crate) type Done<T> = Result<T, Trouble>;
 
 /// For a database on another computer.
-#[cfg(any(feature = "postgres", feature = "sqlserver", feature = "mongodb"))]
+#[cfg(any(feature = "postgres", feature = "sqlserver", feature = "mongodb", feature = "own-far"))]
 pub(crate) use far::*;
 
-#[cfg(any(feature = "postgres", feature = "sqlserver", feature = "mongodb"))]
+#[cfg(any(feature = "postgres", feature = "sqlserver", feature = "mongodb", feature = "own-far"))]
 mod far {
     use std::io::{self, ErrorKind};
     use std::time::Duration;
@@ -88,6 +88,8 @@ pub(crate) enum Link {
     MongoDb(Box<mongodb::Connection>),
     #[cfg(feature = "own")]
     Own(own::Connection),
+    #[cfg(feature = "own-far")]
+    OwnFar(Box<own::far::Connection>),
 }
 
 /// Does the same with every kind.
@@ -103,6 +105,8 @@ macro_rules! each {
             Link::MongoDb($c) => $do,
             #[cfg(feature = "own")]
             Link::Own($c) => $do,
+            #[cfg(feature = "own-far")]
+            Link::OwnFar($c) => $do,
         }
     };
 }
@@ -119,6 +123,8 @@ impl Link {
             Link::MongoDb(_) => Dialect::MongoDb,
             #[cfg(feature = "own")]
             Link::Own(_) => Dialect::Marteko,
+            #[cfg(feature = "own-far")]
+            Link::OwnFar(_) => Dialect::Marteko,
         }
     }
 
@@ -134,6 +140,8 @@ impl Link {
             Link::MongoDb(c) => c.ask(q, values, |r| row(&Row::MongoDb(r))),
             #[cfg(feature = "own")]
             Link::Own(c) => c.ask(q, values, |r| row(&Row::Own(r))),
+            #[cfg(feature = "own-far")]
+            Link::OwnFar(c) => c.ask(q, values, |r| row(&Row::OwnFar(r))),
         }
     }
 
@@ -159,6 +167,8 @@ impl Link {
             Link::MongoDb(c) => c.add_last(q, values),
             #[cfg(feature = "own")]
             Link::Own(_) => unreachable!("it is not far away"),
+            #[cfg(feature = "own-far")]
+            Link::OwnFar(c) => c.add_last(q, values),
         }
     }
 
@@ -180,6 +190,8 @@ impl Link {
             Link::MongoDb(_) => unreachable!("it has no SQL"),
             #[cfg(feature = "own")]
             Link::Own(_) => unreachable!("it has no SQL"),
+            #[cfg(feature = "own-far")]
+            Link::OwnFar(_) => unreachable!("it has no SQL"),
         }
     }
 
@@ -251,6 +263,9 @@ pub enum Row<'a> {
     #[cfg(feature = "own")]
     #[doc(hidden)]
     Own(&'a own::Row<'a>),
+    #[cfg(feature = "own-far")]
+    #[doc(hidden)]
+    OwnFar(&'a own::far::Row<'a>),
 }
 
 macro_rules! read {
@@ -267,6 +282,8 @@ macro_rules! read {
                     Row::MongoDb(row) => row.$name(i),
                     #[cfg(feature = "own")]
                     Row::Own(row) => row.$name(i),
+                    #[cfg(feature = "own-far")]
+                    Row::OwnFar(row) => row.$name(i),
                 }
             })*
         }

@@ -33,6 +33,10 @@ postgres = ["far", "dep:aws-lc-rs"]
 sqlserver = ["far"]
 mongodb = ["far", "dep:aws-lc-rs"]
 own = ["database"]
+# MartekoDB on another computer.
+own-far = ["own", "far", "azure"]
+# Being that other computer.
+own-server = ["own-azure", "dep:aws-lc-rs"]
 # MartekoDB in Azure Blob Storage.
 own-azure = ["own", "azure", "bell"]
 far = ["database", "net", "bell"]

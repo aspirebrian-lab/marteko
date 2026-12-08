@@ -21,8 +21,9 @@ use std::rc::Rc;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, RwLock, RwLockReadGuard, RwLockWriteGuard};
 
 use crate::database::{ALONE_AFTER, MAX_TRIES};
-use crate::link::Done;
+use crate::link::{Done, Trouble};
 use crate::question::{Question, Table, Value, What};
+use query::{Look, Query};
 
 #[cfg(feature = "own-azure")]
 mod blob;
@@ -32,15 +33,31 @@ mod cloud;
 mod cloud_tests;
 #[cfg(all(test, feature = "own-azure"))]
 pub(crate) mod fake_azure;
+#[cfg(feature = "own-server")]
+mod entra;
+#[cfg(feature = "own-far")]
+pub(crate) mod far;
 mod file;
+#[cfg(feature = "own-server")]
+pub mod host;
+#[cfg(all(test, feature = "own-far", feature = "own-server"))]
+pub(crate) mod host_tests;
 mod memory;
 mod numbers;
 mod part;
+#[cfg(feature = "own-server")]
+mod people;
 mod plan;
+pub mod query;
 mod record;
 mod state;
 mod tree;
+#[cfg(feature = "own-server")]
+mod users;
 mod view;
+#[cfg(any(feature = "own-server", feature = "own-far"))]
+#[cfg_attr(not(all(feature = "own-far", feature = "own-server")), allow(dead_code))]
+pub mod wire;
 #[cfg(test)]
 mod part_tests;
 #[cfg(test)]
@@ -76,49 +93,59 @@ enum Log {
 
 /// A store that is open, and a unit in it. The program puts the first items in the new lists,
 /// and then ends the unit: so a list and its first items are stored together.
-pub(crate) struct Opened<'a> {
+pub(crate) struct Opened {
     pub store: Arc<Store>,
     pub unit: Connection,
-    pub new: Vec<&'a Table>,
+    /// Which of the lists are new.
+    pub new: Vec<usize>,
 }
 
 impl Store {
     /// Opens the database in this folder, or makes it. `memory`: at most this many megabytes.
-    pub fn open<'a>(folder: &Path, tables: &'a [Table], memory: Option<usize>) -> Result<Opened<'a>, String> {
+    pub fn open(folder: &Path, tables: &[Table], memory: Option<usize>) -> Result<Opened, String> {
         let opened = Store::open_with(folder, tables, file::Limits::of_this_computer(memory))?;
         file::start(&opened.store)?;
         Ok(opened)
     }
 
-    fn open_with<'a>(folder: &Path, tables: &'a [Table], limits: file::Limits) -> Result<Opened<'a>, String> {
+    fn open_with(folder: &Path, tables: &[Table], limits: file::Limits) -> Result<Opened, String> {
+        Store::open_looks(folder, &Look::all(tables), false, limits)
+    }
+
+    fn open_looks(folder: &Path, looks: &[Look], shared: bool, limits: file::Limits) -> Result<Opened, String> {
         let (log, state) = file::Log::open(folder, limits)?;
-        Store::start(state, tables, Log::File(Box::new(log)))
+        Store::start(state, looks, shared, Log::File(Box::new(log)))
     }
 
     /// Opens the database at this address in Azure, or makes it. `name`: the folder in there.
     #[cfg(feature = "own-azure")]
-    pub fn open_azure<'a>(address: &str, name: &str, tables: &'a [Table]) -> Done<Opened<'a>> {
-        Store::open_azure_with(address, name, tables, cloud::LIMITS)
+    pub fn open_azure(address: &str, name: &str, tables: &[Table]) -> Done<Opened> {
+        Store::open_azure_with(address, name, &Look::all(tables), false, cloud::LIMITS)
     }
 
     #[cfg(feature = "own-azure")]
-    fn open_azure_with<'a>(address: &str, name: &str, tables: &'a [Table], limits: cloud::Limits) -> Done<Opened<'a>> {
+    fn open_azure_with(address: &str, name: &str, looks: &[Look], shared: bool, limits: cloud::Limits) -> Done<Opened> {
         let log = cloud::Log::new();
         let (talker, state) = cloud::Talker::open(blob::Container::new(address, name)?, log.clone(), limits)
             .map_err(|no| crate::link::Trouble { again: !matches!(no, blob::No::Never(_)), text: no.text(), waited: false })?;
-        let opened = Store::start(state, tables, Log::Cloud(log))?;
+        let opened = Store::start(state, looks, shared, Log::Cloud(log))?;
         let store = Arc::downgrade(&opened.store);
         std::thread::Builder::new().name("marteko data".into()).spawn(move || talker.run(&store)).map_err(|e| e.to_string())?;
         Ok(opened)
     }
 
-    fn start(mut state: State, tables: &[Table], log: Log) -> Result<Opened<'_>, String> {
-        let (shapes, new) = fit(&state, tables)?;
+    /// `shared`: other programs use it too, and they can have more lists and fields.
+    fn start(mut state: State, looks: &[Look], shared: bool, log: Log) -> Result<Opened, String> {
+        let (shapes, new) = fit(&state, looks, shared)?;
         let shapes = (shapes != state.shapes()).then_some(Change::Shapes(shapes));
         if let Some(shapes) = &shapes {
             state.change(shapes, None);
         }
-        state.search_by(tables);
+        let mut searches: Vec<_> = looks.iter().map(|l| (l.shape.name.clone(), l.searches.clone())).collect();
+        if shared {
+            known_searches(&state, &mut searches)?;
+        }
+        state.search_by(searches);
         #[cfg_attr(not(feature = "own-azure"), allow(irrefutable_let_patterns))]
         if let Log::File(log) = &log {
             log.complete(&mut state, shapes.is_some())?;
@@ -153,6 +180,27 @@ impl Drop for Store {
     }
 }
 
+/// What all programs together search by, for a store that more of them use: a list, and fields
+/// with a comma in between.
+const KNOWN: &str = "marteko:searches";
+
+fn known_searches(state: &State, searches: &mut Vec<(String, Vec<Vec<String>>)>) -> Result<(), String> {
+    let Some(known) = state.lists.iter().find(|l| l.shape.name == KNOWN) else { return Ok(()) };
+    known.walk(false, Load::Room, &mut |item| {
+        if let (View::Text(list), View::Text(fields)) = (item.view(0), item.view(1)) {
+            let fields: Vec<String> = fields.split(',').map(String::from).collect();
+            let at = searches.iter().position(|(l, _)| l == list).unwrap_or_else(|| {
+                searches.push((list.into(), Vec::new()));
+                searches.len() - 1
+            });
+            if !searches[at].1.contains(&fields) {
+                searches[at].1.push(fields);
+            }
+        }
+        true
+    }).map_err(text)
+}
+
 /// Is there an item like this?
 fn any(list: &List, like: &dyn Fn(Seen) -> bool) -> Result<bool, String> {
     let mut any = false;
@@ -173,15 +221,13 @@ fn text(stop: Stop) -> String {
 
 /// What the lists will look like, and which ones are new. Nothing that was stored goes: a
 /// field or a list that the program does not have any more stays.
-fn fit<'a>(state: &State, tables: &'a [Table]) -> Result<(Vec<Shape>, Vec<&'a Table>), String> {
+fn fit(state: &State, looks: &[Look], shared: bool) -> Result<(Vec<Shape>, Vec<usize>), String> {
     let (mut shapes, mut new) = (Vec::new(), Vec::new());
-    for table in tables {
-        let list = table.name;
-        let fields = table.columns.iter().map(|c| Field { name: c.name.into(), kind: c.kind, optional: c.optional, gone: false });
-        let mut fields: Vec<Field> = fields.collect();
-        let Some(old) = state.lists.iter().find(|l| l.shape.name == list) else {
-            new.push(table);
-            shapes.push(Shape { name: list.into(), fields });
+    for (number, look) in looks.iter().enumerate() {
+        let (list, mut fields) = (&look.shape.name, look.shape.fields.clone());
+        let Some(old) = state.lists.iter().find(|l| l.shape.name == *list) else {
+            new.push(number);
+            shapes.push(look.shape.clone());
             continue;
         };
         let some = any(old, &|_| true)?;
@@ -202,13 +248,24 @@ fn fit<'a>(state: &State, tables: &'a [Table]) -> Result<(Vec<Shape>, Vec<&'a Ta
                 return Err(format!("`{name}` is not optional any more, and something in `{list}` has no value for it"));
             }
         }
-        // New items have no value for these.
-        let gone = old.shape.fields.iter().filter(|f| table.columns.iter().all(|c| c.name != f.name));
-        fields.extend(gone.map(|f| Field { optional: true, gone: true, ..f.clone() }));
-        shapes.push(Shape { name: list.into(), fields });
+        let others = old.shape.fields.iter().filter(|f| look.shape.position(&f.name).is_none());
+        if shared {
+            // They stay in their places, so it does not matter which program starts last.
+            let empty = |f: &Field| Field { optional: f.optional || state::empty(f.kind).is_none(), ..f.clone() };
+            let same = |f: &Field| look.shape.position(&f.name).map_or_else(|| empty(f), |at| look.shape.fields[at].clone());
+            let more = fields.iter().filter(|f| old.shape.position(&f.name).is_none()).cloned();
+            fields = old.shape.fields.iter().map(same).chain(more).collect();
+        } else {
+            // New items have no value for these.
+            fields.extend(others.map(|f| Field { optional: true, gone: true, ..f.clone() }));
+        }
+        shapes.push(Shape { name: list.clone(), fields });
     }
-    let gone = state.lists.iter().filter(|l| tables.iter().all(|t| t.name != l.shape.name));
-    shapes.extend(gone.map(|l| (*l.shape).clone()));
+    let others = state.lists.iter().filter(|l| looks.iter().all(|k| k.shape.name != l.shape.name));
+    shapes.extend(others.map(|l| (*l.shape).clone()));
+    if shared {
+        shapes.sort_by_key(|shape| state.lists.iter().position(|l| l.shape.name == shape.name).unwrap_or(usize::MAX));
+    }
     Ok((shapes, new))
 }
 
@@ -219,7 +276,8 @@ thread_local! {
 
 fn plan(state: &State, q: &'static Question) -> Rc<Plan> {
     let key = (state.number, std::ptr::from_ref(q) as usize);
-    PLANS.with_borrow_mut(|plans| plans.entry(key).or_insert_with(|| Rc::new(Plan::new(state, q))).clone())
+    let new = || Rc::new(Plan::new(state, &Query::from(q)).expect("the lists fit the program"));
+    PLANS.with_borrow_mut(|plans| plans.entry(key).or_insert_with(new).clone())
 }
 
 /// Something that a unit holds.
@@ -349,6 +407,9 @@ impl Connection {
         self.make(matches!(self.store.log, Log::File(_)));
         match &self.store.log {
             Log::File(log) => {
+                if let Some(state) = &mut self.state {
+                    state.0.version += 1;
+                }
                 log.weigh(self.with_state(|state| state.weight));
                 self.state = None;
                 let end = log.add(&bytes);
@@ -447,11 +508,18 @@ impl Connection {
         }
     }
 
-    pub fn ask(&mut self, q: &'static Question, values: &[Value], mut row: impl FnMut(&Row)) -> Done<()> {
+    pub fn ask(&mut self, q: &'static Question, values: &[Value], row: impl FnMut(&Row)) -> Done<()> {
+        self.ask_with(|state| Ok(plan(state, q)), values, row).map(drop)
+    }
+
+    /// `find` gives the plan for how the lists look now. Gives the version that it saw.
+    fn ask_with(&mut self, find: impl FnOnce(&State) -> Done<Rc<Plan>>, values: &[Value], mut row: impl FnMut(&Row)) -> Done<u64> {
         self.make(false);
         let mut given = 0;
+        let mut version = 0;
         let waits = self.with_state(|state| {
-            let plan = plan(state, q);
+            version = state.version;
+            let plan = find(state)?;
             let Some(list) = state.lists.get(plan.list) else { return Ok(None) };
             let who = plan.who(state, values);
             let done = plan.run(list, who, values, false, &mut |r| {
@@ -462,15 +530,16 @@ impl Connection {
                 Ok(()) => Ok(None),
                 // Others go on while we read the disk. This list stays as it is now.
                 Err(Stop::Waits) => Ok(Some((plan, list.clone(), who))),
-                Err(Stop::Broken(text)) => Err(text),
+                Err(Stop::Broken(text)) => Err(Trouble::from(text)),
             }
         })?;
-        let Some((plan, list, who)) = waits else { return Ok(()) };
+        let Some((plan, list, who)) = waits else { return Ok(version) };
         // It had these already.
         plan.run(&list, who, values, true, &mut |r| match given {
             0 => row(&r),
             _ => given -= 1,
-        }).map_err(|stop| text(stop).into())
+        }).map_err(text)?;
+        Ok(version)
     }
 
     fn find(&self, list: usize, id: i64) -> Done<Option<Arc<Item>>> {
@@ -488,25 +557,27 @@ impl Connection {
     }
 
     pub fn add(&mut self, q: &'static Question, values: &[Value]) -> Done<i64> {
-        self.in_unit(|c| {
-            let plan = c.plan(q);
-            let id = match values[0] {
-                Value::Whole(id) => {
-                    c.make(false);
-                    if c.find(plan.list, id)?.is_some() {
-                        return Err(format!("something in `{}` has the id {id} already", q.table.name).into());
-                    }
-                    id
+        self.in_unit(|c| c.add_one(&c.plan(q), values, 0))
+    }
+
+    /// The id is above `above`.
+    fn add_one(&mut self, plan: &Plan, values: &[Value], above: i64) -> Done<i64> {
+        let last = self.last(plan.list);
+        let id = match values[0] {
+            Value::Whole(id) => {
+                self.make(false);
+                if self.find(plan.list, id)?.is_some() {
+                    return Err(format!("something in `{}` has the id {id} already", plan.name).into());
                 }
-                _ => c.last(plan.list).checked_add(1).ok_or_else(|| format!("`{}` has no ids left", q.table.name))?,
-            };
-            let last = c.last(plan.list).max(id);
-            c.work.last.retain(|(list, _)| *list != plan.list);
-            c.work.last.push((plan.list, last));
-            let cells = plan.cells(&values[1..], None);
-            c.work.changes.push(Change::Put(plan.list, Arc::new(Item { id, cells })));
-            Ok(id)
-        })
+                id
+            }
+            _ => last.max(above).checked_add(1).ok_or_else(|| format!("`{}` has no ids left", plan.name))?,
+        };
+        self.work.last.retain(|(list, _)| *list != plan.list);
+        self.work.last.push((plan.list, last.max(id)));
+        let cells = plan.cells(&values[1..], None);
+        self.work.changes.push(Change::Put(plan.list, Arc::new(Item { id, cells })));
+        Ok(id)
     }
 
     /// The last id that something in this list has or had.
@@ -525,14 +596,12 @@ impl Connection {
     }
 
     /// Changes or removes every item that fits.
-    fn change_all(&mut self, q: &'static Question, values: &[Value]) -> Done<()> {
+    fn change_all(&mut self, plan: &Rc<Plan>, values: &[Value]) -> Done<()> {
         // It looks at everything first, so a change never decides about the next one.
         let mut changes = Vec::new();
-        self.make(false);
-        let plan = self.plan(q);
-        self.ask(q, values, |row| {
+        self.ask_with(|_| Ok(plan.clone()), values, |row| {
             let Row::Item(item, _) = row else { return };
-            changes.push(if q.what == What::RemoveAll {
+            changes.push(if plan.what == What::RemoveAll {
                 Change::Remove(plan.list, item.id())
             } else {
                 let mut cells = item.item().cells.clone();
@@ -545,26 +614,28 @@ impl Connection {
     }
 
     pub fn change(&mut self, q: &'static Question, values: &[Value]) -> Done<()> {
-        self.in_unit(|c| {
-            let change = match (q.what, values) {
-                (What::UpdateAll | What::RemoveAll, _) => return c.change_all(q, values),
-                (What::Update, [Value::Whole(id), new @ ..]) => {
-                    c.make(false);
-                    let plan = c.plan(q);
-                    let Some(old) = c.find(plan.list, *id)? else { return Ok(()) };
-                    Change::Put(plan.list, Arc::new(Item { id: *id, cells: plan.cells(new, Some(&old)) }))
-                }
-                (What::Remove, [Value::Whole(id)]) => Change::Remove(c.plan(q).list, *id),
-                (What::LogIn, [Value::Text(token), Value::Text(list), Value::Whole(user), Value::Whole(until)]) => {
-                    Change::LogIn((&**token).into(), Login { list: (&**list).into(), user: *user, until: *until })
-                }
-                (What::LogOut, [Value::Text(token)]) => Change::LogOut((&**token).into()),
-                (What::CleanLogins, [Value::Whole(until)]) => Change::CleanLogins(*until),
-                _ => unreachable!("the compiler makes no other ones"),
-            };
-            c.work.changes.push(change);
-            Ok(())
-        })
+        self.in_unit(|c| c.change_one(&c.plan(q), values))
+    }
+
+    fn change_one(&mut self, plan: &Rc<Plan>, values: &[Value]) -> Done<()> {
+        let change = match (plan.what, values) {
+            (What::UpdateAll | What::RemoveAll, _) => return self.change_all(plan, values),
+            (What::Update, [Value::Whole(id), new @ ..]) => {
+                self.make(false);
+                let Some(old) = self.find(plan.list, *id)? else { return Ok(()) };
+                Change::Put(plan.list, Arc::new(Item { id: *id, cells: plan.cells(new, Some(&old)) }))
+            }
+            (What::Remove, [Value::Whole(id)]) => Change::Remove(plan.list, *id),
+            (What::LogIn, [Value::Text(token), Value::Text(list), Value::Whole(user), Value::Whole(until)]) => {
+                Change::LogIn((&**token).into(), Login { list: (&**list).into(), user: *user, until: *until })
+            }
+            (What::LogOut, [Value::Text(token)]) => Change::LogOut((&**token).into()),
+            (What::CleanLogins, [Value::Whole(until)]) => Change::CleanLogins(*until),
+            // The compiler makes no other ones, but another computer can.
+            _ => return Err("this is not a change that fits its values".to_string().into()),
+        };
+        self.work.changes.push(change);
+        Ok(())
     }
 }
 

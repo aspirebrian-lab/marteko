@@ -7,6 +7,7 @@ use std::time::{Duration, Instant};
 use super::cloud::Limits;
 use super::fake_azure::Azure;
 use super::tests::{Found, NOTES, ONLY_TEXT, REMOVE, TEXT, add, all, note_table};
+use super::query::Look;
 use super::{Connection, Store};
 use crate::question::{Column, ColumnKind, Question, Table, Value, What};
 
@@ -17,7 +18,7 @@ fn limits(long: u64, pieces: u64) -> Limits {
 fn open_with(azure: &Azure, tables: &[Table], limits: impl Fn() -> Limits) -> Arc<Store> {
     let until = Instant::now() + Duration::from_secs(20);
     loop {
-        let opened = Store::open_azure_with(&azure.address(), "ShopData", tables, limits());
+        let opened = Store::open_azure_with(&azure.address(), "ShopData", &Look::all(tables), false, limits());
         match opened.and_then(|mut o| o.unit.commit().map(|()| o.store.clone())) {
             Ok(store) => return store,
             Err(e) => assert!(e.again && Instant::now() < until, "{}", e.text),

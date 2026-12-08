@@ -106,6 +106,7 @@ impl Call<'_> {
             patience,
             // A key must not go along to another address.
             redirects: if self.headers.is_empty() { MAX_REDIRECTS } else { 0 },
+            most: crate::client::MAX_REPLY,
             far: true,
         };
         let mut pause = Duration::from_millis(200);

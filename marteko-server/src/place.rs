@@ -14,6 +14,8 @@ pub enum Place {
     Marteko(Option<usize>),
     /// The same, in Azure Blob Storage.
     MartekoAzure(String),
+    /// The same, as a server.
+    MartekoFar(String),
 }
 
 /// The password stays out of what is printed.
@@ -161,7 +163,7 @@ fn is_no(value: &str) -> bool {
 }
 
 /// Does it stay on this computer?
-fn is_home(host: &str) -> bool {
+pub(crate) fn is_home(host: &str) -> bool {
     host.eq_ignore_ascii_case("localhost") || host.parse::<std::net::IpAddr>().is_ok_and(|ip| ip.is_loopback())
 }
 

@@ -368,7 +368,7 @@ fn run_line((lines, i): (*const Lines, usize)) {
     }
 }
 
-#[cfg(any(feature = "outside", feature = "mongodb", test))]
+#[cfg(any(feature = "outside", feature = "mongodb", feature = "own-far", test))]
 pub(crate) fn sleep(time: std::time::Duration) {
     together::go_on();
     // It always ends by being late.

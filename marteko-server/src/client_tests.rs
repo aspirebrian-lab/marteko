@@ -35,7 +35,7 @@ fn other(replies: Vec<Vec<&'static str>>) -> (String, Arc<Mutex<Vec<String>>>) {
 
 fn ask<'a>(method: &'a str, url: &'a str) -> Ask<'a> {
     let far = Duration::from_secs(5);
-    Ask { method, url, headers: vec![], body: None, until: Instant::now() + far, patience: far, redirects: 5, far: true }
+    Ask { method, url, headers: vec![], body: None, until: Instant::now() + far, patience: far, redirects: 5, most: MAX_REPLY, far: true }
 }
 
 fn text(url: &str) -> Result<String, String> {

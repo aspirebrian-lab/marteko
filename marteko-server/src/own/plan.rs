@@ -9,7 +9,8 @@ use super::numbers::Numbers;
 use super::part::{Load, Stop};
 use super::state::{Cell, Field, Item, List, Search, Shape, State};
 use super::view::{Seen, View};
-use crate::question::{Compare, Most, Question, Side, Test, Value, What};
+use super::query::{Query, Term, Want};
+use crate::question::{ColumnKind, Compare, Most, Value, What};
 
 /// One side of a test, with the places of fields and values instead of their names.
 #[derive(Clone, Copy)]
@@ -92,7 +93,8 @@ enum From {
 /// How to answer a question, while the lists look like this.
 pub(super) struct Plan {
     pub list: usize,
-    what: What,
+    pub name: Box<str>,
+    pub what: What,
     from: From,
     checks: Vec<Check>,
     sort: Option<(Part, bool)>,
@@ -105,6 +107,11 @@ pub(super) struct Plan {
     pub set: Vec<usize>,
     /// Where the columns of the question are in an item.
     columns: Vec<usize>,
+    /// How many values it needs.
+    given: usize,
+    /// For what another computer wants to store: what fits where those values go.
+    #[cfg_attr(not(feature = "own-server"), allow(dead_code))]
+    stores: Vec<(usize, Field)>,
     /// What a new item has where the program gives no value.
     blank: Box<[Cell]>,
 }
@@ -115,15 +122,22 @@ struct Planner<'a> {
 }
 
 impl Planner<'_> {
-    fn part(&mut self, side: Side) -> Part {
-        match side {
-            Side::Field("id") => Part::Id,
-            Side::Field(name) => Part::Cell(self.shape.position(name).expect("the list has this field")),
-            Side::Given => self.next(),
-            Side::Whole(n) => Part::Whole(n),
-            Side::Boolean(b) => Part::Boolean(b),
-            Side::Empty => Part::Empty,
-        }
+    fn cell(&self, name: &str) -> Result<usize, String> {
+        self.shape.position(name).ok_or_else(|| format!("`{}` has no field `{name}`", self.shape.name))
+    }
+
+    fn field(&self, name: &str) -> Result<Part, String> {
+        if name == "id" { Ok(Part::Id) } else { self.cell(name).map(Part::Cell) }
+    }
+
+    fn part(&mut self, term: &Term) -> Result<Part, String> {
+        Ok(match term {
+            Term::Field(name) => self.field(name)?,
+            Term::Given => self.next(),
+            Term::Whole(n) => Part::Whole(*n),
+            Term::Boolean(b) => Part::Boolean(*b),
+            Term::Empty => Part::Empty,
+        })
     }
 
     fn next(&mut self) -> Part {
@@ -131,41 +145,63 @@ impl Planner<'_> {
         Part::Given(self.given - 1)
     }
 
-    fn check(&mut self, test: &Test) -> Check {
-        match test {
-            Test::And(a, b) => Check::And(Box::new(self.check(a)), Box::new(self.check(b))),
-            Test::Or(a, b) => Check::Or(Box::new(self.check(a)), Box::new(self.check(b))),
-            Test::Not(a) => Check::Not(Box::new(self.check(a))),
-            Test::Compare(how, a, b, _) => Check::Compare(*how, self.part(*a), self.part(*b)),
-            Test::Is(name) => Check::Compare(Compare::Is, self.part(Side::Field(name)), Part::Boolean(true)),
-            Test::LoggedIn => unreachable!("`Plan::new` does this"),
-        }
+    fn check(&mut self, test: &Want) -> Result<Check, String> {
+        Ok(match test {
+            Want::And(a, b) => Check::And(Box::new(self.check(a)?), Box::new(self.check(b)?)),
+            Want::Or(a, b) => Check::Or(Box::new(self.check(a)?), Box::new(self.check(b)?)),
+            Want::Not(a) => Check::Not(Box::new(self.check(a)?)),
+            Want::Compare(how, a, b) => Check::Compare(*how, self.part(a)?, self.part(b)?),
+            // `Plan::new` does this.
+            Want::LoggedIn => return Err("who is logged in is a question of its own".into()),
+        })
     }
 }
 
 impl Plan {
-    pub fn new(state: &State, q: &Question) -> Plan {
-        let list = state.lists.iter().position(|l| l.shape.name == q.table.name).unwrap_or(0);
-        let mut plan = Plan { list, what: q.what, from: From::Everything, checks: Vec::new(), sort: None, take: None, skip: None, by: None, sums: Vec::new(), set: Vec::new(), columns: Vec::new(), blank: Box::default() };
+    pub fn new(state: &State, q: &Query) -> Result<Plan, String> {
+        let list = state.lists.iter().position(|l| l.shape.name == q.list);
+        let mut plan = Plan { list: list.unwrap_or(0), name: (&*q.list).into(), what: q.what, from: From::Everything, checks: Vec::new(), sort: None, take: None, skip: None, by: None, sums: Vec::new(), set: Vec::new(), columns: Vec::new(), blank: Box::default(), given: 0, stores: Vec::new() };
         // Who is logged in is not in a list.
-        let Some(found) = state.lists.get(list).filter(|l| l.shape.name == q.table.name) else {
-            return plan;
+        plan.given = match q.what {
+            What::LogIn => 4,
+            What::LogOut | What::CleanLogins => 1,
+            _ => 0,
         };
-        plan.columns = q.table.columns.iter().map(|c| found.shape.position(c.name).expect("the list has this field")).collect();
-        plan.blank = found.shape.fields.iter().map(Field::blank).collect();
-        plan.set = q.set.iter().map(|name| found.shape.position(name).expect("the list has this field")).collect();
+        if plan.given > 0 {
+            return Ok(plan);
+        }
+        let found = &state.lists[list.ok_or_else(|| format!("there is no list `{}`", q.list))?];
         // The new values come first.
         let mut planner = Planner { shape: &found.shape, given: q.set.len() };
-        if let [Test::LoggedIn] = q.tests {
-            plan.from = From::Token;
-            return plan;
+        plan.columns = q.columns.iter().map(|name| planner.cell(name)).collect::<Result<_, _>>()?;
+        plan.blank = found.shape.fields.iter().map(Field::blank).collect();
+        plan.set = q.set.iter().map(|name| planner.cell(name)).collect::<Result<_, _>>()?;
+        let (first, stored) = match q.what {
+            What::Add | What::Update => (1, &plan.columns[..]),
+            _ => (0, &plan.set[..]),
+        };
+        plan.stores = stored.iter().enumerate().map(|(i, at)| (first + i, found.shape.fields[*at].clone())).collect();
+        plan.given = match q.what {
+            What::Add | What::Update => 1 + plan.columns.len(),
+            What::Remove => 1,
+            _ => 0,
+        };
+        if plan.given > 0 {
+            return Ok(plan);
         }
-        plan.checks = q.tests.iter().map(|t| planner.check(t)).collect();
+        if let [Want::LoggedIn] = q.tests[..] {
+            plan.from = From::Token;
+            plan.given = 2;
+            return Ok(plan);
+        }
+        plan.checks = q.tests.iter().map(|t| planner.check(t)).collect::<Result<_, _>>()?;
         plan.from = plan.best(&found.searches);
-        plan.sort = q.sort.map(|(name, down)| (planner.part(Side::Field(name)), down));
+        if let Some((name, down)) = &q.sort {
+            plan.sort = Some((planner.field(name)?, *down));
+        }
         if q.what == What::Groups {
-            plan.by = Some(planner.part(Side::Field(q.by)));
-            plan.sums = q.sums.iter().map(|name| planner.part(Side::Field(name))).collect();
+            plan.by = Some(planner.field(&q.by)?);
+            plan.sums = q.sums.iter().map(|name| planner.field(name)).collect::<Result<_, _>>()?;
         }
         plan.take = match q.most {
             Most::All => None,
@@ -173,7 +209,33 @@ impl Plan {
             Most::Given => Some(planner.next()),
         };
         plan.skip = q.skip.then(|| planner.next());
-        plan
+        plan.given = planner.given;
+        Ok(plan)
+    }
+
+    /// Are these the values that it needs? The compiler knows that, and another computer can
+    /// send anything.
+    #[cfg_attr(not(feature = "own-server"), allow(dead_code))]
+    pub fn fits(&self, values: &[Value]) -> Result<(), String> {
+        if values.len() != self.given {
+            return Err(format!("this needs {} values, and there are {}", self.given, values.len()));
+        }
+        for (at, field) in &self.stores {
+            let right = match (&values[*at], field.kind) {
+                // What is not a number is stored as nothing.
+                (Value::Null, kind) => field.optional || kind == ColumnKind::Decimal,
+                (Value::Whole(_), ColumnKind::Whole) | (Value::Real(_), ColumnKind::Decimal) | (Value::Boolean(_), ColumnKind::Boolean) => true,
+                (Value::Text(_), kind) => !matches!(kind, ColumnKind::Whole | ColumnKind::Decimal | ColumnKind::Boolean),
+                _ => false,
+            };
+            if !right {
+                return Err(match values[*at] {
+                    Value::Null => format!("`{}` in `{}` needs a value", field.name, self.name),
+                    _ => format!("`{}` in `{}` is of another type", field.name, self.name),
+                });
+            }
+        }
+        Ok(())
     }
 
     /// The cells for these values. What the program does not know stays as it was.
@@ -412,7 +474,19 @@ pub enum Row<'a> {
 }
 
 impl Row<'_> {
-    fn view(&self, i: usize) -> View<'_> {
+    /// How many cells there are, and each of them.
+    #[cfg(feature = "own-server")]
+    pub(super) fn write(&self, out: &mut Vec<u8>) {
+        let count = match self {
+            Row::Number(_) => 1,
+            Row::Group(cells) => cells.len(),
+            Row::Item(_, columns) => 1 + columns.len(),
+        };
+        super::record::number(out, count as u64);
+        (0..count).for_each(|i| super::record::view(out, self.view(i)));
+    }
+
+    pub(super) fn view(&self, i: usize) -> View<'_> {
         match self {
             Row::Number(n) => View::Whole(*n),
             Row::Group(cells) => View::of(&cells[i]),

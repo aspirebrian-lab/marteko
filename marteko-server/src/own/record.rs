@@ -64,23 +64,35 @@ pub(super) fn write<'a>(out: &mut Vec<u8>, changes: impl IntoIterator<Item = &'a
 }
 
 pub(super) fn cells(out: &mut Vec<u8>, cells: &[Cell]) {
-    for cell in cells {
-        match cell {
-            Cell::Null => out.push(0),
-            Cell::Boolean(b) => out.push(1 + u8::from(*b)),
-            Cell::Whole(n) => {
-                out.push(3);
-                whole(out, *n);
-            }
-            Cell::Real(n) => {
-                out.push(4);
-                out.extend(n.to_le_bytes());
-            }
-            Cell::Text(t) => {
-                out.push(5);
-                text(out, t);
-            }
+    cells.iter().for_each(|cell| view(out, View::of(cell)));
+}
+
+pub(super) fn view(out: &mut Vec<u8>, view: View) {
+    match view {
+        View::Null => out.push(0),
+        View::Boolean(b) => out.push(1 + u8::from(b)),
+        View::Whole(n) => {
+            out.push(3);
+            whole(out, n);
         }
+        View::Real(n) => {
+            out.push(4);
+            out.extend(n.to_le_bytes());
+        }
+        View::Text(t) => {
+            out.push(5);
+            text(out, t);
+        }
+    }
+}
+
+pub(super) fn shape(out: &mut Vec<u8>, shape: &Shape) {
+    text(out, &shape.name);
+    number(out, shape.fields.len() as u64);
+    for field in &shape.fields {
+        text(out, &field.name);
+        let kind = KINDS.iter().position(|k| *k == field.kind).expect("all of them are there");
+        out.extend([kind as u8, u8::from(field.optional) | u8::from(field.gone) << 1]);
     }
 }
 
@@ -89,15 +101,7 @@ fn add(out: &mut Vec<u8>, change: &Change) {
         Change::Shapes(shapes) => {
             out.push(SHAPES);
             number(out, shapes.len() as u64);
-            for shape in shapes {
-                text(out, &shape.name);
-                number(out, shape.fields.len() as u64);
-                for field in &shape.fields {
-                    text(out, &field.name);
-                    let kind = KINDS.iter().position(|k| *k == field.kind).expect("all of them are there");
-                    out.extend([kind as u8, u8::from(field.optional) | u8::from(field.gone) << 1]);
-                }
-            }
+            shapes.iter().for_each(|s| shape(out, s));
         }
         Change::Put(list, item) => {
             out.push(PUT);
@@ -220,22 +224,20 @@ impl<'a> Reader<'a> {
         self.cell()
     }
 
+    pub fn shape(&mut self) -> Option<Shape> {
+        let name = self.text()?.to_string();
+        let mut fields = Vec::new();
+        for _ in 0..self.count()? {
+            let name = self.text()?.to_string();
+            let (kind, how) = (*KINDS.get(usize::from(self.byte()?))?, self.byte()?);
+            fields.push(Field { name, kind, optional: how & 1 != 0, gone: how & 2 != 0 });
+        }
+        Some(Shape { name, fields })
+    }
+
     fn change(&mut self) -> Option<Change> {
         Some(match self.byte()? {
-            SHAPES => {
-                let mut shapes = Vec::new();
-                for _ in 0..self.count()? {
-                    let name = self.text()?.to_string();
-                    let mut fields = Vec::new();
-                    for _ in 0..self.count()? {
-                        let name = self.text()?.to_string();
-                        let (kind, how) = (*KINDS.get(usize::from(self.byte()?))?, self.byte()?);
-                        fields.push(Field { name, kind, optional: how & 1 != 0, gone: how & 2 != 0 });
-                    }
-                    shapes.push(Shape { name, fields });
-                }
-                Change::Shapes(shapes)
-            }
+            SHAPES => Change::Shapes((0..self.count()?).map(|_| self.shape()).collect::<Option<_>>()?),
             PUT => {
                 let (list, id) = (self.number()? as usize, self.whole()?);
                 let count = self.count()?;

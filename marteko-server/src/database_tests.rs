@@ -64,6 +64,9 @@ enum Temp {
     Own(PathBuf),
     #[cfg(feature = "own-azure")]
     Azure(std::sync::Arc<crate::own::fake_azure::Azure>),
+    /// A server, in this program.
+    #[cfg(all(feature = "own-far", feature = "own-server"))]
+    OwnFar(crate::own::host_tests::Server),
 }
 
 fn next() -> usize {
@@ -85,6 +88,8 @@ impl Temp {
             Temp::Own(folder) => Database::open_own(folder, tables, None),
             #[cfg(feature = "own-azure")]
             Temp::Azure(azure) => Database::open_azure(&azure.address(), "ShopData", tables),
+            #[cfg(all(feature = "own-far", feature = "own-server"))]
+            Temp::OwnFar(server) => Database::open_own_far(crate::own::far::Server::new(&server.address()).unwrap(), tables),
         };
         opened.map_err(|e| e.text)
     }
@@ -144,6 +149,8 @@ impl Drop for Temp {
             Temp::Own(folder) => drop(std::fs::remove_dir_all(folder)),
             #[cfg(feature = "own-azure")]
             Temp::Azure(_) => {}
+            #[cfg(all(feature = "own-far", feature = "own-server"))]
+            Temp::OwnFar(_) => {}
         }
     }
 }
@@ -177,6 +184,8 @@ fn each() -> Vec<Temp> {
     all.push(Temp::own());
     #[cfg(feature = "own-azure")]
     all.push(Temp::Azure(crate::own::fake_azure::Azure::start()));
+    #[cfg(all(feature = "own-far", feature = "own-server"))]
+    all.push(Temp::OwnFar(crate::own::host_tests::Server::start()));
     all
 }
 

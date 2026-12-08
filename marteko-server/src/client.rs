@@ -18,7 +18,7 @@ use crate::http::{decode, end_of_head};
 use crate::wire::{self, base64, elsewhere, lock};
 
 /// More than this is not read.
-const MAX_REPLY: usize = 16 * 1024 * 1024;
+pub(crate) const MAX_REPLY: usize = 16 * 1024 * 1024;
 const MAX_HEAD: usize = 64 * 1024;
 const MAX_LINE: usize = 4 * 1024;
 /// A connection that waits for the next question keeps at most this much memory.
@@ -39,6 +39,8 @@ pub(crate) struct Ask<'a> {
     pub patience: Duration,
     /// How often it goes to another address when the other server says so. Only for GET.
     pub redirects: usize,
+    /// More than this many bytes are not read.
+    pub most: usize,
     /// Goes through the proxy that the environment names.
     pub far: bool,
 }
@@ -242,6 +244,8 @@ fn proxy(address: &Address, outside: impl Fn(&str) -> Option<String>) -> Option<
 /// A connection to another server.
 struct Line {
     on: wire::Line,
+    /// More than this many bytes of content are not read.
+    most: usize,
     /// A proxy in between wants the whole address, and perhaps a login.
     through: Option<Option<String>>,
 }
@@ -299,14 +303,18 @@ impl Line {
     fn open(address: &Address, until: Instant, far: bool) -> Result<Line, Problem> {
         let proxy = if far { proxy(address, |name| std::env::var(name).ok()) } else { None };
         let line = match proxy {
-            None => Line { on: wire::Line::open(address.host, address.port, until)?, through: None },
+            None => Line::new(wire::Line::open(address.host, address.port, until)?, None),
             Some(proxy) => Line::through(address, &proxy, until)?,
         };
         if !address.https {
             return Ok(line);
         }
         let trust = TRUST.clone().map_err(Problem::Strange)?;
-        Ok(Line { on: line.on.safe(address.host, trust)?, through: line.through })
+        Ok(Line::new(line.on.safe(address.host, trust)?, line.through))
+    }
+
+    fn new(on: wire::Line, through: Option<Option<String>>) -> Line {
+        Line { on, most: MAX_REPLY, through }
     }
 
     fn through(address: &Address, proxy: &str, until: Instant) -> Result<Line, Problem> {
@@ -314,7 +322,7 @@ impl Line {
             return strange("the proxy in the environment must start with http://");
         };
         let login = proxy.login.map(basic);
-        let mut line = Line { on: wire::Line::open(proxy.host, proxy.port, until)?, through: None };
+        let mut line = Line::new(wire::Line::open(proxy.host, proxy.port, until)?, None);
         if !address.https {
             line.through = Some(login);
             return Ok(line);
@@ -367,7 +375,7 @@ impl Line {
                 }
                 return strange("the reply does not end");
             }
-            if length > MAX_REPLY - all.len() {
+            if length > self.most - all.len() {
                 return Err(Problem::TooMuch);
             }
             all.extend_from_slice(self.next(length)?);
@@ -405,7 +413,7 @@ impl Line {
         } else if head.pieces {
             self.pieces()?
         } else if let Some(length) = head.length {
-            if length > MAX_REPLY {
+            if length > self.most {
                 return Err(Problem::TooMuch);
             }
             self.next(length)?.to_vec()
@@ -418,7 +426,7 @@ impl Line {
                     Err(e) if e.kind() == ErrorKind::UnexpectedEof && e.get_ref().is_none() => break,
                     more => more?,
                 }
-                if self.there().len() > MAX_REPLY {
+                if self.there().len() > self.most {
                     return Err(Problem::TooMuch);
                 }
             }
@@ -573,6 +581,7 @@ impl Ask<'_> {
         let mut out = out.into_bytes();
         out.extend_from_slice(body);
 
+        line.most = self.most;
         line.stream.wire().until = self.until;
         line.clear(KEEP_SPACE);
         line.stream.send(&out)?;

@@ -152,6 +152,9 @@ enum From {
     /// In this program. A connection costs nothing there.
     #[cfg(feature = "own")]
     Own(Arc<own::Store>),
+    /// MartekoDB on another computer. `client.rs` keeps the connections.
+    #[cfg(feature = "own-far")]
+    OwnFar(Arc<own::far::Server>),
 }
 
 const MEMORY: &str = ":memory:";
@@ -346,7 +349,12 @@ impl Database {
             }
             #[cfg(feature = "own-azure")]
             Place::MartekoAzure(address) => Database::open_azure(address, name, tables).unwrap_or_else(|e| stop(name.into(), e)),
-            #[cfg(not(all(feature = "postgres", feature = "sqlserver", feature = "mongodb", feature = "own-azure")))]
+            #[cfg(feature = "own-far")]
+            Place::MartekoFar(address) => own::far::Server::new(address)
+                .map_err(Trouble::from)
+                .and_then(|server| Database::open_own_far(server, tables))
+                .unwrap_or_else(|e| stop(name.into(), e)),
+            #[cfg(not(all(feature = "postgres", feature = "sqlserver", feature = "mongodb", feature = "own-azure", feature = "own-far")))]
             _ => stop(name.into(), "this program was made without that kind of database".to_string().into()),
         }
     }
@@ -382,18 +390,36 @@ impl Database {
 
     #[cfg(feature = "own")]
     pub(crate) fn open_own(folder: &Path, tables: &[Table], memory: Option<usize>) -> Done<Database> {
-        Database::fill_own(own::Store::open(folder, tables, memory)?)
+        Database::fill_own(own::Store::open(folder, tables, memory)?, tables)
     }
 
     #[cfg(feature = "own-azure")]
     pub(crate) fn open_azure(address: &str, name: &str, tables: &[Table]) -> Done<Database> {
-        patiently("Azure", || own::Store::open_azure(address, name, tables).and_then(Database::fill_own))
+        patiently("Azure", || own::Store::open_azure(address, name, tables).and_then(|opened| Database::fill_own(opened, tables)))
+    }
+
+    #[cfg(feature = "own-far")]
+    pub(crate) fn open_own_far(server: own::far::Server, tables: &[Table]) -> Done<Database> {
+        let server = Arc::new(server);
+        patiently(server.place(), || {
+            let new = server.lists(tables, None)?;
+            if new.is_empty() {
+                return Ok(());
+            }
+            let mut link = Link::OwnFar(Box::new(own::far::Connection::collecting(&server)));
+            tables.iter().filter(|t| new.iter().any(|n| n == t.name)).try_for_each(|table| start(&mut link, table))?;
+            if let Link::OwnFar(first) = &link {
+                server.lists(tables, Some(first))?;
+            }
+            Ok(())
+        })?;
+        Ok(Database(Arc::new(Inner { dialect: Dialect::Marteko, from: From::OwnFar(server) })))
     }
 
     #[cfg(feature = "own")]
-    fn fill_own(own::Opened { store, unit, new }: own::Opened) -> Done<Database> {
+    fn fill_own(own::Opened { store, unit, new }: own::Opened, tables: &[Table]) -> Done<Database> {
         let mut link = Link::Own(unit);
-        new.into_iter().try_for_each(|table| start(&mut link, table))?;
+        new.into_iter().try_for_each(|at| start(&mut link, &tables[at]))?;
         link.commit()?;
         Ok(Database(Arc::new(Inner { dialect: Dialect::Marteko, from: From::Own(store) })))
     }
@@ -436,6 +462,8 @@ impl Database {
             }
             #[cfg(feature = "own")]
             From::Own(store) => Ok(Link::Own(own::Connection::new(store))),
+            #[cfg(feature = "own-far")]
+            From::OwnFar(server) => Ok(Link::OwnFar(Box::new(own::far::Connection::new(server)))),
         }
     }
 
@@ -457,10 +485,16 @@ impl Database {
             }
             #[cfg(feature = "own")]
             From::Own(_) => drop(link),
+            #[cfg(feature = "own-far")]
+            From::OwnFar(_) => drop(link),
         }
     }
 
     fn is_far(&self) -> bool {
+        #[cfg(feature = "own-far")]
+        if matches!(self.0.from, From::OwnFar(_)) {
+            return true;
+        }
         #[cfg(feature = "far")]
         return matches!(self.0.from, From::Far { .. });
         #[cfg(not(feature = "far"))]
@@ -681,6 +715,7 @@ fn set_up(mut link: Link, tables: &[Table]) -> Done<Link> {
 }
 
 #[cfg(feature = "far")]
+#[cfg_attr(not(any(feature = "postgres", feature = "sqlserver", feature = "mongodb")), allow(unused_variables))]
 pub(crate) fn open_link(address: &Address, dialect: Dialect) -> Done<Link> {
     match dialect {
         #[cfg(feature = "postgres")]

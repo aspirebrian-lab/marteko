@@ -128,6 +128,7 @@ impl Container {
             until: Instant::now() + PATIENCE,
             patience: Duration::from_secs(10),
             redirects: 0,
+            most: crate::client::MAX_REPLY,
             far: true,
         };
         // The address can have a key in it, and no `Problem` shows it.

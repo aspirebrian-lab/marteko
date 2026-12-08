@@ -8,7 +8,7 @@ use super::numbers::Numbers;
 use super::part::{self, Key, Load, Map, Place, Stop, weight};
 use super::tree::{self, Tree};
 use super::view::Seen;
-use crate::question::{ColumnKind, Table, Value};
+use crate::question::{ColumnKind, Value};
 
 #[derive(Clone, Debug, PartialEq)]
 pub(super) enum Cell {
@@ -142,14 +142,15 @@ pub(super) struct State {
     pub logins: Tree<Box<str>, Login>,
     /// Another one when the lists look different. So a plan that has this number is right.
     pub number: u64,
+    /// Another one after every unit that is stored, so what someone saw is still the same.
+    /// Always 0 in the cloud: another server can change it too.
+    pub version: u64,
     /// About how many bytes of memory what is fresh needs.
     pub weight: usize,
     /// What the program searches by, in every list.
-    searches: Vec<(&'static str, Searches)>,
+    searches: Vec<(String, Vec<Vec<String>>)>,
     pub numbers: Numbers,
 }
-
-type Searches = &'static [&'static [&'static str]];
 
 impl Default for State {
     fn default() -> State {
@@ -171,7 +172,7 @@ pub(super) enum Before {
 
 impl State {
     pub fn with(numbers: Numbers) -> State {
-        State { lists: Vec::new(), logins: Tree::default(), number: next_number(), weight: 0, searches: Vec::new(), numbers }
+        State { lists: Vec::new(), logins: Tree::default(), number: next_number(), version: 0, weight: 0, searches: Vec::new(), numbers }
     }
 
     /// Makes one change. `before` gets what is needed to undo it.
@@ -273,8 +274,8 @@ impl State {
 
     /// From now on, it can search by what these need. Not yet in the parts that have no such
     /// index: see [`List::missing`].
-    pub fn search_by(&mut self, tables: &[Table]) {
-        self.searches = tables.iter().map(|t| (t.name, t.indexes)).collect();
+    pub fn search_by(&mut self, searches: Vec<(String, Vec<Vec<String>>)>) {
+        self.searches = searches;
         self.number = next_number();
         self.make_indexes();
     }
@@ -289,9 +290,9 @@ impl State {
 
     fn make_indexes(&mut self) {
         for list in &mut self.lists {
-            let searches = self.searches.iter().find(|(name, _)| list.shape.name == *name).map_or(&[][..], |(_, s)| *s);
-            let search = |names: &&'static [&'static str]| Search {
-                names: names.iter().map(|n| n.to_string()).collect(),
+            let searches = self.searches.iter().find(|(name, _)| list.shape.name == *name).map_or(&[][..], |(_, s)| s);
+            let search = |names: &Vec<String>| Search {
+                names: names.clone(),
                 fields: names.iter().filter_map(|n| list.shape.position(n)).collect(),
             };
             list.search_by(searches.iter().map(search).collect());

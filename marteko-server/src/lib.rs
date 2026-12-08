@@ -28,6 +28,8 @@
 
 // Without a database nobody stores or logs in, and some parts have nothing to do.
 #![cfg_attr(not(any(windows, feature = "database")), allow(dead_code))]
+// The same for what only other databases far away need.
+#![cfg_attr(all(feature = "own-far", not(any(feature = "postgres", feature = "sqlserver", feature = "mongodb"))), allow(dead_code))]
 
 #[cfg(feature = "azure")]
 mod azure;
@@ -98,7 +100,7 @@ mod tests;
 mod threads;
 mod together;
 mod trace;
-#[cfg(feature = "mongodb")]
+#[cfg(any(feature = "mongodb", feature = "own-far"))]
 mod turns;
 #[cfg(feature = "net")]
 mod wire;
@@ -135,6 +137,14 @@ pub use place::Place;
 pub use settings::{Secret, Setting, SettingType, Settings};
 #[cfg(any(windows, feature = "database"))]
 pub use link::Row;
+/// MartekoDB as a server.
+#[cfg(feature = "own-server")]
+pub mod martekodb {
+    pub use crate::http::{allow_body, listen};
+    pub use crate::own::host::{Asked, Home, Host, Seen, Words};
+    pub use crate::own::query::{Query, Term, Want};
+    pub use crate::own::wire::kind_name;
+}
 #[cfg(any(windows, feature = "database"))]
 pub use question::{Column, ColumnKind, Compare, Most, Question, Side, Table, Test, Value, What};
 
