@@ -345,7 +345,9 @@
     exports.marteko_main();
     if (hasPages) {
       document.addEventListener("click", followLink);
-      window.addEventListener("popstate", () => go(location.pathname));
+      window.addEventListener("popstate", () => {
+        if (!go(location.pathname)) location.reload();
+      });
     }
     document.documentElement.dataset.marteko = "ready";
   }

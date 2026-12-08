@@ -329,7 +329,7 @@ pub struct Program {
     pub about: Option<(String, Token)>,
     /// `part Menu with Text title`: something that pages can use.
     pub part: Option<(String, Token)>,
-    pub part_inputs: Vec<Field>,
+    pub screen_inputs: Vec<Field>,
     /// `show` and what is on the screen.
     pub show: Option<(Token, Vec<ViewNode>)>,
     /// `listen to` blocks: live events from a server.
@@ -894,18 +894,36 @@ pub fn parse(lines: &[Line]) -> Result<Program, Error> {
             c.next();
             let (name, tok) = c.type_name()?;
             if c.eat_word("at") {
-                program.address = Some(c.fixed_text("the address of the page, like `\"/docs/lists\"`")?);
+                let (parts, tok) = c.address_parts()?;
+                if parts.iter().any(|part| matches!(part, PathPart::Text(text) if text.contains(['{', '}']))) {
+                    return Err(tok_error(&tok, "an address has letters, digits, `-`, `_` and `/`, with inputs like `{id}`"));
+                }
+                let address = parts.into_iter().map(|part| match part {
+                    PathPart::Text(text) => text,
+                    PathPart::Input(name, _) => format!("{{{name}}}"),
+                }).collect();
+                program.address = Some((address, tok));
             }
             c.end().map_err(|e| e.help("a page can have an address: `page Lists at \"/docs/lists\"`"))?;
             one_screen(&program, first)?;
             program.page = Some((name, tok));
+            i += 1;
+        } else if program.page.is_some() && first.is("input") {
+            let mut c = Cursor::new(&line.tokens, line.number);
+            c.next();
+            c.expect(&Tok::Colon, "`:` after `input`")?;
+            if !program.screen_inputs.is_empty() {
+                return Err(tok_error(first, "a page has only one `input:` line"));
+            }
+            program.screen_inputs = c.typed_names("the name of a route input")?;
+            c.end()?;
             i += 1;
         } else if first.is("part") && second_is_type(line) {
             let mut c = Cursor::new(&line.tokens, line.number);
             c.next();
             let part = c.type_name()?;
             if c.eat_word("with") {
-                program.part_inputs = c.typed_names("a name for what the part gets")?;
+                program.screen_inputs = c.typed_names("a name for what the part gets")?;
             }
             c.end().map_err(|e| e.help("say what it gets with `with`: `part Example with Text name`"))?;
             one_screen(&program, first)?;
@@ -1611,27 +1629,8 @@ fn parse_answer(lines: &[Line], i: &mut usize) -> Result<Answer, Error> {
             "a page asks with `load`, sends with `post`, and stays up to date with `listen to`; write `answer load \"/api/channels\"`",
         ));
     };
-    let Some((tok, Tok::Str(parts))) = c.peek().map(|t| (t.clone(), &t.tok)) else {
-        return Err(c
-            .error("expected an address here")
-            .help("write it in quotes, like `answer load \"/api/channels\"`"));
-    };
-    c.next();
+    let (path, tok) = c.address_parts()?;
     c.end()?;
-    let mut path = Vec::new();
-    for part in parts {
-        path.push(match part {
-            StrPart::Text(t) => PathPart::Text(t.clone()),
-            StrPart::Expr(toks) => {
-                let mut inner = Cursor::new(toks, header.number);
-                let (name, tok) = inner.name("the name of an input")?;
-                inner.end().map_err(|e| {
-                    e.help("between { and } is only the name of an input, like `{channel}`")
-                })?;
-                PathPart::Input(name, tok)
-            }
-        });
-    }
     *i += 1;
     // `actions::number` gives it a number that no other block has.
     let name = ("__answer".to_string(), tok.clone());
@@ -2096,7 +2095,7 @@ fn parse_view_line(lines: &[Line], i: &mut usize) -> Result<ViewNode, Error> {
             if c.eat_word("with") {
                 loop {
                     let (name, tok) = c.name("a property, like `class`").map_err(|e| e.help("write `with class \"card\"` or `with placeholder \"Message\"`"))?;
-                    let value = if name == "style" {
+                    let value = if name == "style" && to.is_none() {
                         let (w, wtok) = c.word_any().map_err(|e| e.help("write `with style primary`, `ghost` or `danger`"))?;
                         PropValue::Word(w, wtok)
                     } else {
@@ -2995,6 +2994,27 @@ impl<'a> Cursor<'a> {
                 return Ok(fields);
             }
         }
+    }
+
+    /// An address template contains literal text and named inputs.
+    fn address_parts(&mut self) -> Result<(Vec<PathPart>, Token), Error> {
+        let Some((tok, Tok::Str(parts))) = self.peek().map(|t| (t.clone(), &t.tok)) else {
+            return Err(self.error("expected an address in quotes"));
+        };
+        let mut path = Vec::new();
+        for part in parts {
+            path.push(match part {
+                StrPart::Text(text) => PathPart::Text(text.clone()),
+                StrPart::Expr(tokens) => {
+                    let mut inner = Cursor::new(tokens, tok.line);
+                    let (name, tok) = inner.name("the name of an input")?;
+                    inner.end().map_err(|e| e.help("between { and } is only the name of an input, like `{id}`"))?;
+                    PathPart::Input(name, tok)
+                }
+            });
+        }
+        self.next();
+        Ok((path, tok))
     }
 
     /// A text without values in it.

@@ -1178,7 +1178,28 @@ show
 - `code` shows an example in colours. The compiler checks it: it must be a whole program.
   `code with file "shop.mko"` also shows the name, and files next to each other are one program.
   For other text there is `pre "..."`.
-- An address with a value in it, like `/pens/3`, does not work yet.
+
+### Values in page addresses
+
+```text
+page PenDetails at "/pens/{id}"
+input: Number id
+
+show
+    title "Pen details"
+    paragraph "Pen {id}"
+```
+
+In another page, write `link "View pen 3" to PenDetails with id 3`. Each
+placeholder occupies a whole path segment and needs a matching `Number` input.
+The compiler checks the link. Fixed addresses take precedence.
+
+`marteko build` still renders fixed pages to HTML. Pages with inputs open in the
+browser from `dist/__marteko_route.html`. The generated Azure Static Web Apps
+configuration rewrites missing page addresses to that file. If you supply your
+own configuration or use another host, add the same fallback, preserving the
+requested URL and excluding API and asset requests. The browser shows the
+app's not-found view for an invalid address served through the fallback.
 
 [`website/`](website) is the site of Marteko, and it is made like this.
 

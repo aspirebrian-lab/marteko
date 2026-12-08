@@ -101,7 +101,20 @@ fn between(text: &str, start: &str, end: &str) -> Option<(usize, usize)> {
 
 /// For `marteko build`: writes [`pages`] into a folder that has an `index.html`.
 pub fn write_pages(folder: &std::path::Path, all: &'static [Page]) -> std::io::Result<()> {
+    write_pages_with_routes(folder, all, &[])
+}
+
+/// Writes fixed pages and, when needed, the browser entry point for routes with inputs.
+#[doc(hidden)]
+pub fn write_pages_with_routes(
+    folder: &std::path::Path, all: &'static [Page], routes: &'static [router::Route],
+) -> std::io::Result<()> {
     let template = std::fs::read_to_string(folder.join("index.html"))?;
+    if !routes.is_empty() {
+        let shell = folder.join("__marteko_route.html");
+        let mut file = std::fs::OpenOptions::new().write(true).create_new(true).open(shell)?;
+        std::io::Write::write_all(&mut file, template.as_bytes())?;
+    }
     for (name, html) in pages(&template, all) {
         let file = folder.join(name);
         std::fs::create_dir_all(file.parent().expect("it is in the folder"))?;

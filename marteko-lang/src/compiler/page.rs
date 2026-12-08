@@ -104,7 +104,9 @@ impl Compiler {
     /// For editors: something that a page or a part keeps, or that a part got.
     fn kept(&self, name: &str, var: Var) -> Var {
         let note = match &self.screen {
-            _ if self.given.iter().any(|g| g == name) => "given to the part",
+            screen if self.given.iter().any(|g| g == name) => {
+                if screen.starts_with("part ") { "given to the part" } else { "from the page address" }
+            }
             screen if screen.starts_with("part ") => "kept by the part",
             _ => "kept by the page",
         };
@@ -792,9 +794,12 @@ impl Compiler {
         }
 
         if let Some((page, tok)) = to {
-            code.push_str(&self.link_to(tag, page, tok)?);
+            code = self.link_to(code, tag, page, tok, props)?;
         }
         for prop in props {
+            if to.as_ref().is_some_and(|(page, _)| self.is_route_input(page, &prop.name)) {
+                continue;
+            }
             code.push_str(&self.prop(tag, prop)?);
         }
 

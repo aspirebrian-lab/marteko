@@ -1,0 +1,8 @@
+page Pen at "/pens/{id}"
+input: Number id
+
+show
+    title "Pen details"
+    paragraph "Pen {id}"
+    link "Current pen" to Pen with id id
+    link "Next pen" to Pen with id id + 1

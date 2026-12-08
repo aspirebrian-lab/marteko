@@ -8,7 +8,7 @@ use crate::config::{Config, files_in};
 
 const AZURE_CONFIG: &str = r#"{
   "trailingSlash": "never",
-{404}  "mimeTypes": { ".wasm": "application/wasm" },
+{404}{routes}  "mimeTypes": { ".wasm": "application/wasm" },
   "globalHeaders": {
     "X-Content-Type-Options": "nosniff",
     "Referrer-Policy": "strict-origin-when-cross-origin",
@@ -28,7 +28,13 @@ fn azure_config(dist: &Path) -> std::io::Result<()> {
     } else {
         ""
     };
-    std::fs::write(path, AZURE_CONFIG.replace("{404}", rewrite))
+    let routes = if dist.join("__marteko_route.html").is_file() {
+        r#"  "navigationFallback": { "rewrite": "/__marteko_route.html", "exclude": ["/api", "/api/*", "/.auth", "/.auth/*", "/*.{css,js,mjs,wasm,json,xml,txt,png,jpg,jpeg,webp,svg,gif,ico,woff,woff2,ttf,otf,webmanifest}"] },
+"#
+    } else {
+        ""
+    };
+    std::fs::write(path, AZURE_CONFIG.replace("{404}", rewrite).replace("{routes}", routes))
 }
 
 /// Makes sure Rust can compile for the browser. Quick when it already can.
@@ -167,11 +173,20 @@ mod tests {
         assert!(defaults.contains(r#"".wasm": "application/wasm""#));
         assert!(defaults.contains("Content-Security-Policy"));
         assert!(!defaults.contains("responseOverrides"));
+        assert!(!defaults.contains("navigationFallback"));
 
         std::fs::remove_file(&path).unwrap();
         std::fs::write(dist.join("404.html"), "<h1>Page not found</h1>").unwrap();
         azure_config(&dist).unwrap();
         assert!(std::fs::read_to_string(&path).unwrap().contains(r#""rewrite": "/404.html""#));
+
+        std::fs::remove_file(&path).unwrap();
+        let shell = dist.join("__marteko_route.html");
+        std::fs::write(&shell, "<div id=\"app\"></div>").unwrap();
+        azure_config(&dist).unwrap();
+        let generated = std::fs::read_to_string(&path).unwrap();
+        assert!(generated.contains(r#""navigationFallback": { "rewrite": "/__marteko_route.html""#));
+        assert!(generated.contains(r#""/api/*""#));
 
         let custom = r#"{ "trailingSlash": "always" }"#;
         std::fs::write(&path, custom).unwrap();
@@ -179,6 +194,7 @@ mod tests {
         assert_eq!(std::fs::read_to_string(&path).unwrap(), custom);
         std::fs::remove_file(&path).unwrap();
         std::fs::remove_file(dist.join("404.html")).unwrap();
+        std::fs::remove_file(shell).unwrap();
         std::fs::remove_dir(&dist).unwrap();
     }
 

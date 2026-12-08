@@ -4,7 +4,7 @@
 //! functions, what it shows) is in `page.rs`; what they have to do with each other is here.
 
 use super::*;
-use crate::parser::{Field, ViewNode};
+use crate::parser::{Field, Prop, PropValue, ViewNode};
 
 /// What others need to know about a page or a part.
 pub(super) struct Screen {
@@ -28,11 +28,16 @@ fn address(p: &Program) -> &str {
     p.address.as_ref().map_or(START, |(a, _)| a)
 }
 
+fn parameter(segment: &str) -> Option<&str> {
+    segment.strip_prefix('{')?.strip_suffix('}')
+}
+
 /// Checks which files are pages and parts. Returns true for an app with pages.
 pub(super) fn check_files(programs: &[(String, Program)]) -> Result<bool, Error> {
     let (start_file, start) = &programs[0];
     let mut names: HashMap<&str, &str> = HashMap::new();
     let mut addresses: HashMap<&str, &str> = HashMap::new();
+    let mut routes = HashMap::new();
     for (file, p) in programs {
         let own = (|| {
             let Some((name, tok)) = p.screen() else {
@@ -67,6 +72,12 @@ pub(super) fn check_files(programs: &[(String, Program)]) -> Result<bool, Error>
             }
             if let Some((a, tok)) = &p.address {
                 check_address(a, tok)?;
+                if a.contains('{') {
+                    let shape = a.split('/').map(|s| if parameter(s).is_some() { "{}" } else { s }).collect::<Vec<_>>().join("/");
+                    if let Some(other) = routes.insert(shape, file) {
+                        return Err(tok_err(tok, format!("this route has the same pattern as {other}")));
+                    }
+                }
             }
             if let Some(other) = addresses.insert(address(p), file) {
                 let tok = p.address.as_ref().map_or(tok, |(_, tok)| tok);
@@ -97,7 +108,7 @@ pub(super) fn check_files(programs: &[(String, Program)]) -> Result<bool, Error>
 }
 
 fn check_address(address: &str, tok: &Token) -> Result<(), Error> {
-    let good = |c: char| c.is_ascii_alphanumeric() || "-_/.".contains(c);
+    let good = |c: char| c.is_ascii_alphanumeric() || "-_/.{}".contains(c);
     let wrong = if !address.starts_with('/') {
         "an address starts with `/`"
     } else if address != START && address.ends_with('/') || address.contains("//") {
@@ -106,6 +117,12 @@ fn check_address(address: &str, tok: &Token) -> Result<(), Error> {
         "an address has letters, digits, `-`, `_` and `/`"
     } else if address == "/api" || address.starts_with("/api/") {
         "everything below `/api` goes to your server"
+    } else if address == "/__marteko_route.html" {
+        "this address is reserved for the page router"
+    } else if address.split('/').any(|s| s.contains(['{', '}']) && !parameter(s).is_some_and(|p| {
+        !p.is_empty() && p.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+    })) {
+        "a route input must be a whole part of the address, like `/pens/{id}`"
     } else {
         return Ok(());
     };
@@ -174,8 +191,28 @@ impl Compiler {
     pub(super) fn learn_screens(&mut self, programs: &[(String, Program)]) -> Result<(), Error> {
         for (file, p) in programs {
             let Some((name, _)) = p.screen() else { continue };
-            let inputs = self.fields(&p.part_inputs, "input").map_err(|e| e.in_file(file))?;
-            for (Field { tok, .. }, (_, ty)) in p.part_inputs.iter().zip(&inputs) {
+            let inputs = self.fields(&p.screen_inputs, "input").map_err(|e| e.in_file(file))?;
+            if p.page.is_some() {
+                let mut seen = HashSet::new();
+                let at = p.address.as_ref().map_or_else(|| &p.page.as_ref().unwrap().1, |(_, tok)| tok);
+                for name in address(p).split('/').filter_map(parameter) {
+                    if !seen.insert(name) {
+                        return Err(tok_err(at, format!("`{name}` occurs twice in the address")).in_file(file));
+                    }
+                    if !inputs.iter().any(|(input, _)| input == name) {
+                        return Err(tok_err(at, format!("the address needs an `input: Number {name}`")).in_file(file));
+                    }
+                }
+                for (field, (_, ty)) in p.screen_inputs.iter().zip(&inputs) {
+                    if !seen.contains(field.name.as_str()) {
+                        return Err(tok_err(&field.tok, format!("`{}` is not in the page address", field.name)).in_file(file));
+                    }
+                    if *ty != Type::Number {
+                        return Err(tok_err(&field.tok, "a page address input must be a Number").in_file(file));
+                    }
+                }
+            }
+            for (Field { tok, .. }, (_, ty)) in p.screen_inputs.iter().zip(&inputs) {
                 if self.has_class(ty) {
                     return Err(tok_err(tok, "a part cannot get a class yet")
                         .help("give it data: a `type`, texts, numbers or lists")
@@ -192,6 +229,7 @@ impl Compiler {
     pub(super) fn screens(&mut self, programs: &[(String, Program)]) -> Result<String, Error> {
         let mut out = String::new();
         let mut pages = Vec::new();
+        let mut routes = Vec::new();
         for (i, (file, p)) in programs.iter().enumerate() {
             let Some((name, _)) = p.screen() else { continue };
             self.file.clone_from(file);
@@ -200,19 +238,31 @@ impl Compiler {
             self.page_functions = self.functions_of.remove(file).unwrap_or_default();
             self.state.clear();
             self.loaded.clear();
-            self.given = p.part_inputs.iter().map(|f| f.name.clone()).collect();
+            self.given = p.screen_inputs.iter().map(|f| f.name.clone()).collect();
             let inputs = self.screens[name].inputs.clone();
             let code = self.page(p, &show_name(name), &inputs).map_err(|e| e.in_file(file));
             out.push_str(&self.tolerate(code)?);
             if p.page.is_some() {
                 let title = if address(p) == START { None } else { p.show.as_ref().and_then(|(_, nodes)| title(nodes)) };
-                pages.push(format!(
+                if inputs.is_empty() {
+                    pages.push(format!(
                     "    ::marteko::router::Page {{ path: {:?}, title: {:?}, about: {:?}, show: {} }},\n",
                     address(p),
                     title.unwrap_or(""),
                     p.about.as_ref().map_or("", |(about, _)| about),
                     show_name(name),
-                ));
+                    ));
+                } else {
+                    let keys: Vec<_> = address(p).split('/').filter_map(parameter).collect();
+                    let args: Vec<_> = inputs.iter().map(|(input, _)| {
+                        let at = keys.iter().position(|key| *key == input).expect("checked route input");
+                        format!("::marteko::signal(values[{at}])")
+                    }).collect();
+                    routes.push(format!(
+                        "    ::marteko::router::Route {{ path: {:?}, title: {:?}, show: |values| {}({}) }},\n",
+                        address(p), title.unwrap_or(""), show_name(name), args.join(", ")
+                    ));
+                }
             }
         }
         self.given.clear();
@@ -220,10 +270,11 @@ impl Compiler {
             out,
             "/// Every page, with its address.\n\
              pub static __PAGES: [::marteko::router::Page; {}] = [\n{}];\n\n\
-             pub fn __marteko_app() -> ::marteko::View {{\n    ::marteko::router::pages(&__PAGES)\n}}\n\n\
+             pub static __ROUTES: [::marteko::router::Route; {}] = [\n{}];\n\n\
+             pub fn __marteko_app() -> ::marteko::View {{\n    ::marteko::router::pages_with_routes(&__PAGES, &__ROUTES)\n}}\n\n\
              ::marteko::main!(__marteko_app);\n",
             pages.len(),
-            pages.concat()
+            pages.concat(), routes.len(), routes.concat()
         )
         .unwrap();
         Ok(out)
@@ -249,17 +300,49 @@ impl Compiler {
     }
 
     /// `link "Next" to Queries`: its address, and a mark when you are there.
-    pub(super) fn link_to(&mut self, tag: &str, page: &str, tok: &Token) -> Result<String, Error> {
+    pub(super) fn link_to(&mut self, code: String, tag: &str, page: &str, tok: &Token, props: &[Prop]) -> Result<String, Error> {
         if tag != "a" {
             return Err(tok_err(tok, "only a `link` can go to a page").help(format!("write `link \"...\" to {page}`")));
         }
         let Some(screen) = self.screens.get(page).filter(|s| !s.part) else {
             return Err(self.unknown_screen(page, tok, false));
         };
-        let a = &screen.address;
+        let a = screen.address.clone();
+        if !screen.inputs.is_empty() {
+            if let Some(prop) = props.iter().find(|prop| prop.name == "href" && !self.is_route_input(page, "href")) {
+                return Err(tok_err(&prop.tok, "a link to a page with inputs gets its href from the page address"));
+            }
+            let mut args = Vec::new();
+            for name in a.split('/').filter_map(parameter) {
+                let mut matches = props.iter().filter(|prop| prop.name == name);
+                let Some(prop) = matches.next() else {
+                    return Err(tok_err(tok, format!("a link to {page} needs `with {name} ...`")));
+                };
+                if let Some(duplicate) = matches.next() {
+                    return Err(tok_err(&duplicate.tok, format!("`{name}` is given twice")));
+                }
+                let PropValue::Expr(value) = &prop.value else {
+                    return Err(tok_err(&prop.tok, "a route input needs a Number"));
+                };
+                if prop.when.is_some() {
+                    return Err(tok_err(&prop.tok, "a route input cannot have `when`"));
+                }
+                args.push(self.expect(value, &Type::Number)?);
+            }
+            let pattern = a.split('/').map(|s| if parameter(s).is_some() { "{}" } else { s }).collect::<Vec<_>>().join("/");
+            let (cap, _) = self.capture();
+            return Ok(format!(
+                "{{ {cap}let __href = ::marteko::follow(move || format!({pattern:?}, {})); {code}.attr(\"href\", __href).attr(\"aria-current\", ::marteko::reactive(move || __href.with(|href| ::marteko::router::is_here(href)).then_some(\"page\"))) }}",
+                args.join(", ")
+            ));
+        }
         Ok(format!(
-            ".attr(\"href\", {a:?}).attr(\"aria-current\", ::marteko::reactive(|| ::marteko::router::is_here({a:?}).then_some(\"page\")))"
+            "{code}.attr(\"href\", {a:?}).attr(\"aria-current\", ::marteko::reactive(|| ::marteko::router::is_here({a:?}).then_some(\"page\")))"
         ))
+    }
+
+    pub(super) fn is_route_input(&self, page: &str, name: &str) -> bool {
+        self.screens.get(page).is_some_and(|s| !s.part && s.inputs.iter().any(|(n, _)| n == name))
     }
 
     /// `use Example with name "Lists"`. What it gets stays the same as what was given.

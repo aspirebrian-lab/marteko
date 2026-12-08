@@ -179,9 +179,10 @@ impl Index {
                 Some(key) => Some((key.as_str(), if p.part.is_some() { "kept by the part" } else { "kept by the page" })),
                 None => None,
             };
-            for f in &p.part_inputs {
+            for f in &p.screen_inputs {
                 let key = format!("{}.{}", screen.as_deref().unwrap_or(""), f.name);
-                self.describe(key, &f.tok, show(f), "given to the part".into());
+                let note = if p.part.is_some() { "given to the part" } else { "from the page address" };
+                self.describe(key, &f.tok, show(f), note.into());
             }
             if let Some((owner, note)) = keeper {
                 for stmt in &p.main {

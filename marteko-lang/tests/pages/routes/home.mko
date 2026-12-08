@@ -1,0 +1,9 @@
+page Home
+Number chosen = 3
+
+show
+    title "Pens"
+    link "Chosen pen" to Pen with id chosen, class "chosen"
+    button "Choose another"
+        when clicked
+            set chosen to 8

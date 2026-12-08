@@ -62,6 +62,21 @@ show
                             link "Pens" to Home
                             link "Contact" to Contact
             paragraph "A page at /404 is for every address that does not exist. You can put files in folders, like pages and parts."
+            heading "Values in an address"
+            section with class "files"
+                code with file "home.mko"
+                    page Home
+
+                    show
+                        link "View pen 3" to PenDetails with id 3
+                code with file "pen.mko"
+                    page PenDetails at "/pens/{id}"
+                    input: Number id
+
+                    show
+                        title "Pen details"
+                        paragraph "Pen {id}"
+            paragraph "The browser reads id from the address. It must be a whole number, and the compiler checks the value in each link."
             heading "Parts"
             paragraph "A part is a piece that you use more than once. It can get values, and it can keep its own."
             section with class "files"
@@ -111,6 +126,6 @@ show
             heading "Show code"
             paragraph "This site does that with the word code, and what is below it. Marteko gives it colours, and checks that the example works."
             heading "Put it online"
-            paragraph "The command marteko build makes the folder dist. Every page is a real HTML file in it, so it is there at once, and search engines can read it. Any web server can show that folder."
+            paragraph "The command marteko build makes the folder dist. Pages with fixed addresses have their own HTML files. When a page has inputs, the browser opens it through __marteko_route.html. The generated Azure configuration handles direct visits. On another host, add a rewrite to that file for page requests without a matching file."
             link "Next: servers" to Servers with class "next"
     use Foot

@@ -1,0 +1,4 @@
+page FirstPen at "/pens/1"
+
+show
+    title "First pen"

@@ -172,6 +172,26 @@ fn charts_follow_the_pages_list() {
 }
 
 #[test]
+fn links_to_pages_with_inputs() {
+    runs("routes", &["routes/home.mko", "routes/pen.mko", "routes/fixed.mko"], "routes_test.rs");
+}
+
+#[test]
+fn page_route_diagnostics() {
+    let page = "page Pen at \"/pens/{id}\"\ninput: Number id\nshow\n    paragraph id";
+    let home = "page Home\nshow\n    link \"Pen\" to Pen";
+    assert!(app_error(&[home, page]).contains("needs `with id"));
+    let wrong = format!("{home} with id \"3\"");
+    assert!(app_error(&[&wrong, page]).contains("Number"));
+    let wrong = page.replace("Number id", "Text id");
+    assert!(app_error(&[home, &wrong]).contains("a page address input must be a Number"));
+    let duplicate = page.replace("page Pen", "page Other").replace("{id}", "{other}").replace(" id", " other");
+    assert!(app_error(&[home, page, &duplicate]).contains("same pattern"));
+    let change = format!("{page}\n    button \"Change\"\n        when clicked\n            set id to 4");
+    assert!(app_error(&[&format!("{home} with id 3"), &change]).contains("comes from the page address"));
+}
+
+#[test]
 fn charts_require_numeric_fields() {
     let source = "type Sample\n    Text name\n    Number x\npage Home\nList of Sample samples = empty list\nshow\n";
     let bad_series = format!("{source}    bar chart of samples\n        across name\n        bar \"Series\" with name");
@@ -221,7 +241,8 @@ fn rules_for_more_pages() {
         ("/a b", "letters, digits"),
         ("/api/x", "goes to your server"),
         ("/\\{id\\}", "letters, digits"),
-        ("/{id}", "fixed text"),
+        ("/{id}", "needs an `input: Number id`"),
+        ("/pens/pen-{id}", "must be a whole part"),
     ] {
         let page = lists.replace("/lists", address);
         check(&[&format!("{home}Home"), &page], wanted);

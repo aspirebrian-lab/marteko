@@ -151,6 +151,9 @@ impl Compiler {
             && self.given.iter().any(|g| g == n)
             && self.lookup(n).is_some_and(|v| v.signal)
         {
+            if self.screen.starts_with("page ") {
+                return Err(err(target, format!("`{n}` comes from the page address and cannot change here")));
+            }
             return Err(err(target, format!("`{n}` is given to this part, so it cannot change here"))
                 .help(format!("keep your own copy at the top of the part, and change that one; `{n}` follows whoever uses the part")));
         }

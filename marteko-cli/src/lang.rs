@@ -518,7 +518,7 @@ strip = true
     // For `marteko build`: writes the HTML of every page.
     std::fs::create_dir_all(dir.join("src").join("bin")).map_err(|e| e.to_string())?;
     let pages = format!(
-        "fn main() {{\n    let folder = std::env::args_os().nth(1).expect(\"a folder\");\n    marteko::ssr::write_pages(folder.as_ref(), &{}::__PAGES).expect(\"the pages cannot be written\");\n}}\n",
+        "fn main() {{\n    let folder = std::env::args_os().nth(1).expect(\"a folder\");\n    marteko::ssr::write_pages_with_routes(folder.as_ref(), &{0}::__PAGES, &{0}::__ROUTES).expect(\"the pages cannot be written\");\n}}\n",
         config.lib_name
     );
     write_if_changed(&dir.join("src").join("bin").join("pages.rs"), &pages)?;
