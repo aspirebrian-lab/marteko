@@ -416,6 +416,8 @@ pub(crate) struct World {
     pub(crate) streams: Vec<(u32, String)>,
     pub(crate) storage: HashMap<String, String>,
     pub(crate) hash: String,
+    pub(crate) path: String,
+    pub(crate) title: String,
     pub(crate) initial_data: Option<String>,
     pub(crate) logs: Vec<String>,
     /// When set, every flushed command buffer is kept (see `testing::record`).
@@ -491,6 +493,14 @@ pub(crate) fn location_hash() -> String {
 pub(crate) fn set_hash(hash: &str) {
     with_world(|w| w.hash = hash.to_string());
     crate::router::hash_changed(hash.to_string());
+}
+
+pub(crate) fn location_path() -> String {
+    with_world(|w| w.path.clone())
+}
+
+pub(crate) fn set_title(title: &str) {
+    with_world(|w| w.title = title.to_string());
 }
 
 pub(crate) fn timezone_offset_minutes() -> i32 {

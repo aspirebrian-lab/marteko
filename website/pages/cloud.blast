@@ -1,0 +1,44 @@
+page Cloud at "/docs/cloud"
+about "Make a small container of your server, or a website, and put it in Azure or any other cloud."
+
+show
+    use Top
+    section with class "wide docs"
+        use Menu
+        article
+            title "To the cloud"
+            paragraph "A server becomes a small container. A site with pages becomes a folder with files." with class "lead"
+            heading "A server"
+            pre "blast publish shop.blast\nblast publish shop.blast to shop.azurecr.io/shop:1" with class "bl-code", tabindex "0"
+            paragraph "The first line makes a container image for Linux. You do not need Docker. The second one also sends it to a registry: of Azure, AWS, Google, GitHub or Docker Hub."
+            list
+                item "The image only has your program in it. The example API is 2.8 MB."
+                item "The program is not the administrator, and the disk can be read-only."
+                item "When the cloud stops it, it first finishes its answers."
+            paragraph "In the cloud, these names say what is different there:"
+            table
+                thead
+                    tr
+                        th "Name" with scope "col"
+                        th "What it does" with scope "col"
+                tbody
+                    tr
+                        td "BLAST_ENV"
+                        td "Which environment of app.settings this is"
+                    tr
+                        td "BLAST_PROXY=on"
+                        td "There is always a web server of the cloud in front"
+                    tr
+                        td "BLAST_LOG=warning"
+                        td "Only warnings and errors in the log"
+                    tr
+                        td "OTEL_EXPORTER_OTLP_ENDPOINT"
+                        td "Where traces, numbers and the log go"
+                    tr
+                        td "PORT"
+                        td "Another port than 8080"
+            heading "A site"
+            pre "blast build" with class "bl-code", tabindex "0"
+            paragraph "This makes the folder dist, with an HTML file for every page. Put it on Azure Static Web Apps, GitHub Pages, or any other web server. This site is made like that."
+            link "Next: examples" to Examples with class "next"
+    use Foot

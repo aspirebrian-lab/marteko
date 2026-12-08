@@ -9,7 +9,7 @@ mod owner;
 mod runtime;
 mod signal;
 
-pub use effect::{batch, effect, untrack};
+pub use effect::{batch, effect, follow, untrack};
 pub use memo::{Memo, memo};
 pub use owner::{
     Owner, expect_context, live_effect_count, on_cleanup, provide_context, root, use_context,

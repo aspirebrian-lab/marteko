@@ -1,0 +1,52 @@
+page Functions at "/docs/functions"
+about "Make your own functions, and handle what can go wrong."
+
+show
+    use Top
+    section with class "wide docs"
+        use Menu
+        article
+            title "Functions and mistakes"
+            paragraph "First what goes in, then what comes out, then what it does." with class "lead"
+            code
+                function greet
+                input: Text name, Number times
+                returns: Text
+                    return "Hello {name}, {times} times"
+
+                print greet with "Ada", 3
+            heading "It can go wrong"
+            paragraph "A function that can fail says so. Who uses it must handle that."
+            code
+                function half
+                input: Number n
+                returns: Decimal
+                can fail
+                    if n is less than 0
+                        fail "{n} is too low"
+                    return n / 2
+
+                Decimal answer = half with 9
+                    if it fails
+                        print "Oops: {error}"
+                        stop
+                print answer
+            heading "More lines at once"
+            paragraph "With try, all lines in the block have one answer to a mistake."
+            code
+                function half
+                input: Number n
+                returns: Decimal
+                can fail
+                    if n is less than 0
+                        fail "{n} is too low"
+                    return n / 2
+
+                try
+                    print half with 4
+                    print half with -4
+                    print "This line never runs"
+                if it fails
+                    print "Oops: {error}"
+            link "Next: classes and contracts" to Classes with class "next"
+    use Foot

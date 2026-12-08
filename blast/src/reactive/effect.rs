@@ -1,6 +1,7 @@
 //! Effects, batching and untracked reads.
 
 use super::runtime::with_runtime;
+use super::signal::{Signal, signal};
 
 /// Runs code now, and again every time a signal it reads changes.
 ///
@@ -20,6 +21,13 @@ use super::runtime::with_runtime;
 /// `Copy`, so it takes a copy and `name` stays usable outside the closure.
 pub fn effect(f: impl FnMut() + 'static) {
     with_runtime(|rt| rt.create_effect(f));
+}
+
+/// A signal that always has what `f` gives.
+pub fn follow<T: PartialEq + Default + 'static>(f: impl Fn() -> T + 'static) -> Signal<T> {
+    let s = signal(T::default());
+    effect(move || s.set_if_changed(f()));
+    s
 }
 
 /// Makes several changes at once; effects run afterwards, once.

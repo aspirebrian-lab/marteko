@@ -1,0 +1,81 @@
+// One language for four kinds of work: click on one, and see it.
+part Kinds
+
+Text open = "program"
+
+show
+    section with class "kinds"
+        section with class "choose", role "group", aria_label "What do you want to make?"
+            button "A program" with class "kind", class "on" when open is "program", aria_pressed open is "program"
+                when clicked
+                    set open to "program"
+            button "A server" with class "kind", class "on" when open is "server", aria_pressed open is "server"
+                when clicked
+                    set open to "server"
+            button "A database" with class "kind", class "on" when open is "database", aria_pressed open is "database"
+                when clicked
+                    set open to "database"
+            button "A test" with class "kind", class "on" when open is "test", aria_pressed open is "test"
+                when clicked
+                    set open to "test"
+        if open is "program"
+            code
+                type Pen
+                    Text colour
+                    Decimal price
+
+                List of Pen pens = empty list
+                add new Pen with colour "red", price 2.5 to pens
+                add new Pen with colour "blue", price 1.75 to pens
+
+                List of Pen cheap =
+                    from pens
+                    where price is less than 2
+                    sort by colour, a to z
+
+                for each Pen pen in cheap
+                    print "The {colour of pen} one costs {price of pen}"
+        else if open is "server"
+            code
+                server Shop
+
+                // Say hello. Open /docs to try it
+                answer load "/api/hello/{name}"
+                input: Text name
+                returns: Text
+                    return "Hello {name}"
+        else if open is "database"
+            code
+                server Shop
+
+                type Pen
+                    Id id
+                    Text colour is not empty
+
+                // This stays when the server stops
+                database ShopData
+                    List of Pen pens
+
+                answer post "/api/pens"
+                input: Pen pen
+                uses: ShopData
+                returns: Pen
+                    add pen to pens
+                    return pen
+        else
+            code
+                function total
+                input: List of Decimal prices
+                returns: Decimal
+                    Decimal sum = 0
+                    for each Decimal price in prices
+                        set sum to sum + price
+                    return sum
+
+                test "two pens"
+                    arrange
+                        List of Decimal prices = list 2.5, 1.5
+                    act
+                        Decimal sum = total with prices
+                    assert
+                        sum is 4

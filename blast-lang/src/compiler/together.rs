@@ -147,6 +147,13 @@ impl Compiler {
 
     /// Two lines cannot change the same thing: is this name from outside the line?
     pub(super) fn check_change(&self, target: &Expr) -> Result<(), Error> {
+        if let Some(n) = usage::root_name(target)
+            && self.given.iter().any(|g| g == n)
+            && self.lookup(n).is_some_and(|v| v.signal)
+        {
+            return Err(err(target, format!("`{n}` is given to this part, so it cannot change here"))
+                .help(format!("keep your own copy at the top of the part, and change that one; `{n}` follows whoever uses the part")));
+        }
         let Some(outside) = self.together else {
             return Ok(());
         };

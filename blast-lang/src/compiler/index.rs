@@ -85,7 +85,7 @@ impl Index {
     }
 
     /// Finds every field and function before the walk starts.
-    pub fn learn(&mut self, programs: &[(String, Program)], page_mode: bool) {
+    pub fn learn(&mut self, programs: &[(String, Program)]) {
         if !self.on {
             return;
         }
@@ -146,8 +146,8 @@ impl Index {
                 }
             }
             for f in &p.functions {
-                let key = if page_mode && i == 0 {
-                    format!("page.{}", f.name)
+                let key = if let Some(screen) = screens::key(p) {
+                    format!("{screen}.{}", f.name)
                 } else if p.server.is_some() {
                     format!("{}.{}", server::SERVER, f.name)
                 } else {
@@ -173,11 +173,16 @@ impl Index {
             for f in &p.actions {
                 self.describe(format!("{}.{}", server::SERVER, f.name), &f.tok, None, String::new());
             }
-            let keeper = if p.server.is_some() {
-                Some((server::SERVER, "kept by the server"))
-            } else {
-                (page_mode && i == 0).then_some(("page", "kept by the page"))
+            let screen = screens::key(p);
+            let keeper = match &screen {
+                _ if p.server.is_some() => Some((server::SERVER, "kept by the server")),
+                Some(key) => Some((key.as_str(), if p.part.is_some() { "kept by the part" } else { "kept by the page" })),
+                None => None,
             };
+            for f in &p.part_inputs {
+                let key = format!("{}.{}", screen.as_deref().unwrap_or(""), f.name);
+                self.describe(key, &f.tok, show(f), "given to the part".into());
+            }
             if let Some((owner, note)) = keeper {
                 for stmt in &p.main {
                     if let Stmt::Let { ty, name, tok, .. } = stmt {

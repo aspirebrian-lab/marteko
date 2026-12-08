@@ -290,3 +290,81 @@ fn load_fills_a_signal_from_json() {
     testing::respond_to("/api/names", 200, r#"["Ada","Grace"]"#);
     assert_eq!(app.count("li"), 2);
 }
+
+// ----------------------------------------------------------------------
+// Pages with their own address
+// ----------------------------------------------------------------------
+
+mod pages {
+    use blast::prelude::*;
+    use blast::router::{self, Page};
+    use blast::testing;
+
+    fn menu() -> View {
+        let link = |path: &'static str| {
+            let here = blast::reactive(move || router::is_here(path).then_some("page"));
+            el("a").attr("href", path).attr("aria-current", here).child(path)
+        };
+        (link("/"), link("/docs/lists")).into_view()
+    }
+
+    fn home() -> View {
+        (h1().text("Home"), menu()).into_view()
+    }
+
+    fn lists() -> View {
+        (h1().text("Lists & more"), menu()).into_view()
+    }
+
+    static PAGES: [Page; 2] = [
+        Page { path: "/", title: "", about: "The start", show: home },
+        Page { path: "/docs/lists", title: "Lists & more", about: "How \"lists\" work", show: lists },
+    ];
+
+    #[test]
+    fn a_link_shows_another_page() {
+        let app = testing::mount_test(|| router::pages(&PAGES));
+        assert_eq!((app.text_of("h1").as_str(), testing::title().as_str()), ("Home", ""));
+
+        // Web servers like to add a slash.
+        assert!(testing::go("/docs/lists/"));
+
+        assert_eq!((app.text_of("h1").as_str(), testing::title().as_str()), ("Lists & more", "Lists & more"));
+        assert_eq!(app.text_of("a[aria-current=page]"), "/docs/lists");
+        // Someone else may know this one.
+        assert!(!testing::go("/other"));
+        assert_eq!(app.text_of("h1"), "Lists & more");
+    }
+
+    #[test]
+    fn one_page_is_for_every_address() {
+        static ONE: [Page; 1] = [Page { path: "/", title: "", about: "", show: home }];
+
+        let app = testing::mount_test(|| router::pages(&ONE));
+
+        assert_eq!(app.text_of("h1"), "Home");
+        assert!(!testing::go("/"));
+    }
+
+    #[test]
+    fn every_page_has_its_own_html() {
+        let template = "<html lang=\"en\"><head><title>BLAST</title>\n<meta name=\"description\" content=\"old\">\n</head><body><div id=\"app\"></div></body></html>";
+
+        let files = blast::ssr::pages(template, &PAGES);
+
+        let names: Vec<&str> = files.iter().map(|(name, _)| name.as_str()).collect();
+        assert_eq!(names, ["index.html", "docs/lists/index.html"]);
+        assert!(files[0].1.contains("<title>BLAST</title>"), "{}", files[0].1);
+        let lists = &files[1].1;
+        for part in [
+            "<html data-site=\"BLAST\" lang=\"en\">",
+            "<title>Lists &amp; more | BLAST</title>",
+            "<meta name=\"description\" content=\"How &quot;lists&quot; work\">",
+            "<h1>Lists &amp; more</h1>",
+            "href=\"/docs/lists\" aria-current=\"page\"",
+        ] {
+            assert!(lists.contains(part), "{part} in {lists}");
+        }
+        assert!(!lists.contains("old"));
+    }
+}

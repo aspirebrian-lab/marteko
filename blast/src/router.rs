@@ -1,4 +1,9 @@
-//! A tiny hash router: the part of the URL after `#` decides the page.
+//! Two ways to have more than one page.
+//!
+//! [`pages`] gives every page its own address, like `/docs/lists`. Pages in BLAST use this, and
+//! `blast build` makes an HTML file for each of them.
+//!
+//! [`path`] is a tiny hash router: the part of the URL after `#` decides the page.
 //!
 //! ```
 //! use blast::prelude::*;
@@ -18,9 +23,84 @@ use std::cell::Cell;
 
 use crate::dom::with_flush;
 use crate::platform;
-use crate::reactive::{Signal, signal, with_no_owner};
+use crate::reactive::{Signal, effect, signal, with_no_owner};
+use crate::view::{IntoView, View, el, switch};
+
+/// A page with its own address.
+pub struct Page {
+    pub path: &'static str,
+    /// Its title in the browser. Empty: that of the site.
+    pub title: &'static str,
+    /// One line about it, for search engines.
+    pub about: &'static str,
+    pub show: fn() -> View,
+}
+
+/// The page that is shown for an address that does not exist.
+pub const NOT_FOUND: &str = "/404";
+
+/// Shows the page at the address in the browser. When there is only one, it is for every address.
+pub fn pages(all: &'static [Page]) -> View {
+    if let [only] = all {
+        return (only.show)();
+    }
+    ALL.set(all);
+    let here = path_signal();
+    effect(move || platform::set_title(find(&here.get()).map_or("", |p| p.title)));
+    switch(
+        move || find(&here.get()).map(|p| p.path),
+        |path| match path.and_then(find) {
+            Some(page) => (page.show)(),
+            None => el("main")
+                .class("page")
+                .child((
+                    el("h1").child("This page does not exist"),
+                    el("a").attr("href", "/").child("To the start"),
+                ))
+                .into_view(),
+        },
+    )
+}
+
+/// Is this the address of the page on the screen? A link to it can look different then.
+pub fn is_here(path: &str) -> bool {
+    path_signal().with(|here| here == path)
+}
+
+fn find(path: &str) -> Option<&'static Page> {
+    let all = ALL.get();
+    let at = |path: &str| all.iter().find(|p| p.path == path);
+    at(path).or_else(|| at(NOT_FOUND))
+}
+
+/// Shows another page, if the app has it.
+pub(crate) fn go(path: &str) -> bool {
+    let path = plain(path);
+    let known = ALL.get().iter().any(|p| p.path == path);
+    if known {
+        with_flush(|| path_signal().set_if_changed(path));
+    }
+    known
+}
+
+/// Web servers show the same file for `/docs/lists`, `/docs/lists/` and `/docs/lists/index.html`.
+fn plain(path: &str) -> String {
+    let path = path.strip_suffix("index.html").unwrap_or(path);
+    format!("/{}", path.trim_matches('/'))
+}
+
+fn path_signal() -> Signal<String> {
+    if let Some(s) = PATH.get() {
+        return s;
+    }
+    let s = with_no_owner(|| signal(plain(&platform::location_path())));
+    PATH.set(Some(s));
+    s
+}
 
 thread_local! {
+    static ALL: Cell<&'static [Page]> = const { Cell::new(&[]) };
+    static PATH: Cell<Option<Signal<String>>> = const { Cell::new(None) };
     static HASH: Cell<Option<Signal<String>>> = const { Cell::new(None) };
 }
 

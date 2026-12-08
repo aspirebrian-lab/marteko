@@ -1,0 +1,116 @@
+page PagesAndParts at "/docs/pages"
+about "Make websites in BLAST: pages with their own address, and parts that you use again."
+
+show
+    use Top
+    section with class "wide docs"
+        use Menu
+        article
+            title "Pages and parts"
+            paragraph "A page is what people see in their browser. When a value changes, the screen follows by itself." with class "lead"
+            code
+                page Home
+
+                Text name = ""
+
+                show
+                    title "Hello"
+                    input name with placeholder "Your name"
+                    if name is not empty
+                        paragraph "Hi {name}!"
+            heading "Something happens"
+            paragraph "Below a button you say what it does. There is when clicked, when typed for an input, and when sent for a form."
+            code
+                page Todo
+
+                Text draft = ""
+                List of Text jobs = empty list
+
+                show
+                    title "To do"
+                    form
+                        when sent
+                            add draft to jobs
+                            set draft to ""
+                        input draft
+                        button "Add" with style primary
+                            disabled when draft is empty
+                    list
+                        for each Text job in jobs
+                            item job
+            heading "More pages"
+            paragraph "Every page has its own file and its own address. A link goes to the page itself, so it never breaks. The line with about is for search engines."
+            section with class "files"
+                code with file "home.blast"
+                    page Home at "/"
+                    about "Pens in every colour"
+
+                    show
+                        use Menu
+                        title "Pens"
+                code with file "contact.blast"
+                    page Contact at "/contact"
+
+                    show
+                        use Menu
+                        title "Write to us"
+                code with file "menu.blast"
+                    part Menu
+
+                    show
+                        nav
+                            link "Pens" to Home
+                            link "Contact" to Contact
+            paragraph "A page at /404 is for every address that does not exist. You can put files in folders, like pages and parts."
+            heading "Parts"
+            paragraph "A part is a piece that you use more than once. It can get values, and it can keep its own."
+            section with class "files"
+                code with file "home.blast"
+                    page Home
+
+                    show
+                        use Question with ask "Is it free?", answer "Yes."
+                        use Question with ask "Is it fast?", answer "Very."
+                code with file "question.blast"
+                    part Question with Text ask, Text answer
+
+                    Boolean open = false
+
+                    show
+                        button ask
+                            when clicked
+                                set open to true
+                        if open
+                            paragraph answer
+            paragraph "A part cannot change what it got. Everything it got follows the page."
+            heading "Talk to a server"
+            paragraph "With load, a value comes from your server. With post, you send one."
+            code
+                type Pen
+                    Id id
+                    Text colour
+
+                page Pens
+
+                Text colour = ""
+                Text problem = ""
+                List of Pen pens = load "/api/pens"
+
+                show
+                    for each Pen pen in pens
+                        paragraph colour of pen
+                    input colour
+                    button "Add"
+                        when clicked
+                            post colour to "/api/pens"
+                                if it works
+                                    reload pens
+                                if it fails
+                                    set problem to error
+                    paragraph problem
+            heading "Show code"
+            paragraph "This site does that with the word code, and what is below it. BLAST gives it colours, and checks that the example works."
+            heading "Put it online"
+            paragraph "The command blast build makes the folder dist. Every page is a real HTML file in it, so it is there at once, and search engines can read it. Any web server can show that folder."
+            link "Next: servers" to Servers with class "next"
+    use Foot

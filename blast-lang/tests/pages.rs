@@ -128,44 +128,151 @@ fn numbers_can_be_counted() {
     assert!(rust.contains("((2i64 + (3i64 * 4i64)) - -1i64)"), "{rust}");
 }
 
-/// Compiles `pages/chat.blast`, builds it with the real framework and runs
-/// `pages/chat_test.rs` against it: clicks, typing, server answers.
-#[test]
-fn a_page_runs() {
+/// Compiles these files, builds them with the real framework and runs `test` against it.
+fn runs(name: &str, files: &[&str], test: &str) {
     let here = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
-    let source = std::fs::read_to_string(here.join("tests/pages/chat.blast")).unwrap();
-    let rust = blast_lang::compile(&source, "chat.blast")
-        .unwrap_or_else(|e| panic!("{}", e.render("chat.blast", &source)));
+    let pages = here.join("tests/pages");
+    let files: Vec<(String, String)> =
+        files.iter().map(|f| (f.to_string(), std::fs::read_to_string(pages.join(f)).unwrap())).collect();
+    let rust = blast_lang::compile_files(&files).unwrap_or_else(|e| {
+        let file = e.file.clone().unwrap_or_else(|| files[0].0.clone());
+        let (_, source) = files.iter().find(|(name, _)| *name == file).unwrap();
+        panic!("{}", e.render(&file, source))
+    });
     let root = here.parent().unwrap();
-    let dir = root.join("target").join("page-test");
+    let dir = root.join("target").join(format!("page-test-{name}"));
     std::fs::create_dir_all(dir.join("src")).unwrap();
     std::fs::create_dir_all(dir.join("tests")).unwrap();
-    std::fs::write(
-        dir.join("Cargo.toml"),
-        format!(
-            "[package]\nname = \"page\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[dependencies]\nblast = {{ path = '{}' }}\n\n[workspace]\n",
-            root.join("blast").display()
-        ),
-    )
-    .unwrap();
+    let manifest = format!(
+        "[package]\nname = \"page\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[dependencies]\nblast = {{ path = '{}' }}\n\n[workspace]\n",
+        root.join("blast").display()
+    );
+    std::fs::write(dir.join("Cargo.toml"), manifest).unwrap();
     std::fs::write(dir.join("src/lib.rs"), rust).unwrap();
-    std::fs::copy(
-        here.join("tests/pages/chat_test.rs"),
-        dir.join("tests/chat.rs"),
-    )
-    .unwrap();
+    std::fs::copy(pages.join(test), dir.join("tests/page.rs")).unwrap();
     let out = Command::new(env!("CARGO"))
         .args(["test", "--quiet"])
+        .env("RUSTFLAGS", "-D warnings")
         .current_dir(&dir)
         .env("CARGO_TARGET_DIR", dir.join("target"))
         .output()
         .unwrap();
-    assert!(
-        out.status.success(),
-        "{}\n{}",
-        String::from_utf8_lossy(&out.stdout),
-        String::from_utf8_lossy(&out.stderr)
-    );
+    assert!(out.status.success(), "{}\n{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+}
+
+/// Clicks, typing, server answers.
+#[test]
+fn a_page_runs() {
+    runs("chat", &["chat.blast"], "chat_test.rs");
+}
+
+#[test]
+fn more_pages_and_parts_run() {
+    let files = ["home", "lists", "missing", "parts", "found", "menu"].map(|f| format!("site/{f}.blast"));
+    runs("site", &files.each_ref().map(|f| f.as_str()), "site_test.rs");
+}
+
+/// The error of an app with these files. The first is `home.blast`, then `a.blast` and `b.blast`.
+fn app_error(files: &[&str]) -> String {
+    let names = ["home.blast", "a.blast", "b.blast"];
+    let files: Vec<_> = names.iter().zip(files).map(|(n, text)| (n.to_string(), text.to_string())).collect();
+    match blast_lang::compile_files(&files) {
+        Ok(_) => panic!("expected an error for:\n{files:?}"),
+        Err(e) => {
+            let seen = blast_lang::analysis::analyze(files);
+            assert_eq!(seen.error.as_ref(), Some(&e));
+            format!("{}:{}:{} {} | {}", e.file.unwrap_or_default(), e.line, e.col, e.message, e.help.unwrap_or_default())
+        }
+    }
+}
+
+#[test]
+fn rules_for_more_pages() {
+    let home = "page Home at \"/\"\nshow\n    title \"x\"\n    link \"next\" to ";
+    let check = |files: &[&str], wanted: &str| {
+        let e = app_error(files);
+        assert!(e.contains(wanted), "{e}");
+    };
+    let lists = "page Lists at \"/lists\"\nshow\n    title \"x\"";
+
+    check(&[&format!("{home}List"), lists], "home.blast:4:20 there is no page List | did you mean `Lists`?");
+    check(&[&format!("{home}Home with href \"/\"\n    button \"x\" to Home")], "only a `link` can go to a page");
+    check(&[&format!("{home}Menu"), "part Menu\nshow\n    title \"x\""], "Menu is a part, not a page");
+    check(&[&format!("{home}Home"), "page Home at \"/b\"\nshow\n    title \"x\""], "a.blast:1:6 home.blast is called Home already");
+    check(&[&format!("{home}Home"), "page Two\nshow\n    title \"x\""], "home.blast is at `/` already");
+    check(&[lists], "no page is at `/`");
+    for (address, wanted) in [
+        ("docs", "starts with `/`"),
+        ("/docs/", "too many"),
+        ("/a b", "letters, digits"),
+        ("/api/x", "goes to your server"),
+        ("/\\{id\\}", "letters, digits"),
+        ("/{id}", "fixed text"),
+    ] {
+        let page = lists.replace("/lists", address);
+        check(&[&format!("{home}Home"), &page], wanted);
+    }
+    check(&["print 1", lists], "a.blast:1:6 pages and parts belong in an app");
+    check(&[&format!("{home}Home"), "page Two at \"/two\""], "page Two has no `show` block");
+    check(&[&format!("{home}Home"), "page Two at \"/two\"\npart Menu\nshow\n    title \"x\""], "one page or one part");
+    check(&[&format!("{home}Home"), "about \"x\""], "`about` is for pages");
+    check(&[&format!("{home}Home"), "print 1"], "only one file can contain code");
+}
+
+#[test]
+fn rules_for_parts() {
+    let app = |show: &str, part: &str| app_error(&[&format!("page Home\nText draft = \"\"\nshow\n    {show}"), part]);
+    let part = "part Example with Text name, Number size\nshow\n    text \"{name} {size}\"";
+
+    assert!(app("use Exampel", part).contains("there is no part Exampel | did you mean `Example`?"));
+    assert!(app("use Home", part).contains("Home is a page, not a part"));
+    assert!(app("use Example with name \"a\"", part).contains("part Example also needs `size`"));
+    assert!(app("use Example with nam \"a\"", part).contains("part Example does not get `nam` | did you mean `name`?"));
+    assert!(app("use Example with name \"a\", name \"b\"", part).contains("`name` is given twice"));
+    assert!(app("use Example with name 3, size 3", part).contains("home.blast:4:27"));
+    assert!(app("use Example with name \"a\", size 3\n        text \"x\"", part).contains("nothing can be below `use Example`"));
+    // What a part gets follows whoever uses it, so it cannot change in the part.
+    let change = |line: &str| app("use Example with name \"a\", size 3", &format!("{part}\n    {line}"));
+    assert!(change("button \"x\"\n        when clicked\n            set name to \"b\"").contains("a.blast:6:17 `name` is given to this part"));
+    assert!(change("input name").contains("`name` is given to this part"));
+    // What belongs to the page is not there in a part.
+    assert!(change("text draft").contains("`draft`"));
+    let itself = app("use Loop", "part Loop\nshow\n    section\n        use Loop");
+    assert!(itself.contains("part Loop shows itself, so it never ends"), "{itself}");
+}
+
+#[test]
+fn examples_are_checked() {
+    let page = |below: &str| format!("page Home\nshow\n    title \"x\"\n{below}");
+    let wrong = app_error(&[&page("    code\n\n        Number n = 1\n        prnt n\n    text \"b\"")]);
+    assert!(wrong.contains("home.blast:7:9 this example does not work") && wrong.contains("`print`"), "{wrong}");
+    // Files next to each other are one program.
+    let files = "    code with file \"start.blast\"\n        print twice with 2\n    code with file \"twice.blast\"\n        function twice\n        input: Number n\n        returns: Number\n            return n * 2";
+    blast_lang::compile(&page(files), "home.blast").unwrap();
+    let wrong = app_error(&[&page(&files.replace("n * 2", "n * \"a\""))]);
+    assert!(wrong.contains("home.blast:10:"), "{wrong}");
+    let twice = app_error(&[&page(&files.replace("start.blast", "twice.blast"))]);
+    assert!(twice.contains("there is a twice.blast next to this one already"), "{twice}");
+    assert!(app_error(&[&page("    code with file \"a.sh\"\n        ls")]).contains("an example is BLAST"));
+    // Without something below it, it is the piece of text that it always was.
+    blast_lang::compile(&page("    code \"blast dev\""), "home.blast").unwrap();
+}
+
+#[test]
+fn an_editor_knows_pages_and_parts() {
+    let files = [
+        ("home.blast", "page Home\nText draft = \"\"\nshow\n    use Example with name draft\n    link \"x\" to Home"),
+        ("a.blast", "part Example with Text name\nText draft = \"b\"\nshow\n    text \"{name} {draft}\""),
+    ];
+    let seen = blast_lang::analysis::analyze(files.map(|(n, t)| (n.to_string(), t.to_string())).to_vec());
+    assert_eq!(seen.error, None);
+    let at = |file, line, col| seen.definition(file, line, col).map(|p| (p.file, p.line, p.col));
+    assert_eq!(at(0, 4, 10), Some((1, 1, 6))); // Example
+    assert_eq!(at(0, 4, 23), Some((1, 1, 24))); // name
+    assert_eq!(at(0, 4, 28), Some((0, 2, 6))); // draft of the page
+    assert_eq!(at(0, 5, 18), Some((0, 1, 6))); // Home
+    assert_eq!(at(1, 4, 19), Some((1, 2, 6))); // draft of the part
+    assert_eq!(seen.hover(1, 4, 12).map(|h| (h.code, h.note)), Some(("Text name".into(), "given to the part".into())));
 }
 
 #[test]
@@ -173,4 +280,35 @@ fn types_for_any_type_are_not_on_pages_yet() {
     let page = "page Home\ntype Box of Item\n    Item value\nNumber n = 1\nshow\n    paragraph \"hi\"\n";
     let e = blast_lang::compile(page, "app.blast").unwrap_err();
     assert!(e.message.contains("not yet in an app with a page"), "{e:?}");
+}
+
+/// The site explains the language, so its examples must be right.
+#[test]
+fn the_site_is_right() {
+    let site = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../website");
+    let mut files = Vec::new();
+    for folder in ["pages", "parts"] {
+        for file in std::fs::read_dir(site.join(folder)).unwrap() {
+            let file = file.unwrap().path();
+            let name = format!("{folder}/{}", file.file_name().unwrap().to_str().unwrap());
+            files.push((name, std::fs::read_to_string(file).unwrap()));
+        }
+    }
+    files.sort_by_key(|(name, _)| (name != "pages/home.blast", name.clone()));
+
+    let result = blast_lang::compile_files(&files);
+
+    if let Err(e) = result {
+        let file = e.file.clone().unwrap();
+        let (_, source) = files.iter().find(|(name, _)| *name == file).unwrap();
+        panic!("{}", e.render(&file, source));
+    }
+    // Everything in the menu can also be found with the search field.
+    let (_, menu) = files.iter().find(|(name, _)| name == "parts/menu.blast").unwrap();
+    for (name, source) in &files {
+        let address = source.lines().next().unwrap().split('"').nth(1).filter(|a| !["/", "/404"].contains(a));
+        if let Some(address) = address {
+            assert!(menu.contains(&format!("address \"{address}\"")), "{name} is not in the menu");
+        }
+    }
 }

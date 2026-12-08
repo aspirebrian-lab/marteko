@@ -2,7 +2,7 @@
 //! the program. Indentation decides which lines belong to which block.
 
 use crate::error::{Error, closest};
-use crate::lexer::{Line, StrPart, Tok, Token};
+use crate::lexer::{Example, Line, StrPart, Tok, Token};
 pub(crate) use apis::{api_class, mark_apis};
 pub use apis::{ApiDef, PATIENCE, Sending};
 pub use checks::{Rule, RuleKind, TestDef, TestStep, Unit};
@@ -311,6 +311,13 @@ pub struct Program {
     pub main: Vec<Stmt>,
     /// `page Name`: this file is a page in the browser.
     pub page: Option<(String, Token)>,
+    /// `page Lists at "/docs/lists"`: its address.
+    pub address: Option<(String, Token)>,
+    /// `about "How lists work"`: for search engines.
+    pub about: Option<(String, Token)>,
+    /// `part Menu with Text title`: something that pages can use.
+    pub part: Option<(String, Token)>,
+    pub part_inputs: Vec<Field>,
     /// `show` and what is on the screen.
     pub show: Option<(Token, Vec<ViewNode>)>,
     /// `listen to` blocks: live events from a server.
@@ -340,6 +347,11 @@ pub struct Program {
 }
 
 impl Program {
+    /// The page or the part that this file is.
+    pub fn screen(&self) -> Option<&(String, Token)> {
+        self.page.as_ref().or(self.part.as_ref())
+    }
+
     /// Everything that can have `uses:`, except the classes.
     fn blocks_mut(&mut self) -> impl Iterator<Item = &mut Function> {
         let answers = self.answers.iter_mut().flat_map(|a| {
@@ -381,6 +393,21 @@ pub enum ViewNode {
         content: Option<Expr>,
         props: Vec<Prop>,
         children: Vec<ViewNode>,
+        /// `link "Next" to Queries`: the page that it goes to.
+        to: Option<(String, Token)>,
+    },
+    /// `use Menu with title "Docs"`
+    Use {
+        part: String,
+        tok: Token,
+        given: Vec<(String, Token, Expr)>,
+    },
+    /// `code`, with an example below it.
+    Code {
+        tok: Token,
+        example: Example,
+        /// `with file "shop.blast"`
+        file: Option<(String, Token)>,
     },
     ForEach {
         ty: TypeExpr,
@@ -838,12 +865,33 @@ pub fn parse(lines: &[Line]) -> Result<Program, Error> {
             let mut c = Cursor::new(&line.tokens, line.number);
             c.next();
             let (name, tok) = c.type_name()?;
-            c.end()?;
-            if program.page.is_some() {
-                return Err(tok_error(first, "a file can only be one page")
-                    .help("make a second page in its own file (more pages are planned)"));
+            if c.eat_word("at") {
+                program.address = Some(c.fixed_text("the address of the page, like `\"/docs/lists\"`")?);
             }
+            c.end().map_err(|e| e.help("a page can have an address: `page Lists at \"/docs/lists\"`"))?;
+            one_screen(&program, first)?;
             program.page = Some((name, tok));
+            i += 1;
+        } else if first.is("part") && second_is_type(line) {
+            let mut c = Cursor::new(&line.tokens, line.number);
+            c.next();
+            let part = c.type_name()?;
+            if c.eat_word("with") {
+                program.part_inputs = c.typed_names("a name for what the part gets")?;
+            }
+            c.end().map_err(|e| e.help("say what it gets with `with`: `part Example with Text name`"))?;
+            one_screen(&program, first)?;
+            program.part = Some(part);
+            i += 1;
+        } else if first.is("about") && matches!(line.tokens.get(1), Some(Token { tok: Tok::Str(_), .. })) {
+            let mut c = Cursor::new(&line.tokens, line.number);
+            c.next();
+            let about = c.fixed_text("one line about the page")?;
+            c.end()?;
+            if program.about.is_some() {
+                return Err(tok_error(first, "a page has only one `about`"));
+            }
+            program.about = Some(about);
             i += 1;
         } else if first.is("server") {
             let mut c = Cursor::new(&line.tokens, line.number);
@@ -909,6 +957,14 @@ pub fn parse(lines: &[Line]) -> Result<Program, Error> {
         }
     }
     Ok(program)
+}
+
+fn one_screen(program: &Program, tok: &Token) -> Result<(), Error> {
+    match program.screen() {
+        Some(_) => Err(tok_error(tok, "a file can only be one page or one part")
+            .help("give every page and every part its own file")),
+        None => Ok(()),
+    }
 }
 
 /// The lines indented below line `i - 1` (the header that was just read).
@@ -1935,6 +1991,26 @@ fn parse_view_line(lines: &[Line], i: &mut usize) -> Result<ViewNode, Error> {
         }
         "else" => Err(tok_error(first, "`else` without an `if` above it")
             .help("put `else` directly below the block of an `if`, at the same indentation as the `if`")),
+        "use" => {
+            let (part, tok) = c.type_name().map_err(|e| e.help("write the name of a part: `use Menu`"))?;
+            let given = c.given_fields()?;
+            c.end()?;
+            if let Some(below) = lines.get(*i).filter(|l| l.indent > line.indent) {
+                return Err(tok_error(&below.tokens[0], format!("nothing can be below `use {part}`"))
+                    .help(format!("what is on the screen there is in the file of {part}")));
+            }
+            Ok(ViewNode::Use { part, tok, given })
+        }
+        "code" if line.example.is_some() => {
+            let example = line.example.clone().expect("checked above");
+            let mut file = None;
+            if c.eat_word("with") {
+                c.expect_word("file").map_err(|e| e.help("`code` only has a file: `code with file \"shop.blast\"`"))?;
+                file = Some(c.fixed_text("the name of a file")?);
+            }
+            c.end()?;
+            Ok(ViewNode::Code { tok: first.clone(), example, file })
+        }
         _ if word.starts_with(|ch: char| ch.is_lowercase()) => {
             let mut content = None;
             if !c.done() && !c.peek().is_some_and(|t| t.is("with")) {
@@ -1942,6 +2018,10 @@ fn parse_view_line(lines: &[Line], i: &mut usize) -> Result<ViewNode, Error> {
                 c.calls = false;
                 content = Some(c.expr()?);
                 c.calls = true;
+            }
+            let mut to = None;
+            if c.eat_word("to") {
+                to = Some(c.type_name().map_err(|e| e.help("say which page: `link \"Next\" to Queries`; for an address, use `with href \"...\"`"))?);
             }
             let mut props = Vec::new();
             if c.eat_word("with") {
@@ -1951,7 +2031,11 @@ fn parse_view_line(lines: &[Line], i: &mut usize) -> Result<ViewNode, Error> {
                         let (w, wtok) = c.word_any().map_err(|e| e.help("write `with style primary`, `ghost` or `danger`"))?;
                         PropValue::Word(w, wtok)
                     } else {
-                        PropValue::Expr(c.value()?)
+                        // `with aria_pressed open is "x", title "y"`
+                        c.calls = false;
+                        let value = c.expr()?;
+                        c.calls = true;
+                        PropValue::Expr(value)
                     };
                     let when = if c.eat_word("when") { Some(c.expr()?) } else { None };
                     props.push(Prop { name, tok, value, when });
@@ -1962,7 +2046,7 @@ fn parse_view_line(lines: &[Line], i: &mut usize) -> Result<ViewNode, Error> {
             }
             c.end()?;
             let children = view_children(lines, i, line)?;
-            Ok(ViewNode::Element { tag: word.to_string(), tok: first.clone(), content, props, children })
+            Ok(ViewNode::Element { tag: word.to_string(), tok: first.clone(), content, props, children, to })
         }
         _ => Err(tok_error(first, "this cannot start a line in `show`")
             .help("a line in `show` starts with something on the screen (`heading`, `button`...), `for each`, `if` or `when`")),
@@ -2492,7 +2576,7 @@ fn parse_statement(lines: &[Line], i: &mut usize, in_function: bool) -> Result<S
                 tok: first.clone(),
             })
         }
-        "page" | "show" | "listen" => Err(tok_error(
+        "page" | "part" | "show" | "listen" if word != "part" || second_is_type(line) => Err(tok_error(
             first,
             format!("`{word}` cannot be inside another block"),
         )
@@ -2810,6 +2894,20 @@ impl<'a> Cursor<'a> {
             if !self.eat(&Tok::Comma) {
                 return Ok(fields);
             }
+        }
+    }
+
+    /// A text without values in it.
+    fn fixed_text(&mut self, what: &str) -> Result<(String, Token), Error> {
+        match self.peek() {
+            Some(t) if let Tok::Str(parts) = &t.tok => match parts.as_slice() {
+                [StrPart::Text(text)] => {
+                    self.next();
+                    Ok((text.clone(), t.clone()))
+                }
+                _ => Err(tok_error(t, "this must be a fixed text, without `{...}`")),
+            },
+            _ => Err(self.error(format!("expected {what}, in quotes"))),
         }
     }
 

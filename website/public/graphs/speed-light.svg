@@ -1,0 +1,167 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 592" role="img" aria-label="Requests per second. Higher is better" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12">
+<rect width="960" height="592" fill="#ffffff"/>
+<text x="20" y="30" font-size="18" font-weight="600" fill="#191919">Requests per second. Higher is better</text>
+<path d="M20 54h18" stroke="#257de0" stroke-width="2" stroke-linecap="round"/><circle cx="29" cy="54" r="4" fill="#257de0"/><text x="45" y="58" fill="#191919">BLAST</text>
+<path d="M104 54h18" stroke="#f47230" stroke-width="2" stroke-linecap="round"/><circle cx="113" cy="54" r="4" fill="#f47230"/><text x="129" y="58" fill="#191919">.NET</text>
+<text x="940" y="58" text-anchor="end" fill="#666666">Across: how many visitors ask at the same time</text>
+<text x="20" y="98" font-size="13" font-weight="600" fill="#191919">One word</text>
+<path d="M52 294.0H274" stroke="#e6e6e6"/><text x="44" y="298.0" text-anchor="end" fill="#666666">0</text>
+<path d="M52 250.0H274" stroke="#e6e6e6"/><text x="44" y="254.0" text-anchor="end" fill="#666666">100K</text>
+<path d="M52 206.0H274" stroke="#e6e6e6"/><text x="44" y="210.0" text-anchor="end" fill="#666666">200K</text>
+<path d="M52 162.0H274" stroke="#e6e6e6"/><text x="44" y="166.0" text-anchor="end" fill="#666666">300K</text>
+<path d="M52 118.0H274" stroke="#e6e6e6"/><text x="44" y="122.0" text-anchor="end" fill="#666666">400K</text>
+<text x="52.0" y="312" text-anchor="middle" fill="#666666">1</text>
+<text x="101.3" y="312" text-anchor="middle" fill="#666666">4</text>
+<text x="150.7" y="312" text-anchor="middle" fill="#666666">16</text>
+<text x="200.0" y="312" text-anchor="middle" fill="#666666">64</text>
+<text x="249.3" y="312" text-anchor="middle" fill="#666666">256</text>
+<text x="274.0" y="312" text-anchor="middle" fill="#666666">512</text>
+<polyline points="52.0,276.4 101.3,238.0 150.7,160.6 200.0,150.2 249.3,163.4 274.0,179.9" fill="none" stroke="#257de0" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="52.0" cy="276.4" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>BLAST, 1 visitors: 40K</title></circle>
+<circle cx="101.3" cy="238.0" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>BLAST, 4 visitors: 127K</title></circle>
+<circle cx="150.7" cy="160.6" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>BLAST, 16 visitors: 303K</title></circle>
+<circle cx="200.0" cy="150.2" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>BLAST, 64 visitors: 327K</title></circle>
+<circle cx="249.3" cy="163.4" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>BLAST, 256 visitors: 297K</title></circle>
+<circle cx="274.0" cy="179.9" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>BLAST, 512 visitors: 259K</title></circle>
+<polyline points="52.0,284.0 101.3,254.9 150.7,197.5 200.0,169.3 249.3,170.7 274.0,176.4" fill="none" stroke="#f47230" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="52.0" cy="284.0" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>.NET, 1 visitors: 22.7K</title></circle>
+<circle cx="101.3" cy="254.9" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>.NET, 4 visitors: 88.9K</title></circle>
+<circle cx="150.7" cy="197.5" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>.NET, 16 visitors: 219K</title></circle>
+<circle cx="200.0" cy="169.3" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>.NET, 64 visitors: 283K</title></circle>
+<circle cx="249.3" cy="170.7" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>.NET, 256 visitors: 280K</title></circle>
+<circle cx="274.0" cy="176.4" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>.NET, 512 visitors: 267K</title></circle>
+<text x="340" y="98" font-size="13" font-weight="600" fill="#191919">100 items as JSON</text>
+<path d="M372 294.0H594" stroke="#e6e6e6"/><text x="364" y="298.0" text-anchor="end" fill="#666666">0</text>
+<path d="M372 235.3H594" stroke="#e6e6e6"/><text x="364" y="239.3" text-anchor="end" fill="#666666">100K</text>
+<path d="M372 176.7H594" stroke="#e6e6e6"/><text x="364" y="180.7" text-anchor="end" fill="#666666">200K</text>
+<path d="M372 118.0H594" stroke="#e6e6e6"/><text x="364" y="122.0" text-anchor="end" fill="#666666">300K</text>
+<text x="372.0" y="312" text-anchor="middle" fill="#666666">1</text>
+<text x="421.3" y="312" text-anchor="middle" fill="#666666">4</text>
+<text x="470.7" y="312" text-anchor="middle" fill="#666666">16</text>
+<text x="520.0" y="312" text-anchor="middle" fill="#666666">64</text>
+<text x="569.3" y="312" text-anchor="middle" fill="#666666">256</text>
+<text x="594.0" y="312" text-anchor="middle" fill="#666666">512</text>
+<polyline points="372.0,279.7 421.3,250.6 470.7,171.1 520.0,162.1 569.3,166.9 594.0,170.5" fill="none" stroke="#257de0" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="372.0" cy="279.7" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>BLAST, 1 visitors: 24.4K</title></circle>
+<circle cx="421.3" cy="250.6" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>BLAST, 4 visitors: 74K</title></circle>
+<circle cx="470.7" cy="171.1" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>BLAST, 16 visitors: 209K</title></circle>
+<circle cx="520.0" cy="162.1" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>BLAST, 64 visitors: 225K</title></circle>
+<circle cx="569.3" cy="166.9" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>BLAST, 256 visitors: 217K</title></circle>
+<circle cx="594.0" cy="170.5" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>BLAST, 512 visitors: 211K</title></circle>
+<polyline points="372.0,284.5 421.3,262.1 470.7,208.6 520.0,191.6 569.3,185.4 594.0,194.8" fill="none" stroke="#f47230" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="372.0" cy="284.5" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>.NET, 1 visitors: 16.2K</title></circle>
+<circle cx="421.3" cy="262.1" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>.NET, 4 visitors: 54.4K</title></circle>
+<circle cx="470.7" cy="208.6" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>.NET, 16 visitors: 146K</title></circle>
+<circle cx="520.0" cy="191.6" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>.NET, 64 visitors: 175K</title></circle>
+<circle cx="569.3" cy="185.4" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>.NET, 256 visitors: 185K</title></circle>
+<circle cx="594.0" cy="194.8" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>.NET, 512 visitors: 169K</title></circle>
+<text x="603" y="174.5" fill="#191919">211K</text>
+<text x="603" y="198.8" fill="#191919">169K</text>
+<text x="660" y="98" font-size="13" font-weight="600" fill="#191919">Receive and check JSON</text>
+<path d="M692 294.0H914" stroke="#e6e6e6"/><text x="684" y="298.0" text-anchor="end" fill="#666666">0</text>
+<path d="M692 250.0H914" stroke="#e6e6e6"/><text x="684" y="254.0" text-anchor="end" fill="#666666">100K</text>
+<path d="M692 206.0H914" stroke="#e6e6e6"/><text x="684" y="210.0" text-anchor="end" fill="#666666">200K</text>
+<path d="M692 162.0H914" stroke="#e6e6e6"/><text x="684" y="166.0" text-anchor="end" fill="#666666">300K</text>
+<path d="M692 118.0H914" stroke="#e6e6e6"/><text x="684" y="122.0" text-anchor="end" fill="#666666">400K</text>
+<text x="692.0" y="312" text-anchor="middle" fill="#666666">1</text>
+<text x="741.3" y="312" text-anchor="middle" fill="#666666">4</text>
+<text x="790.7" y="312" text-anchor="middle" fill="#666666">16</text>
+<text x="840.0" y="312" text-anchor="middle" fill="#666666">64</text>
+<text x="889.3" y="312" text-anchor="middle" fill="#666666">256</text>
+<text x="914.0" y="312" text-anchor="middle" fill="#666666">512</text>
+<polyline points="692.0,278.3 741.3,254.4 790.7,169.1 840.0,156.0 889.3,165.4 914.0,175.1" fill="none" stroke="#257de0" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="692.0" cy="278.3" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>BLAST, 1 visitors: 35.8K</title></circle>
+<circle cx="741.3" cy="254.4" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>BLAST, 4 visitors: 90.1K</title></circle>
+<circle cx="790.7" cy="169.1" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>BLAST, 16 visitors: 284K</title></circle>
+<circle cx="840.0" cy="156.0" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>BLAST, 64 visitors: 314K</title></circle>
+<circle cx="889.3" cy="165.4" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>BLAST, 256 visitors: 292K</title></circle>
+<circle cx="914.0" cy="175.1" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>BLAST, 512 visitors: 270K</title></circle>
+<polyline points="692.0,284.5 741.3,259.4 790.7,207.9 840.0,181.2 889.3,182.3 914.0,187.4" fill="none" stroke="#f47230" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="692.0" cy="284.5" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>.NET, 1 visitors: 21.7K</title></circle>
+<circle cx="741.3" cy="259.4" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>.NET, 4 visitors: 78.7K</title></circle>
+<circle cx="790.7" cy="207.9" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>.NET, 16 visitors: 196K</title></circle>
+<circle cx="840.0" cy="181.2" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>.NET, 64 visitors: 256K</title></circle>
+<circle cx="889.3" cy="182.3" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>.NET, 256 visitors: 254K</title></circle>
+<circle cx="914.0" cy="187.4" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>.NET, 512 visitors: 242K</title></circle>
+<text x="20" y="348" font-size="13" font-weight="600" fill="#191919">Read from the database</text>
+<path d="M52 544.0H274" stroke="#e6e6e6"/><text x="44" y="548.0" text-anchor="end" fill="#666666">0</text>
+<path d="M52 485.3H274" stroke="#e6e6e6"/><text x="44" y="489.3" text-anchor="end" fill="#666666">100K</text>
+<path d="M52 426.7H274" stroke="#e6e6e6"/><text x="44" y="430.7" text-anchor="end" fill="#666666">200K</text>
+<path d="M52 368.0H274" stroke="#e6e6e6"/><text x="44" y="372.0" text-anchor="end" fill="#666666">300K</text>
+<text x="52.0" y="562" text-anchor="middle" fill="#666666">1</text>
+<text x="101.3" y="562" text-anchor="middle" fill="#666666">4</text>
+<text x="150.7" y="562" text-anchor="middle" fill="#666666">16</text>
+<text x="200.0" y="562" text-anchor="middle" fill="#666666">64</text>
+<text x="249.3" y="562" text-anchor="middle" fill="#666666">256</text>
+<text x="274.0" y="562" text-anchor="middle" fill="#666666">512</text>
+<polyline points="52.0,527.0 101.3,497.1 150.7,391.1 200.0,380.0 249.3,399.3 274.0,396.5" fill="none" stroke="#257de0" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="52.0" cy="527.0" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>BLAST, 1 visitors: 28.9K</title></circle>
+<circle cx="101.3" cy="497.1" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>BLAST, 4 visitors: 80K</title></circle>
+<circle cx="150.7" cy="391.1" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>BLAST, 16 visitors: 261K</title></circle>
+<circle cx="200.0" cy="380.0" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>BLAST, 64 visitors: 280K</title></circle>
+<circle cx="249.3" cy="399.3" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>BLAST, 256 visitors: 247K</title></circle>
+<circle cx="274.0" cy="396.5" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>BLAST, 512 visitors: 251K</title></circle>
+<polyline points="52.0,538.7 101.3,520.5 150.7,500.8 200.0,496.4 249.3,498.9 274.0,497.9" fill="none" stroke="#f47230" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="52.0" cy="538.7" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>.NET, 1 visitors: 9.1K</title></circle>
+<circle cx="101.3" cy="520.5" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>.NET, 4 visitors: 40.1K</title></circle>
+<circle cx="150.7" cy="500.8" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>.NET, 16 visitors: 73.6K</title></circle>
+<circle cx="200.0" cy="496.4" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>.NET, 64 visitors: 81.1K</title></circle>
+<circle cx="249.3" cy="498.9" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>.NET, 256 visitors: 76.9K</title></circle>
+<circle cx="274.0" cy="497.9" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>.NET, 512 visitors: 78.6K</title></circle>
+<text x="283" y="400.5" fill="#191919">251K</text>
+<text x="283" y="501.9" fill="#191919">78.6K</text>
+<text x="340" y="348" font-size="13" font-weight="600" fill="#191919">Store in the database</text>
+<path d="M372 544.0H594" stroke="#e6e6e6"/><text x="364" y="548.0" text-anchor="end" fill="#666666">0</text>
+<path d="M372 485.3H594" stroke="#e6e6e6"/><text x="364" y="489.3" text-anchor="end" fill="#666666">5K</text>
+<path d="M372 426.7H594" stroke="#e6e6e6"/><text x="364" y="430.7" text-anchor="end" fill="#666666">10K</text>
+<path d="M372 368.0H594" stroke="#e6e6e6"/><text x="364" y="372.0" text-anchor="end" fill="#666666">15K</text>
+<text x="372.0" y="562" text-anchor="middle" fill="#666666">1</text>
+<text x="421.3" y="562" text-anchor="middle" fill="#666666">4</text>
+<text x="470.7" y="562" text-anchor="middle" fill="#666666">16</text>
+<text x="520.0" y="562" text-anchor="middle" fill="#666666">64</text>
+<text x="569.3" y="562" text-anchor="middle" fill="#666666">256</text>
+<text x="594.0" y="562" text-anchor="middle" fill="#666666">512</text>
+<polyline points="372.0,436.9 421.3,384.6 470.7,387.2 520.0,393.3 569.3,397.8 594.0,395.7" fill="none" stroke="#257de0" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="372.0" cy="436.9" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>BLAST, 1 visitors: 9.1K</title></circle>
+<circle cx="421.3" cy="384.6" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>BLAST, 4 visitors: 13.6K</title></circle>
+<circle cx="470.7" cy="387.2" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>BLAST, 16 visitors: 13.4K</title></circle>
+<circle cx="520.0" cy="393.3" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>BLAST, 64 visitors: 12.8K</title></circle>
+<circle cx="569.3" cy="397.8" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>BLAST, 256 visitors: 12.5K</title></circle>
+<circle cx="594.0" cy="395.7" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>BLAST, 512 visitors: 12.6K</title></circle>
+<polyline points="372.0,497.4 421.3,488.9 470.7,491.3 520.0,490.0 569.3,471.5 594.0,476.9" fill="none" stroke="#f47230" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="372.0" cy="497.4" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>.NET, 1 visitors: 4K</title></circle>
+<circle cx="421.3" cy="488.9" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>.NET, 4 visitors: 4.7K</title></circle>
+<circle cx="470.7" cy="491.3" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>.NET, 16 visitors: 4.5K</title></circle>
+<circle cx="520.0" cy="490.0" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>.NET, 64 visitors: 4.6K</title></circle>
+<circle cx="569.3" cy="471.5" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>.NET, 256 visitors: 6.2K</title></circle>
+<circle cx="594.0" cy="476.9" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>.NET, 512 visitors: 5.7K</title></circle>
+<text x="603" y="399.7" fill="#191919">12.6K</text>
+<text x="603" y="480.9" fill="#191919">5.7K</text>
+<text x="660" y="348" font-size="13" font-weight="600" fill="#191919">Ask another server</text>
+<path d="M692 544.0H914" stroke="#e6e6e6"/><text x="684" y="548.0" text-anchor="end" fill="#666666">0</text>
+<path d="M692 485.3H914" stroke="#e6e6e6"/><text x="684" y="489.3" text-anchor="end" fill="#666666">50K</text>
+<path d="M692 426.7H914" stroke="#e6e6e6"/><text x="684" y="430.7" text-anchor="end" fill="#666666">100K</text>
+<path d="M692 368.0H914" stroke="#e6e6e6"/><text x="684" y="372.0" text-anchor="end" fill="#666666">150K</text>
+<text x="692.0" y="562" text-anchor="middle" fill="#666666">1</text>
+<text x="741.3" y="562" text-anchor="middle" fill="#666666">4</text>
+<text x="790.7" y="562" text-anchor="middle" fill="#666666">16</text>
+<text x="840.0" y="562" text-anchor="middle" fill="#666666">64</text>
+<text x="889.3" y="562" text-anchor="middle" fill="#666666">256</text>
+<text x="914.0" y="562" text-anchor="middle" fill="#666666">512</text>
+<polyline points="692.0,524.7 741.3,494.6 790.7,390.6 840.0,374.6 889.3,379.6 914.0,390.7" fill="none" stroke="#257de0" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="692.0" cy="524.7" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>BLAST, 1 visitors: 16.5K</title></circle>
+<circle cx="741.3" cy="494.6" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>BLAST, 4 visitors: 42.1K</title></circle>
+<circle cx="790.7" cy="390.6" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>BLAST, 16 visitors: 131K</title></circle>
+<circle cx="840.0" cy="374.6" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>BLAST, 64 visitors: 144K</title></circle>
+<circle cx="889.3" cy="379.6" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>BLAST, 256 visitors: 140K</title></circle>
+<circle cx="914.0" cy="390.7" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>BLAST, 512 visitors: 131K</title></circle>
+<polyline points="692.0,531.8 741.3,503.0 790.7,430.1 840.0,403.6 889.3,399.4 914.0,412.1" fill="none" stroke="#f47230" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="692.0" cy="531.8" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>.NET, 1 visitors: 10.4K</title></circle>
+<circle cx="741.3" cy="503.0" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>.NET, 4 visitors: 35K</title></circle>
+<circle cx="790.7" cy="430.1" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>.NET, 16 visitors: 97.1K</title></circle>
+<circle cx="840.0" cy="403.6" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>.NET, 64 visitors: 120K</title></circle>
+<circle cx="889.3" cy="399.4" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>.NET, 256 visitors: 123K</title></circle>
+<circle cx="914.0" cy="412.1" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>.NET, 512 visitors: 112K</title></circle>
+<text x="923" y="394.7" fill="#191919">131K</text>
+<text x="923" y="416.1" fill="#191919">112K</text>
+</svg>

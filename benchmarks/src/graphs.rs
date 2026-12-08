@@ -74,6 +74,8 @@ pub fn draw(from: &Path, into: &Path) -> Result<(), String> {
         if results.exists() {
             let rows = read(&results).ok_or_else(|| format!("{} cannot be read", results.display()))?;
             pictures(&rows, into, system, of)?;
+            // The website shows the same ones.
+            pictures(&rows, &from.join("../website/public/graphs"), system, of)?;
         }
     }
     Ok(())

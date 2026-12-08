@@ -149,6 +149,7 @@ impl Server {
             None => self.open.remove(&normal(&path)),
         };
         let start = self.start(&path);
+        let own = lang::name_in(lang::program_folder(&start), &path);
         let files = match lang::read_files_with(&start, &|p| self.text(p)) {
             Ok(files) => files,
             Err(e) => {
@@ -173,7 +174,7 @@ impl Server {
                     (
                         "params",
                         Json::object([
-                            ("uri", Json::from(sibling(uri, name))),
+                            ("uri", Json::from(sibling(uri, &own, name))),
                             ("diagnostics", Json::Array(errors)),
                         ]),
                     ),
@@ -209,9 +210,10 @@ impl Server {
         position: &Json,
         question: impl Fn(&Analysis, usize, usize, usize) -> Option<T>,
     ) -> Option<(T, &Analysis, &Analysis)> {
-        let start = normal(&self.start(path));
+        let start = self.start(path);
+        let name = &lang::name_in(lang::program_folder(&start), path);
+        let start = normal(&start);
         let now = self.now.get(&start)?;
-        let name = path.file_name()?.to_str()?;
         let file = file_index(now, name)?;
         let line = position.get("line").as_u64()? as usize;
         let units = position.get("character").as_u64()? as usize;
@@ -264,10 +266,11 @@ impl Server {
         let (place, from, now) = self.ask(path, position, Analysis::definition)?;
         let Place { file, line, col, len } = place;
         let (name, source) = &from.files[file];
+        let own = lang::name_in(lang::program_folder(&self.start(path)), path);
         let text = &now.files[file_index(now, name)?].1;
         let here = same_line(source, text, line - 1)?;
         Some(Json::object([
-            ("uri", Json::from(sibling(uri, name))),
+            ("uri", Json::from(sibling(uri, &own, name))),
             ("range", range(here, text.lines().nth(here)?, col, len)),
         ]))
     }
@@ -381,12 +384,13 @@ fn normal(path: &Path) -> PathBuf {
     PathBuf::from(path.to_string_lossy().replace('\\', "/").to_lowercase())
 }
 
-/// The URI of `name`, in the folder of the file `uri`.
-fn sibling(uri: &str, name: &str) -> String {
-    let folder = uri.rfind('/').map_or("", |i| &uri[..=i]);
-    let mut out = folder.to_string();
+/// The URI of the file `name` of a program. `uri` is that of `own`, another file of it.
+fn sibling(uri: &str, own: &str, name: &str) -> String {
+    let above = own.split('/').count();
+    let folder = uri.rsplitn(above + 1, '/').nth(above).unwrap_or("");
+    let mut out = format!("{folder}/");
     for b in name.bytes() {
-        if b.is_ascii_alphanumeric() || b"-._~".contains(&b) {
+        if b.is_ascii_alphanumeric() || b"-._~/".contains(&b) {
             out.push(b as char);
         } else {
             out.push_str(&format!("%{b:02X}"));
@@ -415,6 +419,7 @@ mod tests {
             let _ = std::fs::remove_dir_all(&dir);
             std::fs::create_dir_all(&dir).unwrap();
             for (name, text) in files {
+                std::fs::create_dir_all(dir.join(name).parent().unwrap()).unwrap();
                 std::fs::write(dir.join(name), text).unwrap();
             }
             let path = dir.to_string_lossy().replace('\\', "/").replace(' ', "%20");
@@ -529,6 +534,22 @@ mod tests {
         let uri = format!(r#"{{"textDocument":{{"uri":"{}book.blast"}}}}"#, e.folder);
         e.send("didClose", uri);
         assert!(e.change("app.blast", APP).is_empty());
+    }
+
+    #[test]
+    fn an_app_with_folders() {
+        let home = "page Home at \"/\"\nshow\n    use Menu\n";
+        let menu = "part Menu\nText word = \"x\"\nshow\n    link word to Home\n";
+        let files = [("Blast.toml", ""), ("pages/home.blast", home), ("parts/menu.blast", menu), ("public/old.blast", "?")];
+        let mut e = Editor::new("folders", &files);
+
+        assert!(e.change("parts/menu.blast", menu).is_empty());
+        assert_eq!(e.jump("parts/menu.blast", 3, 18), "pages/home.blast 0:5-9");
+        assert_eq!(e.jump("pages/home.blast", 2, 10), "parts/menu.blast 0:5-9");
+        assert_eq!(
+            e.change("parts/menu.blast", &menu.replace("to Home", "to Hme")),
+            ["parts/menu.blast: 3:17-20 there is no page Hme"]
+        );
     }
 
     #[test]

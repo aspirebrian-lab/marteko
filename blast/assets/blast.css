@@ -396,6 +396,22 @@
   }
   .bl-empty-title { color: var(--bl-ink); font-weight: 700; font-size: var(--bl-text-l); }
 
+  /* Code, in colours -------------------------------------------------------- */
+  .bl-code {
+    margin: 0; padding: var(--bl-4); overflow-x: auto; scrollbar-width: thin; tab-size: 4; text-align: start;
+    background: var(--bl-sunken); color: var(--bl-ink);
+    border: 1px solid var(--bl-line); border-radius: var(--bl-radius);
+    font-family: var(--bl-font-mono); font-size: var(--bl-text-s); line-height: 1.65;
+  }
+  .bl-code code { font: inherit; }
+  .bl-code-word { color: var(--bl-code-word, light-dark(oklch(0.48 0.2 290), oklch(0.79 0.12 300))); }
+  .bl-code-type { color: var(--bl-code-type, light-dark(oklch(0.46 0.1 210), oklch(0.82 0.1 200))); }
+  .bl-code-text { color: var(--bl-code-text, light-dark(oklch(0.46 0.12 150), oklch(0.82 0.13 145))); }
+  .bl-code-number { color: var(--bl-code-number, light-dark(oklch(0.52 0.15 45), oklch(0.82 0.11 65))); }
+  .bl-code-note { color: var(--bl-ink-3); font-style: italic; }
+  .bl-code-file { display: grid; margin: 0; min-width: 0; }
+  .bl-code-file > figcaption { padding: 0 var(--bl-1) var(--bl-1); color: var(--bl-ink-3); font-family: var(--bl-font-mono); font-size: var(--bl-text-xs); }
+
   /* Keyboard key ----------------------------------------------------------- */
   .bl-kbd {
     display: inline-block; padding: 0 var(--bl-1); min-width: 20px; text-align: center;

@@ -1,0 +1,64 @@
+// The menu of the docs, with a field to search.
+type Topic
+    Text name
+    Text address
+    // What people may type to find it, in lowercase letters
+    Text words
+
+part Menu
+
+Text wanted = ""
+List of Topic topics = list new Topic with name "Begin here", address "/begin", words "install start new first rust editor vs code", new Topic with name "Values and text", address "/docs/values", words "number decimal text boolean if repeat set print variable round", new Topic with name "Lists and queries", address "/docs/lists", words "list for each find nothing where sort select count any all linq", new Topic with name "Types and choices", address "/docs/types", words "type field optional choice check enum record generic of item", new Topic with name "Functions and mistakes", address "/docs/functions", words "function input returns can fail try error exception", new Topic with name "Classes and contracts", address "/docs/classes", words "class keep readonly contract interface object", new Topic with name "Pages and parts", address "/docs/pages", words "page part use show button input form when clicked link component frontend html", new Topic with name "Servers", address "/docs/servers", words "server answer post load api service action event live login rate limit", new Topic with name "Databases", address "/docs/databases", words "database sqlite postgres sql server mongodb azure store update remove", new Topic with name "Settings and secrets", address "/docs/settings", words "settings secret environment key vault azure password", new Topic with name "Tests", address "/docs/tests", words "test arrange act assert fake mock", new Topic with name "To the cloud", address "/docs/cloud", words "cloud publish container docker azure aws google kubernetes deploy build", new Topic with name "Examples", address "/examples", words "example chat counter shop program", new Topic with name "Speed", address "/speed", words "speed fast graph benchmark net rust memory requests"
+
+function found
+input: Topic topic, Text what
+returns: Boolean
+    if name of topic contains what
+        return true
+    return words of topic contains what
+
+show
+    nav with class "menu", aria_label "Docs"
+        label "Search" with for "search"
+        input wanted with id "search", type "search", placeholder "list, login, azure", autocomplete "off"
+        if wanted is empty
+            list
+                item
+                    link "Begin here" to Begin
+            subheading "The language"
+            list
+                item
+                    link "Values and text" to Values
+                item
+                    link "Lists and queries" to Lists
+                item
+                    link "Types and choices" to Types
+                item
+                    link "Functions and mistakes" to Functions
+                item
+                    link "Classes and contracts" to Classes
+            subheading "Apps"
+            list
+                item
+                    link "Pages and parts" to PagesAndParts
+                item
+                    link "Servers" to Servers
+                item
+                    link "Databases" to Databases
+                item
+                    link "Settings and secrets" to Settings
+                item
+                    link "Tests" to Tests
+                item
+                    link "To the cloud" to Cloud
+            list
+                item
+                    link "Examples" to Examples
+        else
+            list with class "results"
+                for each Topic topic in topics
+                    if found with topic, wanted
+                        item
+                            link name of topic with href address of topic
+            if not any in topics where name contains wanted or words contains wanted
+                paragraph "Nothing found. Try one short word." with role "status"

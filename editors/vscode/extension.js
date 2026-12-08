@@ -23,7 +23,7 @@ const WORDS = [
   "empty list", "contains", "starts with", "ends with", "has no items", "is empty",
   "is more than", "is less than", "is at least", "is at most", "true", "false",
   "nothing", "optional", "readonly", "type", "choice", "class", "function",
-  "input:", "keep:", "returns:", "can fail", "page", "show", "load", "reload",
+  "input:", "keep:", "returns:", "can fail", "page", "part", "use", "about", "code", "show", "load", "reload",
   "server", "answer load", "answer post", "answer listen", "sends:", "send", "action", "run", "event",
   "announce", "when announced", "before every action", "after every action", "every", "every day at", "minutes", "hours",
   "settings", "secrets", "environments:", "secret", "azure", "contract", "api", "address:", "header:", "wait at most:", "put", "patch", "delete", "database", "acts as:", "uses:", "needs:", "at most:", "per second", "per minute", "per hour", "per day", "test", "arrange", "act", "assert", "it fails", "it fails with",

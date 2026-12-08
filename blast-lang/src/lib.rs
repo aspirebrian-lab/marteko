@@ -7,10 +7,12 @@
 //! - `lexer.rs`: text into words, numbers, texts and lines with indentation
 //! - `parser.rs`: lines into a tree of types, functions and statements
 //! - `compiler.rs`: strict checks, and Rust code for everything that passes
+//! - `colours.rs`: the colours of an example on a page
 //! - `analysis.rs`: for editors: what a name means, and where it was made
 //! - `error.rs`: errors with the line, a marker, and a suggestion
 
 pub mod analysis;
+pub mod colours;
 pub mod compiler;
 pub mod error;
 pub mod lexer;

@@ -44,6 +44,10 @@ unsafe extern "C" {
     fn js_location_hash() -> *mut u8;
     #[link_name = "set_hash"]
     fn js_set_hash(ptr: *const u8, len: usize);
+    #[link_name = "location_path"]
+    fn js_location_path() -> *mut u8;
+    #[link_name = "set_title"]
+    fn js_set_title(ptr: *const u8, len: usize);
     #[link_name = "timezone_offset"]
     fn js_timezone_offset() -> f64;
     #[link_name = "now"]
@@ -149,6 +153,14 @@ pub(crate) fn set_hash(hash: &str) {
     unsafe { js_set_hash(hash.as_ptr(), hash.len()) }
 }
 
+pub(crate) fn location_path() -> String {
+    take_prefixed(unsafe { js_location_path() }).unwrap_or_default()
+}
+
+pub(crate) fn set_title(title: &str) {
+    unsafe { js_set_title(title.as_ptr(), title.len()) }
+}
+
 pub(crate) fn timezone_offset_minutes() -> i32 {
     unsafe { js_timezone_offset() as i32 }
 }
@@ -209,6 +221,12 @@ pub extern "C" fn blast_timer_fired(id: u32) {
 #[unsafe(no_mangle)]
 pub extern "C" fn blast_hash_changed(ptr: *mut u8, len: usize) {
     crate::router::hash_changed(take_string(ptr, len));
+}
+
+/// A link to another page was clicked, or the back button. Returns 1 when the app has that page.
+#[unsafe(no_mangle)]
+pub extern "C" fn blast_go(ptr: *mut u8, len: usize) -> u32 {
+    crate::router::go(&take_string(ptr, len)) as u32
 }
 
 /// Sends Rust panics to the browser console instead of failing silently.

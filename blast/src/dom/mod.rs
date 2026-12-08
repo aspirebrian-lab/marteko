@@ -13,6 +13,7 @@
 //! outside the browser (tests and server-side rendering). Both sides read the
 //! exact same format, so the tests exercise the real protocol.
 
+#[cfg_attr(target_arch = "wasm32", allow(dead_code))] // the browser reads the commands itself
 pub(crate) mod ops;
 
 use std::cell::{Cell, RefCell};

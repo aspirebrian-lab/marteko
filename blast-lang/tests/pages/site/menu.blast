@@ -1,0 +1,10 @@
+type Topic
+    Text name
+    Text address
+
+part Menu
+
+show
+    nav
+        link "Home" to Home
+        link "Lists" to Lists

@@ -1,0 +1,9 @@
+page Missing at "/404"
+
+show
+    use Top
+    section with class "wide band last"
+        title "This page does not exist"
+        paragraph "Maybe it moved. Search for it in the docs."
+        link "To the docs" to Values with class "go"
+    use Foot

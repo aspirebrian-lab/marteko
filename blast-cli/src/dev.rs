@@ -96,15 +96,7 @@ type Snapshot = HashMap<PathBuf, SystemTime>;
 fn snapshot(config: &Config) -> Snapshot {
     let mut files = files_in(&config.public_dir());
     if config.start.is_some() {
-        // A BLAST app: the .blast files in the app folder.
-        if let Ok(entries) = std::fs::read_dir(&config.root) {
-            files.extend(
-                entries
-                    .flatten()
-                    .map(|e| e.path())
-                    .filter(|p| p.extension().is_some_and(|x| x == "blast")),
-            );
-        }
+        files.extend(crate::lang::program_files(&config.root).unwrap_or_default());
     } else {
         files.extend(files_in(&config.root.join("src")));
         files.push(config.root.join("Cargo.toml"));

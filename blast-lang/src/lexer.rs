@@ -59,13 +59,51 @@ pub struct Line {
     pub tokens: Vec<Token>,
     /// The comment lines directly above it, for documentation.
     pub comment: String,
+    /// What is below `code` in `show`: an example, as it was written.
+    pub example: Option<Example>,
+}
+
+/// The lines of an example, without the spaces in front of all of them.
+#[derive(Clone, Debug)]
+pub struct Example {
+    pub text: String,
+    /// The number of its first line, and how many spaces were in front.
+    pub line: usize,
+    pub indent: usize,
+}
+
+/// The example below the line `code` or `code with file "shop.blast"`. Everything that is
+/// indented more belongs to it, also what is not BLAST.
+fn example_below(above: &[Token], indent: usize, below: &[&str], line: usize) -> Option<Example> {
+    let starts = match above {
+        [code] => code.is("code"),
+        [code, with, name, value, ..] => {
+            code.is("code") && with.is("with") && name.word().is_some() && matches!(value.tok, Tok::Str(_))
+        }
+        _ => false,
+    };
+    let depth = |l: &str| l.len() - l.trim_start_matches(' ').len();
+    let empty = |l: &&str| l.trim().is_empty();
+    let first = below.iter().position(|l| !empty(l)).filter(|_| starts)?;
+    let end = below.iter().position(|l| !empty(l) && depth(l) <= indent).unwrap_or(below.len());
+    // `code` can also be a function that fails.
+    if end <= first || below[first].trim() == "if it fails" {
+        return None;
+    }
+    let lines = &below[first..end];
+    let front = lines.iter().filter(|l| !empty(l)).map(|l| depth(l)).min()?;
+    let text: Vec<&str> = lines.iter().map(|l| l.get(front..).unwrap_or("").trim_end()).collect();
+    Some(Example { text: text.join("\n").trim_end().to_string(), line: line + first, indent: front })
 }
 
 pub fn lex(source: &str) -> Result<Vec<Line>, Error> {
     let mut lines = Vec::new();
     let mut comment: Vec<&str> = Vec::new();
-    for (i, text) in source.lines().enumerate() {
-        let number = i + 1;
+    let all: Vec<&str> = source.lines().collect();
+    let mut next = 0;
+    while let Some(text) = all.get(next) {
+        next += 1;
+        let number = next;
         let chars: Vec<char> = text.chars().collect();
         let mut indent = 0;
         while indent < chars.len() && chars[indent] == ' ' {
@@ -79,7 +117,12 @@ pub fn lex(source: &str) -> Result<Vec<Line>, Error> {
         }
         let tokens = lex_line(&chars, indent, number)?;
         if !tokens.is_empty() {
+            let example = example_below(&tokens, indent, &all[next..], number + 1);
+            if let Some(e) = &example {
+                next = e.line - 1 + e.text.lines().count();
+            }
             lines.push(Line {
+                example,
                 number,
                 indent,
                 tokens,

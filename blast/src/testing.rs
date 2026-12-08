@@ -445,6 +445,16 @@ pub fn set_hash(hash: &str) {
     crate::platform::set_hash(hash);
 }
 
+/// Goes to another page of the app, as if the user clicked a link. `false`: there is no such page.
+pub fn go(path: &str) -> bool {
+    crate::router::go(path)
+}
+
+/// The title of the page in the browser, without the name of the site.
+pub fn title() -> String {
+    with_world(|w| w.title.clone())
+}
+
 /// Attributes set on `<html>` (for example `data-theme`).
 pub fn document_attr(name: &str) -> Option<String> {
     with_world(|w| {

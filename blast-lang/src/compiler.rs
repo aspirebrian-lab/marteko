@@ -9,7 +9,7 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 use std::fmt::Write as _;
 
 use crate::error::{Error, closest};
-use crate::lexer::Token;
+use crate::lexer::{Example, Token};
 use crate::parser::{
     DatabaseKind, CheckBranch, ChoiceDef, ClassDef, Cmp, Expr, ExprKind, Field, Function, Handler, MathOp,
     Program, Rounding, STATEMENT_WORDS, ServiceDef, SettingsFile, Step, StepKind, Stmt, TestStep, TextPart, TypeDef, TypeExpr,
@@ -25,6 +25,7 @@ pub mod index;
 mod notes;
 mod outside;
 mod page;
+mod screens;
 mod server;
 mod services;
 mod settings;
@@ -277,8 +278,16 @@ struct Compiler {
     page_mode: bool,
     /// Compiling the page itself: what it keeps, its functions, `show`.
     in_page: bool,
-    /// The functions in the page file.
+    /// The functions in the file of the page or part that is being compiled.
     page_functions: HashMap<String, Signature>,
+    /// The same, for every file.
+    functions_of: HashMap<String, HashMap<String, Signature>>,
+    /// Every page and part, by its name.
+    screens: HashMap<String, screens::Screen>,
+    /// The one that is being compiled: `page Home` or `part Menu`.
+    screen: String,
+    /// What it got with `use`: those names cannot change.
+    given: Vec<String>,
     /// What the page keeps, in order.
     state: Vec<(String, Type)>,
     /// What the page keeps that was made with `load`.
@@ -422,16 +431,19 @@ pub fn compile_tests(
 fn compile_with(c: &mut Compiler, programs: &[(String, Program)]) -> Result<Compiled, Error> {
     let start = &programs[0].0;
     settings::check_files(programs)?;
-    c.page_mode = page::check_files(programs)?;
+    c.page_mode = screens::check_files(programs)?;
     c.server_mode = server::check_files(programs)?;
     services::check_files(programs)?;
     actions::check_files(programs)?;
     checks::check_files(programs)?;
     c.start.clone_from(start);
-    c.index.learn(programs, c.page_mode);
+    c.index.learn(programs);
 
     // Only the start file may have loose code.
     for (file, p) in &programs[1..] {
+        if p.screen().is_some() {
+            continue; // what it keeps
+        }
         if let Some(stmt) = p.main.first() {
             let t = stmt_tok(stmt);
             return Err(Error::new(
@@ -538,9 +550,9 @@ fn compile_with(c: &mut Compiler, programs: &[(String, Program)]) -> Result<Comp
             if c.server_mode && file == start {
                 continue; // these belong to the server, see below
             }
-            if c.page_mode && file == start {
+            if p.screen().is_some() {
                 // The functions of a page file belong to the page.
-                if c.page_functions.contains_key(&f.name) {
+                if c.functions_of.get(file).is_some_and(|all| all.contains_key(&f.name)) {
                     return Err(tok_err(
                         &f.tok,
                         format!("the function `{}` exists already", f.name),
@@ -549,7 +561,7 @@ fn compile_with(c: &mut Compiler, programs: &[(String, Program)]) -> Result<Comp
                     .in_file(file));
                 }
                 let sig = c.signature(f).map_err(|e| e.in_file(file))?;
-                c.page_functions.insert(f.name.clone(), sig);
+                c.functions_of.entry(file.clone()).or_default().insert(f.name.clone(), sig);
                 continue;
             }
             if c.functions.contains_key(&f.name) {
@@ -567,6 +579,7 @@ fn compile_with(c: &mut Compiler, programs: &[(String, Program)]) -> Result<Comp
         }
     }
 
+    c.learn_screens(programs)?;
     c.learn_rules(programs)?;
     c.learn_settings(programs)?;
     c.learn_database(programs)?;
@@ -685,7 +698,7 @@ fn compile_with(c: &mut Compiler, programs: &[(String, Program)]) -> Result<Comp
                 code.push_str(&c.class_def(def).map_err(|e| e.in_file(file))?);
                 continue;
             }
-            if c.page_mode && file == start {
+            if p.screen().is_some() {
                 continue;
             }
             if actions::functions(p).next().is_some() {
@@ -715,7 +728,7 @@ fn compile_with(c: &mut Compiler, programs: &[(String, Program)]) -> Result<Comp
     c.file.clone_from(start);
     c.index.file = 0;
     if c.page_mode {
-        let page = c.page(&programs[0].1).map_err(|e| e.in_file(start))?;
+        let page = c.screens(programs)?;
         out.push_str(&if c.testing { c.tests_main(programs) } else { page });
         return Ok(Compiled {
             rust: out,
@@ -2916,7 +2929,7 @@ impl Compiler {
             && let Some(sig) = self.page_functions.get(name).cloned()
         {
             self.index
-                .see(&expr.tok, &format!("page.{name}"), None, String::new());
+                .see(&expr.tok, &format!("{}.{name}", self.screen), None, String::new());
             let (given, returns) =
                 self.arguments(expr, name, &sig, args, want, Bindings::new())?;
             let call = format!("page.{}{given}", ident(name));

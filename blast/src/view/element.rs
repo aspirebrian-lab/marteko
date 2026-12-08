@@ -43,6 +43,17 @@ pub fn el(tag: &str) -> El {
     }
 }
 
+/// A piece of code, in colours. Every part has the kind of word that it is (`word`, `type`,
+/// `text`, `number`, `note`, or nothing), and the letters themselves.
+pub fn code_block(parts: &[(&str, &str)]) -> El {
+    let spans = parts.iter().map(|(kind, text)| match *kind {
+        "" => text.into_view(),
+        _ => el("span").class(&format!("bl-code-{kind}")).child(*text).into_view(),
+    });
+    // With a keyboard, long lines can only be read when it can have the focus.
+    el("pre").class("bl-code").attr("tabindex", "0").child(el("code").children(spans))
+}
+
 /// Creates an SVG element (`svg`, `path`, `circle`...). SVG needs its own
 /// namespace in the browser, so it has its own constructor.
 pub fn svg_el(tag: &str) -> El {

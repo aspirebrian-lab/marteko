@@ -91,7 +91,7 @@
     "declaration": {
       "patterns": [
         {
-          "match": "^\\s*(type|choice|class|contract|api|database|settings|page|server|event|action)\\s+([A-Z][A-Za-z0-9_]*)",
+          "match": "^\\s*(type|choice|class|contract|api|database|settings|page|part|server|event|action)\\s+([A-Z][A-Za-z0-9_]*)",
           "captures": {
             "1": { "name": "keyword.declaration.blast" },
             "2": { "name": "entity.name.type.blast" }
@@ -186,7 +186,27 @@
           }
         },
         {
-          "match": "^\\s*(show)\\s*$",
+          "match": "^\\s*(show|code)\\s*$",
+          "captures": { "1": { "name": "keyword.declaration.blast" } }
+        },
+        {
+          "comment": "`about \"How lists work\"` and `code with file \"shop.blast\"`",
+          "match": "^(?:(about)(?=\\s+\")|\\s+(code)(?=\\s+with\\s+file\\b))",
+          "captures": {
+            "1": { "name": "keyword.declaration.blast" },
+            "2": { "name": "keyword.declaration.blast" }
+          }
+        },
+        {
+          "match": "^\\s+(use)\\s+([A-Z][A-Za-z0-9_]*)",
+          "captures": {
+            "1": { "name": "keyword.other.blast" },
+            "2": { "name": "entity.name.type.blast" }
+          }
+        },
+        {
+          "comment": "`page Lists at \"/docs/lists\"`",
+          "match": "(?<=[A-Za-z0-9_])\\s+(at)(?=\\s+\"/)",
           "captures": { "1": { "name": "keyword.declaration.blast" } }
         }
       ]

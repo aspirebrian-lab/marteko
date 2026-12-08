@@ -1,0 +1,115 @@
+page Servers at "/docs/servers"
+about "Make an API with checks, documentation, live news, logging in and work that starts by itself."
+
+show
+    use Top
+    section with class "wide docs"
+        use Menu
+        article
+            title "Servers"
+            paragraph "A server answers questions. Every answer has an address." with class "lead"
+            code with file "shop.blast"
+                server Shop
+
+                List of Text orders = empty list
+
+                // All orders
+                answer load "/api/orders"
+                returns: List of Text
+                    return orders
+
+                // Place an order
+                answer post "/api/orders"
+                input: Text order
+                returns: Number
+                can fail
+                    if order is empty
+                        fail "say what you want"
+                    add order to orders
+                    return count of orders
+            paragraph "Run it with blast run shop.blast, and open localhost:8080/docs. There you see every address with its note, and you can try them."
+            heading "Check what comes in"
+            paragraph "Put the rules behind the fields. Who sends something wrong hears what is wrong."
+            code
+                server Shop
+
+                type NewOrder
+                    Text name is not empty, is at most 40 letters
+                    Text mail contains "@"
+                    Number pens is at least 1
+
+                answer post "/api/orders"
+                input: NewOrder order
+                at most: 10 per minute
+                returns: Text
+                    return "Thank you, {name of order}"
+            heading "Actions and news"
+            paragraph "An action is what your app can do, apart from its addresses. It can announce that something happened. Others wait for that, also in a browser."
+            code
+                server Shop
+
+                event OrderPlaced
+                    Text order
+
+                action PlaceOrder
+                input: Text order
+                    announce new OrderPlaced with order order
+
+                when announced OrderPlaced news
+                    log "New order: {order of news}"
+
+                answer post "/api/orders"
+                input: Text order
+                    run PlaceOrder with order
+
+                // Pages that listen hear it at once
+                answer listen "/api/orders/live"
+                sends: Text
+                    when announced OrderPlaced news
+                        send order of news
+            heading "Only for who is logged in"
+            code
+                server Shop
+
+                type User
+                    Id id
+                    Text name
+                    Password password
+
+                type Login
+                    Text name
+                    Text password
+
+                database ShopData
+                    List of User users
+
+                answer post "/api/login"
+                input: Login sent
+                uses: ShopData
+                can fail
+                    User user = find in users where name is name of sent
+                        if nothing
+                            fail "this is not right"
+                    if password of user is not password of sent
+                        fail "this is not right"
+                    log in user
+
+                answer load "/api/me"
+                needs: User user
+                returns: Text
+                    return name of user
+            heading "Work that starts by itself"
+            code
+                server Shop
+
+                answer load "/api/hello"
+                returns: Text
+                    return "Hello"
+
+                every 5 minutes
+                    log "Still here"
+
+                every day at 03:00
+                    log "Good night"
+            link "Next: databases" to Databases with class "next"
+    use Foot

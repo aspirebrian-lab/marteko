@@ -1,0 +1,13 @@
+// What the example on the front page does, for real.
+part Counter
+
+Number clicks = 0
+
+show
+    section with class "running"
+        subheading "Pens"
+        button "Add a pen" with style primary
+            when clicked
+                set clicks to clicks + 1
+        if clicks is more than 0
+            paragraph "You have {clicks}." with role "status"

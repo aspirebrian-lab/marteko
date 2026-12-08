@@ -127,7 +127,7 @@ fn type_refs<'a>(lines: &'a [Vec<Line>], programs: &'a [(String, Program)]) -> V
                 learn(&case.name, &case.tok, &[], format!("case of {}", d.name));
             }
         }
-        for (name, tok) in p.page.iter().chain(&p.server) {
+        for (name, tok) in p.screen().into_iter().chain(&p.server) {
             learn(name, tok, &[], String::new());
         }
         for f in &p.actions {
@@ -269,7 +269,7 @@ fn describe(source: &str, line: usize) -> (String, String) {
                 );
             }
         }
-        "page" | "server" => {}
+        "page" | "part" | "server" => {}
         _ => code.extend(
             below
                 .take_while(|l| l.is_empty() || depth(l) > base)

@@ -1,0 +1,35 @@
+page Begin at "/begin"
+about "Install BLAST, and make your first program and your first page."
+
+show
+    use Top
+    section with class "wide docs"
+        use Menu
+        article
+            title "Begin here"
+            paragraph "You need Rust, and the BLAST tools. Then you can make a program or a page." with class "lead"
+            heading "Install it"
+            paragraph "First get Rust from rustup.rs. Then get BLAST, and install its command:"
+            pre "git clone https://github.com/aspirebrian-lab/blast\ncd blast\ncargo install --path blast-cli" with class "bl-code", tabindex "0"
+            paragraph "Now the command blast works in every terminal."
+            heading "Your first program"
+            paragraph "Make a file with the name hello.blast:"
+            code with file "hello.blast"
+                Text name = "Ada"
+                print "Hello {name}"
+            paragraph "And run it:"
+            pre "blast run hello.blast" with class "bl-code", tabindex "0"
+            paragraph "BLAST checks your program, makes Rust of it, and runs that. The first time takes a bit longer."
+            heading "Your first page"
+            pre "blast new my-app\ncd my-app\nblast dev" with class "bl-code", tabindex "0"
+            paragraph "Open localhost:3000. Change app.blast and save: the page in your browser follows by itself. When there is a mistake, you see it there too."
+            heading "Your editor"
+            paragraph "There is an extension for VS Code, with colours, mistakes while you type, and what every name means. Install it with editors\\vscode\\install.cmd, and reload VS Code."
+            heading "Four rules to know"
+            list
+                item "A block is what is indented below a line, with 4 spaces. There are no braces."
+                item "First comes the type, then the name: Text name."
+                item "Types start with a capital letter, names do not."
+                item "Everything behind // is a note for people."
+            link "Next: values and text" to Values with class "next"
+    use Foot

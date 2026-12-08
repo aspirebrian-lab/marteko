@@ -1,0 +1,5 @@
+part Found with Topic topic, Text search
+
+show
+    if name of topic contains search
+        link name of topic with class "found", href address of topic

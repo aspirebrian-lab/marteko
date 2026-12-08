@@ -1,0 +1,21 @@
+page Home at "/"
+about "A small site"
+
+Number clicks = 0
+Text search = ""
+List of Topic topics = list new Topic with name "Lists", address "/docs/lists", new Topic with name "Parts", address "/docs/parts"
+
+function again
+    set clicks to clicks + 1
+
+show
+    use Menu
+    title "Start"
+    button "Click" with id "click"
+        when clicked
+            again
+    use Counted with name "clicks", number clicks
+    use Counted with name "fixed", number 3
+    for each Topic topic in topics
+        use Found with topic topic, search search
+    input search

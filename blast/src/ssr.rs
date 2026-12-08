@@ -17,6 +17,7 @@ use std::cell::Cell;
 use crate::dom::{self, flush_now, with_flush};
 use crate::platform::native::with_world;
 use crate::reactive::root;
+use crate::router::{self, Page};
 use crate::view::IntoView;
 
 thread_local! {
@@ -49,6 +50,64 @@ pub fn render_to_string<V: IntoView>(app: impl FnOnce() -> V) -> String {
     // Forget the rendered nodes: nothing will update them.
     with_world(|w| w.dom.nodes.clear());
     html
+}
+
+/// Gives every page its own HTML file: `docs/lists/index.html` for `/docs/lists`. So it is on the
+/// screen before the app has loaded, and search engines can read it. `template` is `index.html`.
+pub fn pages(template: &str, all: &'static [Page]) -> Vec<(String, String)> {
+    let site = between(template, "<title>", "</title>").map_or("", |(from, to)| &template[from..to]).to_string();
+    let mut files = Vec::new();
+    for page in all {
+        // Only then, `is_here` and `pages` know where they are.
+        render_to_string(|| router::pages(all));
+        router::go(page.path);
+        let body = render_to_string(|| router::pages(all));
+        let mut html = template.to_string();
+        if let Some(at) = html.find("<html") {
+            html.insert_str(at + "<html".len(), &format!(" data-site=\"{site}\""));
+        }
+        if !page.title.is_empty() && escape_html(page.title) != site
+            && let Some((from, to)) = between(&html, "<title>", "</title>")
+        {
+            html.replace_range(from..to, &format!("{} | {site}", escape_html(page.title)));
+        }
+        if !page.about.is_empty() {
+            let about = format!("<meta name=\"description\" content=\"{}\">", escape_html(page.about));
+            if let Some(from) = html.find("<meta name=\"description\"")
+                && let Some(length) = html[from..].find('>')
+            {
+                html.replace_range(from..=from + length, &about);
+            } else if let Some(end) = html.find("</head>") {
+                html.insert_str(end, &format!("{about}\n"));
+            }
+        }
+        html = html.replacen("<div id=\"app\"></div>", &format!("<div id=\"app\">{body}</div>"), 1);
+        let path = page.path.trim_matches('/');
+        files.push(match page.path {
+            "/" => ("index.html".to_string(), html),
+            // Most places that keep websites show this one for an address that does not exist.
+            router::NOT_FOUND => ("404.html".to_string(), html),
+            _ => (format!("{path}/index.html"), html),
+        });
+    }
+    files
+}
+
+/// The place of what is between two pieces of text.
+fn between(text: &str, start: &str, end: &str) -> Option<(usize, usize)> {
+    let from = text.find(start)? + start.len();
+    Some((from, from + text[from..].find(end)?))
+}
+
+/// For `blast build`: writes [`pages`] into a folder that has an `index.html`.
+pub fn write_pages(folder: &std::path::Path, all: &'static [Page]) -> std::io::Result<()> {
+    let template = std::fs::read_to_string(folder.join("index.html"))?;
+    for (name, html) in pages(&template, all) {
+        let file = folder.join(name);
+        std::fs::create_dir_all(file.parent().expect("it is in the folder"))?;
+        std::fs::write(file, html)?;
+    }
+    Ok(())
 }
 
 /// Escapes text for use inside HTML.

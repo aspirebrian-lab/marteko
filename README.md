@@ -37,6 +37,7 @@ database, and `mimalloc` for memory in a container.
 | `examples/hello/` | A BLAST program: types, lists, queries, `can fail`, a class |
 | `examples/api/` | A BLAST server: the API of a small chat, with services, actions, live news, another server and documentation |
 | `examples/chat/` | A BLAST page app: the chat frontend, live on `examples/api` or on `chat-server` |
+| `website/` | The site of BLAST, in BLAST: explanation of the language, with examples that the compiler checks |
 | `editors/vscode/` | The VS Code extension: colours, errors while you type, hover, go to definition, completion. Install with `install.cmd` |
 | `docs/GUIDE.md` | Everything BLAST can do, with examples |
 
@@ -136,7 +137,7 @@ the start file has loose code.
 
 Pages for the browser: `page`, `show`, `when`, `load`, `post`,
 `reload`, `listen to` for live events, `optional` fields, `with class "x" when ...`,
-and `+`, `-`, `*` for numbers. An app has one page for now.
+and `+`, `-`, `*` for numbers. See [A page in BLAST](#a-page-in-blast).
 
 Choice types: `choice Shape` with cases (`Circle` with fields, `Dot` without),
 and `check shape` with an `is Circle` block per case; the compiler refuses a
@@ -411,6 +412,9 @@ What to know before you choose it:
 
 - Everything must fit in memory. A million short notes take about 200 MB, and then a start takes a third of a second.
 - Other programs cannot read it.
+- In Azure you pay for every write (about 5 euro for a million, in December 2026), and for the memory of
+  every copy. So it is cheap for a small app that mostly reads. For a lot of data, or when something is
+  stored all day, choose another one.
 - It is new. It is tested by stopping it at any moment, and with an Azure that we made
   ourselves, which often fails. It did not run in the real Azure yet.
 
@@ -797,7 +801,7 @@ A new app looks like this:
 
 ```
 my-app/
-  app.blast           your page
+  app.blast           your page (more pages can be in folders, like pages/lists.blast)
   Blast.toml          port, and where /api requests go
   public/index.html   the page around the app; everything in public/ is served as is
   public/styles.css
@@ -807,7 +811,7 @@ my-app/
 | Command | What it does |
 | --- | --- |
 | `blast dev` | Build, serve on port 3000, rebuild and reload on every save |
-| `blast build` | Optimised build into `dist/`, ready for any web server |
+| `blast build` | Optimised build into `dist/`, with an HTML file for every page, ready for any web server |
 
 Prefer to write the app in Rust? `blast new my-app --rust`.
 
@@ -833,6 +837,62 @@ Everything a page keeps is live: change it, and exactly that part of the screen
 follows. `load` fills a value from the server and loads again when a value in
 its address changes; `post value to "/api/..."` sends something, with
 `if it works` and `if it fails` below it; `reload` loads again.
+
+### More pages, and parts
+
+Every page has its own file and its own address. A part is a component: something that pages
+use, with its own values.
+
+```kotlin
+// lists.blast
+page Lists at "/docs/lists"
+about "How lists work in BLAST"
+
+show
+    use Menu
+    title "Lists"
+    use Question with ask "Can it be empty?", answer "Yes."
+    code
+        List of Text names = empty list
+        add "Ann" to names
+
+// question.blast
+part Question with Text ask, Text answer
+
+Boolean open = false
+
+show
+    button ask
+        when clicked
+            set open to true
+    if open
+        paragraph answer
+
+// menu.blast
+part Menu
+
+show
+    nav
+        link "Home" to Home
+        link "Lists" to Lists
+```
+
+- Without `at`, a page is at `/`. One page must be there. A page at `/404` is for every address
+  that does not exist.
+- `link ... to Lists` goes to a page, and the compiler checks that it exists. It is shown at once:
+  the browser loads nothing. A link to the page where you are has `aria-current="page"`, for your CSS.
+- What a part got follows whoever uses it. The part cannot change it, and cannot tell the page
+  something yet.
+- `about` is for search engines. The title in the browser is the first `title` of the page, and
+  then the `<title>` of `index.html`.
+- `blast build` writes the HTML of every page: `dist/docs/lists/index.html`. So it is there before the
+  app has loaded, and search engines can read it. What comes from `load` is not in it.
+- `code` shows an example in colours. The compiler checks it: it must be a whole program.
+  `code with file "shop.blast"` also shows the name, and files next to each other are one program.
+  For other text there is `pre "..."`.
+- An address with a value in it, like `/pens/3`, does not work yet.
+
+[`website/`](website) is the site of BLAST, and it is made like this.
 
 ## Talking to a backend
 

@@ -79,6 +79,16 @@
     "description": "A page for the browser",
     "body": ["page ${1:Home}", "", "Text ${2:name} = \"\"", "", "show", "    heading \"${3:Hello}\"", "    $0"]
   },
+  "page with an address": {
+    "prefix": "pageat",
+    "description": "A page with its own address",
+    "body": ["page ${1:Lists} at \"/${2:lists}\"", "about \"${3:What it is about}\"", "", "show", "    title \"${4:Lists}\"", "    $0"]
+  },
+  "part": {
+    "prefix": "part",
+    "description": "Something that pages can use",
+    "body": ["part ${1:Question} with ${2:Text} ${3:ask}", "", "show", "    ${0:paragraph ${3:ask}}"]
+  },
   "server": {
     "prefix": "server",
     "description": "An API: start it with `blast run`, and open /docs",

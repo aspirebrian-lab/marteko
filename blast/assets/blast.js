@@ -21,6 +21,10 @@
   const timers = new Map();
   let exports = null;
   let applying = false;
+  /** The app has pages with their own address, so it wants to hear about links. */
+  let hasPages = false;
+  /** What index.html is called. `blast build` gives every page its own title. */
+  const site = document.documentElement.dataset.site || document.title;
   const queued = [];
 
   // ------------------------------------------------------------------
@@ -253,6 +257,14 @@
       set_hash(ptr, len) {
         location.hash = readString(ptr, len);
       },
+      location_path() {
+        hasPages = true;
+        return writePrefixed(location.pathname);
+      },
+      set_title(ptr, len) {
+        const title = readString(ptr, len);
+        document.title = title && title !== site ? `${title} | ${site}` : site;
+      },
       timezone_offset() {
         return -new Date().getTimezoneOffset();
       },
@@ -261,6 +273,40 @@
       },
     },
   };
+
+  // ------------------------------------------------------------------
+  // Pages with their own address
+  // ------------------------------------------------------------------
+
+  /** Shows the page at this address. False: the app does not have it. */
+  function go(path) {
+    const [ptr, len] = writeString(path);
+    return exports.blast_go(ptr, len) === 1;
+  }
+
+  /** A link to another page of the app shows it at once, without loading anything. */
+  function followLink(event) {
+    if (event.defaultPrevented || event.button !== 0) return;
+    if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    const link = event.target.closest && event.target.closest("a[href]");
+    if (!link || link.hasAttribute("download") || (link.target && link.target !== "_self")) return;
+    const url = new URL(link.href, location.href);
+    if (url.origin !== location.origin) return;
+    // A place on this page: the browser knows how.
+    if (url.pathname === location.pathname && url.hash) return;
+    if (!go(url.pathname)) return;
+    event.preventDefault();
+    if (url.href !== location.href) history.pushState(null, "", url.href);
+    const place = url.hash && document.getElementById(decodeURIComponent(url.hash.slice(1)));
+    if (place) place.scrollIntoView();
+    else window.scrollTo(0, 0);
+    // Who uses a keyboard or a screen reader starts at the new page, not behind the old link.
+    const main = document.querySelector("#app main");
+    if (main) {
+      main.tabIndex = -1;
+      main.focus({ preventScroll: true });
+    }
+  }
 
   // ------------------------------------------------------------------
   // Start
@@ -297,6 +343,10 @@
       exports.blast_hash_changed(ptr, len);
     });
     exports.blast_main();
+    if (hasPages) {
+      document.addEventListener("click", followLink);
+      window.addEventListener("popstate", () => go(location.pathname));
+    }
     document.documentElement.dataset.blast = "ready";
   }
 

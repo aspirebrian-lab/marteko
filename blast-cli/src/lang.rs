@@ -3,6 +3,68 @@
 use std::path::Path;
 use std::process::Command;
 
+/// The folder of the app that `file` belongs to: the one with `Blast.toml`.
+fn app_folder(file: &Path) -> Option<&Path> {
+    file.ancestors().skip(1).find(|dir| dir.join("Blast.toml").is_file())
+}
+
+/// The folder of the program or app that starts with this file.
+pub fn program_folder(start: &Path) -> &Path {
+    match app_folder(start) {
+        Some(dir) if dir.as_os_str().is_empty() => Path::new("."),
+        Some(dir) => dir,
+        None => folder_of(start),
+    }
+}
+
+/// The `.blast` and `.settings` files of a program. An app can have them in folders too.
+pub fn program_files(folder: &Path) -> std::io::Result<Vec<std::path::PathBuf>> {
+    let app = folder.join("Blast.toml").is_file();
+    let mut out = Vec::new();
+    let mut folders = vec![folder.to_path_buf()];
+    while let Some(dir) = folders.pop() {
+        for entry in std::fs::read_dir(&dir)? {
+            let path = entry?.path();
+            let name = path.file_name().and_then(|n| n.to_str()).unwrap_or(".");
+            if path.is_dir() {
+                let other = name.starts_with('.') || dir == folder && matches!(name, "public" | "dist" | "target");
+                // Another app in this folder is not a part of it.
+                if app && !other && !path.join("Blast.toml").exists() {
+                    folders.push(path);
+                }
+            } else if path.extension().is_some_and(|x| x == "blast" || x == "settings") {
+                out.push(path);
+            }
+        }
+    }
+    out.sort_by_key(|p| (is_settings(p), p.clone()));
+    Ok(out)
+}
+
+/// What a file of a program is called: `home.blast`, or `pages/home.blast`.
+pub fn name_in(folder: &Path, file: &Path) -> String {
+    let name = file.strip_prefix(folder).unwrap_or(file);
+    name.to_string_lossy().replace('\\', "/")
+}
+
+/// Where the app in `folder` starts: what `Blast.toml` says, `app.blast`, or the page at `/`.
+pub fn app_start(folder: &Path, text: Reader) -> Option<std::path::PathBuf> {
+    let settings = std::fs::read_to_string(folder.join("Blast.toml")).unwrap_or_default();
+    if let Some(start) = crate::config::value(&settings, "start") {
+        return Some(folder.join(start));
+    }
+    let app = folder.join("app.blast");
+    if app.exists() {
+        return Some(app);
+    }
+    let first = |file: &std::path::PathBuf| {
+        let text = text(file).ok()?;
+        let page = text.lines().find(|l| l.starts_with("page "))?;
+        Some(!page.contains(" at ") || page.contains(" at \"/\""))
+    };
+    program_files(folder).ok()?.into_iter().find(|f| first(f) == Some(true))
+}
+
 /// Reads the start file and every other `.blast` file in its folder
 /// (classes often live in their own file): `(file name, text)`, start first.
 /// The settings (`app.settings`) come last.
@@ -15,28 +77,17 @@ pub type Reader<'a> = &'a dyn Fn(&Path) -> std::io::Result<String>;
 
 /// [`read_files`], with another way to read a file.
 pub fn read_files_with(start: &Path, text: Reader) -> Result<Vec<(String, String)>, String> {
-    let name = |p: &Path| {
-        p.file_name()
-            .and_then(|n| n.to_str())
-            .unwrap_or("?")
-            .to_string()
-    };
+    let dir = program_folder(start);
+    let name = |p: &Path| name_in(dir, p);
     let read =
         |p: &Path| text(p).map_err(|e| format!("Cannot read {}: {e}", p.display()));
     let mut files = vec![(name(start), read(start)?)];
-    let dir = start
-        .parent()
-        .filter(|d| !d.as_os_str().is_empty())
-        .unwrap_or(Path::new("."));
-    let mut others: Vec<_> = std::fs::read_dir(dir)
-        .map_err(|e| format!("Cannot read the folder {}: {e}", dir.display()))?
-        .filter_map(|entry| entry.ok().map(|e| e.path()))
-        .filter(|p| p.extension().is_some_and(|x| x == "blast" || x == "settings"))
-        .filter(|p| name(p) != files[0].0 && p.is_file())
-        .collect();
-    others.sort_by_key(|p| (is_settings(p), p.clone()));
-    for other in others {
-        files.push((name(&other), read(&other)?));
+    let others = program_files(dir).map_err(|e| format!("Cannot read the folder {}: {e}", dir.display()))?;
+    for other in &others {
+        if name(other) == files[0].0 {
+            continue;
+        }
+        files.push((name(other), read(other)?));
     }
     Ok(files)
 }
@@ -111,15 +162,15 @@ pub fn check_json(path: &str) {
     }
 }
 
-/// The start file of the program or app that `file` belongs to: `app.blast`
-/// next to `Blast.toml`, else the file with code outside a function.
+/// The start file of the program or app that `file` belongs to: the page where an app
+/// starts, else the file with code outside a function.
 pub fn start_file(file: &Path, text: Reader) -> std::path::PathBuf {
     let dir = file
         .parent()
         .filter(|d| !d.as_os_str().is_empty())
         .unwrap_or(Path::new("."));
-    if dir.join("Blast.toml").exists() && dir.join("app.blast").exists() {
-        return dir.join("app.blast");
+    if let Some(start) = app_folder(file).and_then(|app| app_start(app, text)).filter(|s| s.exists()) {
+        return start;
     }
     let loose = |p: &Path| {
         text(p).is_ok_and(|text| {
@@ -383,10 +434,12 @@ pub fn write_if_changed(path: &Path, content: &str) -> Result<(), String> {
 /// files into a hidden Rust project in `.blast/app`. On an error, returns it
 /// as the user should see it.
 pub fn generate_app(config: &crate::config::Config) -> Result<(), String> {
-    let start = config.start.as_ref().expect("a BLAST app has a start file");
+    // Which page is the first one can change while `blast dev` runs.
+    let start = app_start(&config.root, &|p| std::fs::read_to_string(p));
+    let start = start.as_ref().or(config.start.as_ref()).expect("a BLAST app has a start file");
     if !start.exists() {
         return Err(format!(
-            "{} is missing. A BLAST app starts in this file (set `start` in Blast.toml to use another).",
+            "There is no page at `/`, where an app starts. Make the file {}, with `page Home` in it.",
             start.display()
         ));
     }
@@ -427,5 +480,12 @@ strip = true
     );
     write_if_changed(&dir.join("Cargo.toml"), &manifest)?;
     write_if_changed(&dir.join("src").join("lib.rs"), &compiled.rust)?;
+    // For `blast build`: writes the HTML of every page.
+    std::fs::create_dir_all(dir.join("src").join("bin")).map_err(|e| e.to_string())?;
+    let pages = format!(
+        "fn main() {{\n    let folder = std::env::args_os().nth(1).expect(\"a folder\");\n    blast::ssr::write_pages(folder.as_ref(), &{}::__PAGES).expect(\"the pages cannot be written\");\n}}\n",
+        config.lib_name
+    );
+    write_if_changed(&dir.join("src").join("bin").join("pages.rs"), &pages)?;
     Ok(())
 }

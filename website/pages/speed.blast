@@ -1,0 +1,86 @@
+page Speed at "/speed"
+about "BLAST against .NET 10, and against hand-written Rust and C: requests per second, waiting time and memory."
+
+show
+    use Top
+    article with class "wide speed"
+        title "How fast it is"
+        paragraph "The same server twice: in BLAST, and in .NET 10 with Entity Framework Core. Measured on 7 December 2026, on Windows 11 with 20 cores." with class "lead"
+        use Graph with name "speed", tall "592", says "Six line graphs with requests per second for 1 to 512 visitors, BLAST and .NET. The numbers for 64 visitors are in the table below."
+        use Graph with name "waiting", tall "342", says "Three line graphs with waiting time and memory for 1 to 512 visitors, BLAST and .NET."
+        heading "What you see"
+        list
+            item "Up to 256 visitors, BLAST is ahead on every task. With 512 visitors and the smallest answer, .NET is 3% faster."
+            item "The database is 2 to 3.5 times faster: SQLite, against Entity Framework Core."
+            item "BLAST starts in 34 ms, and .NET in 756 ms."
+            item "With 512 visitors, BLAST uses 73 MB of memory, and .NET 242 MB."
+        heading "Requests per second, with 64 visitors"
+        table
+            thead
+                tr
+                    th "Task" with scope "col"
+                    th "BLAST" with scope "col"
+                    th ".NET" with scope "col"
+            tbody
+                tr
+                    th "One word" with scope "row"
+                    td "326,861"
+                    td "283,420"
+                tr
+                    th "100 items as JSON" with scope "row"
+                    td "224,800"
+                    td "174,561"
+                tr
+                    th "Receive and check JSON" with scope "row"
+                    td "313,634"
+                    td "256,475"
+                tr
+                    th "Read from the database" with scope "row"
+                    td "279,590"
+                    td "81,077"
+                tr
+                    th "Store in the database" with scope "row"
+                    td "12,848"
+                    td "4,606"
+                tr
+                    th "Ask another server" with scope "row"
+                    td "144,367"
+                    td "119,680"
+        heading "Programs, against Rust and C"
+        paragraph "Time to finish, so lower is better. Measured on Linux with 2 cores, on 6 December 2026."
+        table
+            thead
+                tr
+                    th "Task" with scope "col"
+                    th "BLAST" with scope "col"
+                    th "Rust" with scope "col"
+                    th "C" with scope "col"
+            tbody
+                tr
+                    th "125 million function calls" with scope "row"
+                    td "85 ms"
+                    td "86 ms"
+                    td "53 ms"
+                tr
+                    th "Filter and sort four million numbers" with scope "row"
+                    td "27 ms"
+                    td "28 ms"
+                    td "167 ms"
+                tr
+                    th "Search and sort 524,288 people" with scope "row"
+                    td "60 ms"
+                    td "58 ms"
+                    td "57 ms"
+                tr
+                    th "Pi in 200 million steps" with scope "row"
+                    td "208 ms"
+                    td "208 ms"
+                    td "206 ms"
+        heading "What to know about these numbers"
+        list
+            item "The visitors run on the same computer as the server, so they use a large part of it too."
+            item "These are the best of 3 rounds."
+            item "The servers are not measured on Linux, or with HTTPS."
+            item "With 512 visitors who ask another server, one of them sometimes waits about a second in BLAST. Why is not known yet."
+        link "How it was measured" with href "https://github.com/aspirebrian-lab/blast/blob/main/benchmarks/README.md", class "next"
+    use Foot

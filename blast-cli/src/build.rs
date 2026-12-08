@@ -97,12 +97,24 @@ pub fn run() -> Result<(), String> {
     std::fs::write(dist.join("blast.js"), blast::assets::JS).map_err(|e| e.to_string())?;
     std::fs::write(dist.join("blast.css"), blast::assets::CSS).map_err(|e| e.to_string())?;
     std::fs::copy(config.wasm_path(), dist.join("app.wasm")).map_err(|e| e.to_string())?;
+    if config.start.is_some() {
+        println!("\n  Writing the HTML of every page...");
+        let status = Command::new("cargo")
+            .args(["run", "--quiet", "--bin", "pages", "--"])
+            .arg(&dist)
+            .current_dir(&config.crate_dir)
+            .status()
+            .map_err(|e| format!("Cannot run cargo: {e}"))?;
+        if !status.success() {
+            return Err("The pages could not be written. See the messages above.".into());
+        }
+    }
 
     println!("\n  Done. dist/ contains:");
     for file in files_in(&dist) {
         let size = std::fs::metadata(&file).map(|m| m.len()).unwrap_or(0);
         println!(
-            "    {:<24} {:>8.1} KB",
+            "    {:<32} {:>8.1} KB",
             file.strip_prefix(&dist).unwrap().display(),
             size as f64 / 1024.0
         );

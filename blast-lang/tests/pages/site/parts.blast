@@ -1,0 +1,18 @@
+part Counted with Text name, Number number
+
+Boolean open = false
+
+function twice
+input: Number n
+returns: Number
+    return n * 2
+
+show
+    section with class "counted"
+        bold name
+        text "{number}, twice {twice with number}" with class "number"
+        button "Open"
+            when clicked
+                set open to true
+        if open
+            paragraph "{name} is open"

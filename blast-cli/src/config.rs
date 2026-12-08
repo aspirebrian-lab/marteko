@@ -38,7 +38,7 @@ impl Config {
             let name = value(&cargo, "name").ok_or("Cargo.toml has no package name")?;
             (name, dir.clone(), None)
         } else {
-            let start = value(&settings, "start").unwrap_or_else(|| "app.blast".into());
+            let start = crate::lang::app_start(&dir, &|p| std::fs::read_to_string(p));
             let folder = dir
                 .file_name()
                 .and_then(|n| n.to_str())
@@ -47,7 +47,7 @@ impl Config {
             (
                 crate_name(&folder),
                 dir.join(".blast").join("app"),
-                Some(dir.join(start)),
+                Some(start.unwrap_or_else(|| dir.join("app.blast"))),
             )
         };
         let port = match value(&settings, "port") {
@@ -107,7 +107,7 @@ pub fn crate_name(folder: &str) -> String {
 
 /// The value of the first `key = value` line. Good enough for our two small
 /// files; a real tool would use the `toml` crate.
-fn value(text: &str, key: &str) -> Option<String> {
+pub fn value(text: &str, key: &str) -> Option<String> {
     text.lines().find_map(|line| {
         let line = line.split('#').next()?.trim();
         let (k, v) = line.split_once('=')?;

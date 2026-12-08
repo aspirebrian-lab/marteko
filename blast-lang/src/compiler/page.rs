@@ -83,48 +83,9 @@ const HTML_TAGS: &[&str] = &[
 const EVENTS: &[&str] = &["clicked", "sent", "typed"];
 const BUTTON_STYLES: &[&str] = &["primary", "ghost", "danger"];
 
-/// Checks which file is the page. Returns true for a page app.
-pub(super) fn check_files(programs: &[(String, Program)]) -> Result<bool, Error> {
-    let (start_file, start) = &programs[0];
-    for (file, p) in &programs[1..] {
-        if let Some((_, tok)) = &p.page {
-            return Err(tok_err(tok, "only the start file can be a page")
-                .help(format!("{start_file} is the page; more pages are planned"))
-                .in_file(file));
-        }
-        if let Some(l) = p.listens.first() {
-            return Err(tok_err(&l.tok, "`listen to` belongs in the page file")
-                .help(format!("move it to the top of {start_file}"))
-                .in_file(file));
-        }
-        if let Some((tok, _)) = &p.show {
-            return Err(tok_err(tok, "`show` belongs in the page file")
-                .help(format!("move it to {start_file}"))
-                .in_file(file));
-        }
-    }
-    if let Some((tok, _)) = &start.show
-        && start.page.is_none()
-    {
-        return Err(tok_err(tok, "`show` belongs to a page")
-            .help("start this file with `page` and a name, like `page Home`")
-            .in_file(start_file));
-    }
-    if let Some(l) = start.listens.first()
-        && start.page.is_none()
-    {
-        return Err(tok_err(&l.tok, "`listen to` is for pages")
-            .help("live events come to a page in the browser; start this file with `page Home`")
-            .in_file(start_file));
-    }
-    if let Some((name, tok)) = &start.page
-        && start.show.is_none()
-    {
-        return Err(tok_err(tok, format!("page {name} has no `show` block"))
-            .help("add `show` at the left edge, with what is on the screen indented below it")
-            .in_file(start_file));
-    }
-    Ok(start.page.is_some())
+/// Can this be on the screen?
+pub(super) fn is_element(word: &str) -> bool {
+    WORDS.iter().any(|(w, _, _)| *w == word) || HTML_TAGS.contains(&word)
 }
 
 impl Compiler {
@@ -135,11 +96,19 @@ impl Compiler {
             .map(|(name, ty)| {
                 let mut var = Var::new(ty.clone(), format!("page.{}", ident(name)));
                 var.signal = true;
-                let key = format!("page.{name}");
-                let var = self.index.described(&key, "kept by the page".into(), var);
-                (name.clone(), var)
+                (name.clone(), self.kept(name, var))
             })
             .collect()
+    }
+
+    /// For editors: something that a page or a part keeps, or that a part got.
+    fn kept(&self, name: &str, var: Var) -> Var {
+        let note = match &self.screen {
+            _ if self.given.iter().any(|g| g == name) => "given to the part",
+            screen if screen.starts_with("part ") => "kept by the part",
+            _ => "kept by the page",
+        };
+        self.index.described(&format!("{}.{name}", self.screen), note.into(), var)
     }
 
     /// `x` or `name of x` where `x` is kept by the page: the signal, the
@@ -220,7 +189,7 @@ impl Compiler {
 
     /// Rust code that copies the local names a closure uses, and the same
     /// names as readonly, for the scope inside the closure.
-    fn capture(&self) -> (String, Vec<(String, Var)>) {
+    pub(super) fn capture(&self) -> (String, Vec<(String, Var)>) {
         let mut names: Vec<(&String, &Var)> = Vec::new();
         let mut seen = HashSet::new();
         for scope in self.scopes.iter().rev() {
@@ -327,8 +296,11 @@ impl Compiler {
     // The page
     // ------------------------------------------------------------------
 
-    /// The whole page: `__Page`, its functions, and the app that shows it.
-    pub(super) fn page(&mut self, program: &Program) -> Result<String, Error> {
+    /// A whole page or part: what it keeps, its functions, and `show_name`, which makes it.
+    /// `inputs` is what a part gets.
+    pub(super) fn page(&mut self, program: &Program, show_name: &str, inputs: &[(String, Type)]) -> Result<String, Error> {
+        let part = program.part.is_some();
+        let what = if part { "part" } else { "page" };
         self.in_page = true;
         self.in_function = None;
         self.can_fail = false;
@@ -339,6 +311,18 @@ impl Compiler {
         let mut fields = String::new();
         let mut make = String::new();
         let mut init = String::new();
+        let mut args = Vec::new();
+        for (name, ty) in inputs {
+            let id = ident(name);
+            writeln!(fields, "    {id}: ::blast::Signal<{}>,", ty.rust()).unwrap();
+            writeln!(make, "        {id},").unwrap();
+            args.push(format!("{id}: ::blast::Signal<{}>", ty.rust()));
+            let mut var = Var::new(ty.clone(), format!("page.{id}"));
+            var.signal = true;
+            let var = self.kept(name, var);
+            self.scopes[0].insert(name.clone(), var);
+            self.state.push((name.clone(), ty.clone()));
+        }
         for stmt in &program.main {
             let Stmt::Let {
                 ty,
@@ -350,21 +334,20 @@ impl Compiler {
             } = stmt
             else {
                 return Err(
-                    tok_err(stmt_tok(stmt), "a page only keeps values at the top").help(
-                        "put this in a `when` block inside `show`, or in a function of the page",
-                    ),
+                    tok_err(stmt_tok(stmt), format!("a {what} only keeps values at the top"))
+                        .help(format!("put this in a `when` block inside `show`, or in a function of the {what}")),
                 );
             };
             if let Some((t, _)) = nothing.as_ref().or(fails.as_ref()) {
                 return Err(
-                    tok_err(t, "what a page keeps cannot have an `if ...` block")
-                        .help("do this in a function of the page, or in a `when` block"),
+                    tok_err(t, format!("what a {what} keeps cannot have an `if ...` block"))
+                        .help(format!("do this in a function of the {what}, or in a `when` block")),
                 );
             }
             let declared = self.resolve(ty)?;
             if self.has_class(&declared) {
-                return Err(err(value, "a page cannot keep a class yet")
-                    .help("keep data (a `type`, texts, numbers, lists) on the page"));
+                return Err(err(value, format!("a {what} cannot keep a class yet"))
+                    .help("keep data: a `type`, texts, numbers or lists"));
             }
             if self.lookup(name).is_some() {
                 return Err(
@@ -402,8 +385,7 @@ impl Compiler {
             }
             let mut var = Var::new(declared.clone(), format!("page.{id}"));
             var.signal = true;
-            let key = format!("page.{name}");
-            let var = self.index.described(&key, "kept by the page".into(), var);
+            let var = self.kept(name, var);
             self.scopes[0].insert(name.clone(), var);
             self.state.push((name.clone(), declared));
         }
@@ -472,27 +454,28 @@ impl Compiler {
         self.scopes = vec![self.page_scope()];
         let (_, nodes) = program.show.as_ref().expect("checked in check_files");
         let (kids, _) = self.view_nodes(nodes, None, false)?;
-        let root = format!(
-            "::blast::el(\"main\").class(\"page\").child(vec![{}])",
-            kids.join(", ")
-        );
+        let root = match part {
+            true => format!("vec![{}]", kids.join(", ")),
+            false => format!("::blast::el(\"main\").class(\"page\").child(vec![{}])", kids.join(", ")),
+        };
+        let (name, _) = program.screen().expect("checked in check_files");
+        let kept = format!("__{}{name}", if part { "Part" } else { "Page" });
 
         Ok(format!(
-            "/// What the page keeps. Every value is a signal: the screen follows it.\n\
+            "/// What {what} {name} keeps. Every value is a signal: the screen follows it.\n\
              #[derive(Clone, Copy)]\n\
-             struct __Page {{\n{fields}}}\n\n\
-             impl __Page {{\n{methods}}}\n\n\
-             /// The page: what it keeps, and what is on the screen.\n\
-             pub fn __blast_app() -> ::blast::View {{\n\
-             \x20   let page = __Page {{\n{make}    }};\n\
+             struct {kept} {{\n{fields}}}\n\n\
+             impl {kept} {{\n{methods}}}\n\n\
+             fn {show_name}({args}) -> ::blast::View {{\n\
+             \x20   let page = {kept} {{\n{make}    }};\n\
              {init}\
              \x20   ::blast::IntoView::into_view({root})\n\
-             }}\n\n\
-             ::blast::main!(__blast_app);\n"
+             }}\n\n",
+            args = args.join(", ")
         ))
     }
 
-    fn has_class(&self, ty: &Type) -> bool {
+    pub(super) fn has_class(&self, ty: &Type) -> bool {
         match ty {
             Type::List(t) => self.has_class(t),
             Type::Named(n, _) => self.classes.contains_key(n),
@@ -515,17 +498,16 @@ impl Compiler {
         let mut kids = Vec::new();
         let mut changes = Vec::new();
         let mut events: Vec<&str> = Vec::new();
+        self.check_examples(nodes)?;
         for node in nodes {
             match node {
-                ViewNode::Element {
-                    tag,
-                    tok,
-                    content,
-                    props,
-                    children,
-                } => {
-                    let code =
-                        self.element(tag, tok, content.as_ref(), props, children, in_form)?;
+                ViewNode::Use { part, tok, given } => kids.push(self.use_part(part, tok, given)?),
+                ViewNode::Code { example, file, .. } => {
+                    let code = self.example(example, file.as_ref().map(|(name, _)| name.as_str()));
+                    kids.push(format!("::blast::IntoView::into_view({code})"));
+                }
+                ViewNode::Element { .. } => {
+                    let code = self.element(node, in_form)?;
                     kids.push(format!("::blast::IntoView::into_view({code})"));
                 }
                 ViewNode::ForEach {
@@ -722,13 +704,13 @@ impl Compiler {
 
     fn element(
         &mut self,
-        word: &str,
-        tok: &Token,
-        content: Option<&Expr>,
-        props: &[Prop],
-        children: &[ViewNode],
+        node: &ViewNode,
         in_form: bool,
     ) -> Result<String, Error> {
+        let ViewNode::Element { tag: word, tok, content, props, children, to } = node else {
+            unreachable!("only for elements")
+        };
+        let word = word.as_str();
         let (tag, class) = match WORDS.iter().find(|(w, _, _)| *w == word) {
             Some((_, tag, class)) => (*tag, *class),
             None if HTML_TAGS.contains(&word) => (word, None),
@@ -761,6 +743,9 @@ impl Compiler {
             write!(code, ".attr(\"type\", {kind:?})").unwrap();
         }
 
+        if let Some((page, tok)) = to {
+            code.push_str(&self.link_to(tag, page, tok)?);
+        }
         for prop in props {
             code.push_str(&self.prop(tag, prop)?);
         }
@@ -768,6 +753,7 @@ impl Compiler {
         if let Some(content) = content {
             match tag {
                 "input" | "textarea" => {
+                    self.check_change(content)?;
                     let target = match &content.kind {
                         ExprKind::Name(n) => {
                             self.lookup(n).filter(|v| v.signal && v.ty == Type::Text)
@@ -871,6 +857,11 @@ impl Compiler {
                 if !ty.printable() {
                     return Err(err(e, format!("a {} cannot be a property", ty.show())));
                 }
+                // `disabled` is there or not, but `aria-pressed` says `true` or `false`.
+                let code = match ty {
+                    Type::Boolean if attr.starts_with("aria-") => format!("({code}).to_string()"),
+                    _ => code,
+                };
                 Ok(if self.reads_signal {
                     let (cap, _) = self.capture();
                     format!(".attr({attr:?}, ::blast::reactive({{ {cap}move || {code} }}))")

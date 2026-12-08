@@ -1,0 +1,8 @@
+// A graph of the benchmarks: one picture for light screens, and one for dark ones.
+// The browser only loads the one it shows.
+part Graph with Text name, Text tall, Text says
+
+show
+    figure with class "graph", tabindex "0", role "group", aria_label "Graph"
+        image "/graphs/{name}-light.svg" with class "light", alt says, width "960", height tall, loading "lazy"
+        image "/graphs/{name}-dark.svg" with class "dark", alt says, width "960", height tall, loading "lazy"
