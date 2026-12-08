@@ -201,7 +201,8 @@ pub(crate) fn local_time() -> (i64, u32) {
         localtime_r(&now, &mut t);
     }
     let [second, minute, hour, day, month, year, ..] = t.parts;
-    day_and_second(year, month, day, [hour, minute, second])
+    // It counts months from 0, and years from 1900.
+    day_and_second(year + 1900, month + 1, day, [hour, minute, second])
 }
 
 #[cfg(test)]
@@ -247,7 +248,11 @@ mod tests {
             let months = (number - 1).div_euclid(31);
             assert_eq!(((months - 1).div_euclid(12), (months - 1).rem_euclid(12) + 1, (number - 1).rem_euclid(31) + 1), (2026, month.into(), day.into()));
         }
-        assert_eq!(Moment::read(&Moment::now().name()).map(Moment::name).map(|n| n.len()), Some(15));
+        // At most a day from what it is in London.
+        let seconds = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs() as i64;
+        let today = seconds / (24 * 60 * 60) + read("1970-01-01-0000").days();
+        assert!((Moment::now().days() - today).abs() <= 1, "{:?}", Moment::now());
+        assert_eq!(read(&Moment::now().name()).days(), Moment::now().days());
     }
 
     #[test]

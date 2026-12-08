@@ -180,6 +180,9 @@ for each Channel channel in channels
 | `marteko run hello.mko` | Check, turn into Rust, and run (with every other `.mko` file in the folder) |
 | `marteko test` | Run every `test` in this folder; `marteko test examples\api` for another one |
 | `marteko publish hello.mko` | Make a container image. See [To the cloud](#to-the-cloud) |
+| `marteko data` | See the data of the server in this folder, in your browser. See [Your data](#your-data) |
+| `marteko backup to shop.backup` | Copy a whole MartekoDB, also while it runs; `marteko restore shop.backup` puts it back |
+| `marteko export to shop-data` | Write every list of any database to a file; `marteko import from shop-data` reads them |
 | `marteko check hello.mko` | Only check |
 | `marteko rust hello.mko` | Show the Rust code Marteko makes |
 | `marteko lsp` | The language server: an editor starts it for errors, hover and go to definition |
@@ -498,7 +501,8 @@ starts:
   the disk.
 - A folder from an older version is changed when the server starts. An older version cannot read
   it after that.
-- One server at a time can use the folder. For a copy of it, stop the server first.
+- One server at a time can use the folder. For a copy, use [a backup](#your-data): a copy of the folder
+  itself is only good when the server does not run.
 
 With `azure`, it is in Azure Blob Storage, and the container needs no disk:
 
@@ -573,8 +577,10 @@ user Website
 user Boss
     key
     can read everything
+    can make backups
 ```
 
+- `can make backups` is the right for a copy of everything, so also of what someone cannot read.
 - The rights are `can read`, `can add`, `can change` and `can remove`, with lists behind them or
   `everything`. An app makes its own lists when it starts, so it needs `can change lists`.
   `can change users` is for who makes users.
@@ -647,6 +653,51 @@ What to know before you choose MartekoDB:
   stored all day, choose another one.
 - It is new. It is tested by stopping it at any moment, and with an Azure that we made
   ourselves, which often fails. It did not run in the real Azure yet.
+
+##### Your data
+
+MartekoDB makes backups itself, and everyone goes on meanwhile. Say so in `app.settings`:
+
+```kotlin
+database ShopData = marteko
+    backup: every day at 03:00 to "D:/backups"
+    keep: 7 days
+```
+
+- `to azure "https://shop.blob.core.windows.net/backups"` puts them in a container. Logging in goes
+  as with the data itself, also with `to azure secret "shop-backups"`.
+- When the server did not run at that time, it makes one when it starts. Without `keep`, they all stay.
+- Choose another disk, or Azure. A backup on the same disk is gone together with the data.
+- A backup has everything, also what is secret. It is not encrypted, so keep it somewhere safe. Who is
+  logged in is not in it.
+
+You can also do it yourself, in the folder of the server. `MARTEKO_ENV` says which environment:
+
+```powershell
+marteko backup to shop.backup        # also while the server runs
+marteko restore shop.backup          # stop the server first
+marteko export to shop-data          # one JSON file for each list; `as csv` for CSV
+marteko import from shop-data
+marteko data                         # a page in your browser
+```
+
+- `restore` checks the whole backup first. The old data stays, under another name. When the data is in
+  Azure, stop every copy of the server.
+- Where there is only the program, it does the same: `shop backup to shop.backup`.
+- `export` and `import` work with every database, so this is also how you move from one to another.
+  `import` never changes what is there already, so you can do it again when it stops halfway.
+- An export of SQL Server or MongoDB is not of one moment when the app goes on. Stop the app for that.
+- `marteko data` shows your lists, and you ask something in the same language as in your program. What
+  changes something needs a second click. Only your own computer can open the page. It shows at most
+  1000 items.
+
+A server of its own has `martekodb backup to shop.backup` and `martekodb restore shop.backup`. With
+`MARTEKO_BACKUP` it makes them itself: that is a folder or the address of a container. `MARTEKO_BACKUP_AT`
+is the time (`03:00`), and `MARTEKO_KEEP` is how many days they stay.
+
+Two million items (235 MB) were copied in 0.95 seconds, while others stored 373,456 items. The slowest of
+those took 9.2 ms. Putting it back took 3.0 seconds. This was one run, on Windows on 8 December 2026. It is
+tested with folders and with the Azure that we made ourselves, not yet in the real one.
 
 Logging in (Identity, cookies and `[Authorize]`):
 

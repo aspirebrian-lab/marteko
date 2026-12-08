@@ -54,7 +54,19 @@ show
                 item "When the program stops, however that happens, nothing is lost. A power cut can take about the last second."
                 item "The data can be much larger than the memory. For that, it uses about a quarter of the memory of your computer. Below marteko in app.settings, you can write memory at most: 500 MB."
                 item "What you search by with is has an index. Everything else reads the whole list, also from the disk."
-                item "One server at a time can use the folder. To copy it, stop the server first."
+                item "One server at a time can use the folder. For a copy, use a backup."
+            heading "Backups"
+            paragraph "The server makes them itself, and everyone goes on. This is in app.settings:"
+            pre "database ShopData = marteko\n    backup: every day at 03:00 to \"D:/backups\"\n    keep: 7 days" with class "mk-code", tabindex "0"
+            list
+                item "They can also go to Azure: to azure, and the address of a container."
+                item "Make one yourself with marteko backup to shop.backup. Put it back with marteko restore shop.backup."
+                item "When you put one back, the old data stays, under another name."
+                item "Two million notes, 235 MB, took one second, and 3 seconds to put back. Meanwhile, storing a note never took more than 10 ms. Measured once, on one computer."
+                item "Everything is in a backup, also what is secret. Keep it somewhere safe, on another disk."
+            heading "See your data"
+            paragraph "marteko data opens a page in your browser, also while your server runs. You see your lists, and you ask something in the Marteko language. To change something, you click twice. Only your own computer can open this page."
+            paragraph "marteko export to shop-data writes every list to a JSON or CSV file. marteko import from shop-data reads them. Both work with every database, so this is also how you move from one to another."
             heading "In Azure Blob Storage"
             list
                 item "Here, everything must fit in memory. With a million short notes, a start takes a third of a second."
@@ -69,7 +81,7 @@ show
             paragraph "People can ask it too, in the same language. This goes to /ask over HTTP, and JSON comes back."
             pre "\{ \"ask\": \"from pens\\nwhere colour is wanted\", \"with\": \{ \"wanted\": \"red\" \} \}" with class "mk-code", tabindex "0"
             paragraph "You say who can do what. What is not there is not allowed."
-            pre "user Website\n    identity: \"object id in Azure\"\n    can read pens, orders\n    can add orders\n    can change lists\n\nuser Boss\n    key\n    can read everything" with class "mk-code", tabindex "0"
+            pre "user Website\n    identity: \"object id in Azure\"\n    can read pens, orders\n    can add orders\n    can change lists\n\nuser Boss\n    key\n    can read everything\n    can make backups" with class "mk-code", tabindex "0"
             list
                 item "In Azure, the managed identity of your app logs in. There is no password."
                 item "Elsewhere, the server makes a key. You see it once."
@@ -113,7 +125,7 @@ show
             list
                 item "It is new. It did not run in the real Azure yet, only with an Azure that we made ourselves, which often fails on purpose."
                 item "It is tested by stopping it at any moment."
-                item "There is no tool yet to look at your data, or to make a copy while the server runs."
+                item "Putting a backup back is tested with a folder and with that Azure of our own."
                 item "AWS and Google are not there yet."
             link "Next: settings and secrets" to Settings with class "next"
     use Foot

@@ -292,3 +292,39 @@ fn to_azure_and_back() {
     assert!(all(&aside.open(&NOTES, LARGE).unwrap()) == before);
     assert!(of_azure(&data.address(), "Other").err().unwrap().starts_with("there is no database"));
 }
+
+/// `cargo test --release --features own how_long_a_copy_takes -- --ignored --nocapture`
+#[test]
+#[ignore = "this is to look at, and it takes long"]
+fn how_long_a_copy_takes() {
+    use std::time::Instant;
+    let (folder, to, files) = (Folder::new(), Folder::new(), Folder::new());
+    let store = folder.open(&NOTES, 64 << 20).unwrap();
+    file::start(&store).unwrap();
+    for _ in 0..100 {
+        fill(&store, 20_000, 100);
+    }
+    let slowest = |stop: &AtomicBool| {
+        let (mut slowest, mut count) = (std::time::Duration::ZERO, 0);
+        while !stop.load(Ordering::Relaxed) {
+            let start = Instant::now();
+            add(&mut Connection::new(&store), "one more", 1);
+            slowest = slowest.max(start.elapsed());
+            count += 1;
+        }
+        (slowest, count)
+    };
+    let place = Place::File(files.0.join("large.backup"));
+    let stop = AtomicBool::new(false);
+    std::thread::scope(|s| {
+        let others = s.spawn(|| slowest(&stop));
+        let start = Instant::now();
+        let size = write(&store, &place);
+        let took = start.elapsed();
+        stop.store(true, Ordering::Relaxed);
+        println!("{} MB in {took:?}; meanwhile (slowest, stored): {:?}", size / 1_000_000, others.join().unwrap());
+    });
+    let start = Instant::now();
+    let items = to_folder(&place, &to.0).unwrap().items;
+    println!("{items} items back in {:?}", start.elapsed());
+}
