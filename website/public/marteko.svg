@@ -1,5 +1,14 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 220 232" stroke-linecap="round" stroke-linejoin="round">
   <!-- Marteko: a little monkey that sits on an edge, with its tail below it. The edge is at y = 186. -->
+  <style>
+    /* It blinks: once, and a bit later twice. Not for who wants less motion. */
+    .eye { transform-box: fill-box; transform-origin: center; animation: blink 7s linear infinite; }
+    @keyframes blink {
+      0%, 40%, 42.4%, 88%, 90.2%, 92%, 94.2%, 100% { transform: scaleY(1); }
+      41%, 41.5%, 89%, 89.3%, 93%, 93.3% { transform: scaleY(0.18); }
+    }
+    @media (prefers-reduced-motion: reduce) { .eye { animation: none; } }
+  </style>
   <g fill="none">
     <path d="M140 168C178 172 188 196 176 212C166 226 146 222 148 208C149 200 158 198 162 203" stroke="#15171d" stroke-width="17"/>
     <path d="M140 168C178 172 188 196 176 212C166 226 146 222 148 208C149 200 158 198 162 203" stroke="#a8623a" stroke-width="9"/>
@@ -20,12 +29,9 @@
     <path d="M98 22C94 12 100 6 108 8C106 2 120 0 122 10C130 8 130 18 124 23C150 27 166 46 166 72C166 102 142 120 110 120C78 120 54 102 54 72C54 46 70 27 98 22Z" fill="#a8623a"/>
   </g>
   <path d="M110 52C102 40 70 40 68 66C67 76 70 82 74 86C72 104 90 114 110 114C130 114 148 104 146 86C150 82 153 76 152 66C150 40 118 40 110 52Z" fill="#f7d9b0"/>
-  <g fill="#15171d">
-    <circle cx="90" cy="69" r="9"/>
-    <circle cx="130" cy="69" r="9"/>
-    <ellipse cx="110" cy="85" rx="5" ry="3.4"/>
-  </g>
-  <g fill="#fff"><circle cx="93" cy="65.5" r="3.2"/><circle cx="133" cy="65.5" r="3.2"/></g>
+  <g class="eye"><circle cx="90" cy="69" r="9" fill="#15171d"/><circle cx="93" cy="65.5" r="3.2" fill="#fff"/></g>
+  <g class="eye"><circle cx="130" cy="69" r="9" fill="#15171d"/><circle cx="133" cy="65.5" r="3.2" fill="#fff"/></g>
+  <ellipse cx="110" cy="85" rx="5" ry="3.4" fill="#15171d"/>
   <g fill="#f2a88c"><circle cx="79" cy="86" r="6"/><circle cx="141" cy="86" r="6"/></g>
   <path d="M96 94C102 104 118 104 124 94" fill="none" stroke="#15171d" stroke-width="4"/>
 </svg>
