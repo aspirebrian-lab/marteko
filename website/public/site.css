@@ -88,6 +88,8 @@ article ul { display: grid; gap: 6px; padding-inline-start: 22px; }
 /* The graphs: the picture for the colours of this screen */
 .speed { padding-block: 36px var(--site-band); max-width: calc(960px + 40px); }
 .speed td, .speed thead th:not(:first-child) { text-align: end; }
+.speed td { overflow-wrap: normal; white-space: nowrap; }
+.speed h3 { margin-top: 28px; }
 .graph { margin: 12px 0 0; overflow-x: auto; border: 1px solid var(--mk-line); border-radius: var(--mk-radius); }
 .graph img { display: block; width: 100%; min-width: 760px; height: auto; }
 .graph .dark { display: none; }

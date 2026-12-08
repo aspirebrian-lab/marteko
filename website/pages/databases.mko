@@ -88,5 +88,6 @@ show
             paragraph "You can use sqlite, postgres, sql server, mongodb and marteko. Azure SQL is sql server."
             heading "MartekoDB"
             paragraph "With marteko, everything is in the memory of your server, and every change goes to a log: a folder, or Azure Blob Storage. It is made for storing and finding very fast. It is new, and everything must fit in memory. Use it for small and fast things, not yet for what you cannot lose."
+            link "See how fast it is" to Speed
             link "Next: settings and secrets" to Settings with class "next"
     use Foot

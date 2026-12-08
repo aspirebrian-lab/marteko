@@ -1,20 +1,20 @@
 page Speed at "/speed"
-about "Marteko against .NET 10, and against hand-written Rust and C: requests per second, waiting time and memory."
+about "Marteko against .NET 10, on Windows and Linux, with five databases: requests per second, waiting time and memory."
 
 show
     use Top
     article with class "wide speed"
         title "How fast it is"
-        paragraph "The same server twice: in Marteko, and in .NET 10 with Entity Framework Core. Measured on 7 December 2026, on Windows 11 with 20 cores." with class "lead"
-        use Graph with name "speed", tall "592", says "Six line graphs with requests per second for 1 to 512 visitors, Marteko and .NET. The numbers for 64 visitors are in the table below."
-        use Graph with name "waiting", tall "342", says "Three line graphs with waiting time and memory for 1 to 512 visitors, Marteko and .NET."
-        heading "What you see"
+        paragraph "The same server twice: in Marteko, and in .NET 10 with Entity Framework Core. Measured on 8 December 2026, on one computer with 20 threads." with class "lead"
+        heading "Windows 11"
+        use Graph with name "speed", tall "592", says "Six line graphs with requests per second for 1 to 512 visitors on Windows, Marteko and .NET. The numbers for 64 visitors are in the table below."
+        use Graph with name "waiting", tall "342", says "Three line graphs with waiting time and memory for 1 to 512 visitors on Windows, Marteko and .NET."
         list
-            item "Up to 256 visitors, Marteko is ahead on every task. With 512 visitors and the smallest answer, .NET is 3% faster."
-            item "The database is 2 to 3.5 times faster: SQLite, against Entity Framework Core."
-            item "Marteko starts in 34 ms, and .NET in 756 ms."
-            item "With 512 visitors, Marteko uses 73 MB of memory, and .NET 242 MB."
-        heading "Requests per second, with 64 visitors"
+            item "Marteko is ahead on every task in the graphs. With 512 visitors, one word is level."
+            item "The database is 1.9 to 3.7 times faster: SQLite, against Entity Framework Core."
+            item "Marteko starts in 33 ms, and .NET in 740 ms."
+            item "With 512 visitors, Marteko uses 77 MB of memory, and .NET 294 MB."
+        subheading "Requests per second, with 64 visitors"
         table
             thead
                 tr
@@ -24,30 +24,106 @@ show
             tbody
                 tr
                     th "One word" with scope "row"
-                    td "326,861"
-                    td "283,420"
+                    td "353,835"
+                    td "300,396"
                 tr
                     th "100 items as JSON" with scope "row"
-                    td "224,800"
-                    td "174,561"
+                    td "259,119"
+                    td "198,302"
                 tr
                     th "Receive and check JSON" with scope "row"
-                    td "313,634"
-                    td "256,475"
+                    td "335,891"
+                    td "280,572"
                 tr
                     th "Read from the database" with scope "row"
-                    td "279,590"
-                    td "81,077"
+                    td "314,106"
+                    td "84,573"
                 tr
                     th "Store in the database" with scope "row"
-                    td "12,848"
-                    td "4,606"
+                    td "18,675"
+                    td "8,582"
                 tr
                     th "Ask another server" with scope "row"
-                    td "144,367"
-                    td "119,680"
+                    td "155,635"
+                    td "130,272"
+        heading "Linux"
+        paragraph "Ubuntu 24.04 in WSL2, a virtual machine on the same computer."
+        use Graph with name "speed-linux", tall "592", says "Six line graphs with requests per second for 1 to 512 visitors on Linux, Marteko and .NET. The numbers for 64 visitors are in the table below."
+        use Graph with name "waiting-linux", tall "342", says "Three line graphs with waiting time and memory for 1 to 512 visitors on Linux, Marteko and .NET."
+        list
+            item "With 64 visitors, Marteko is 2.3 to 15 times faster, and 1.4 times for storing."
+            item "When it is very busy, the longest wait is worse than in .NET: 130 ms and 21 ms, for one word with 512 visitors."
+        subheading "Requests per second, with 64 visitors"
+        table
+            thead
+                tr
+                    th "Task" with scope "col"
+                    th "Marteko" with scope "col"
+                    th ".NET" with scope "col"
+            tbody
+                tr
+                    th "One word" with scope "row"
+                    td "1,509,857"
+                    td "496,138"
+                tr
+                    th "100 items as JSON" with scope "row"
+                    td "565,915"
+                    td "235,650"
+                tr
+                    th "Receive and check JSON" with scope "row"
+                    td "1,250,067"
+                    td "388,708"
+                tr
+                    th "Read from the database" with scope "row"
+                    td "1,051,923"
+                    td "71,142"
+                tr
+                    th "Store in the database" with scope "row"
+                    td "12,652"
+                    td "9,160"
+                tr
+                    th "Ask another server" with scope "row"
+                    td "457,662"
+                    td "196,412"
+        heading "Other databases"
+        paragraph "On Windows, with the database on the same computer. The table is for 64 visitors."
+        use Graph with name "databases", tall "592", says "Six line graphs with requests per second for 1 to 512 visitors, reading and storing with Postgres, SQL Server and MongoDB, Marteko and .NET. The numbers for 64 visitors are in the table below."
+        table
+            thead
+                tr
+                    th "Database" with scope "col"
+                    th "Marteko" with scope "col"
+                    th ".NET" with scope "col"
+            tbody
+                tr
+                    th "Postgres, read" with scope "row"
+                    td "138,936"
+                    td "70,971"
+                tr
+                    th "Postgres, store" with scope "row"
+                    td "56,360"
+                    td "46,614"
+                tr
+                    th "SQL Server, read" with scope "row"
+                    td "98,730"
+                    td "69,221"
+                tr
+                    th "SQL Server, store" with scope "row"
+                    td "30,536"
+                    td "20,826"
+                tr
+                    th "MongoDB, read" with scope "row"
+                    td "93,072"
+                    td "30,570"
+                tr
+                    th "MongoDB, store" with scope "row"
+                    td "14,540"
+                    td "6,061"
+        heading "MartekoDB"
+        paragraph "The database of Marteko itself, against SQLite. Both servers are in Marteko here. With 64 visitors, storing is 14 times faster. Everything must fit in memory."
+        use Graph with name "martekodb", tall "342", says "Three line graphs with requests per second for 1 to 512 visitors on Windows, MartekoDB and SQLite. With 64 visitors, MartekoDB stores 254,231 notes each second, and SQLite 18,675."
         heading "Programs, against Rust and C"
-        paragraph "Time to finish, so lower is better. Measured on Linux with 2 cores, on 6 December 2026."
+        paragraph "Time to finish, so lower is better. Measured on Linux."
         table
             thead
                 tr
@@ -58,29 +134,29 @@ show
             tbody
                 tr
                     th "125 million function calls" with scope "row"
-                    td "85 ms"
-                    td "86 ms"
-                    td "53 ms"
+                    td "75 ms"
+                    td "75 ms"
+                    td "41 ms"
                 tr
                     th "Filter and sort four million numbers" with scope "row"
-                    td "27 ms"
-                    td "28 ms"
-                    td "167 ms"
+                    td "17 ms"
+                    td "17 ms"
+                    td "123 ms"
                 tr
                     th "Search and sort 524,288 people" with scope "row"
-                    td "60 ms"
-                    td "58 ms"
-                    td "57 ms"
+                    td "36 ms"
+                    td "35 ms"
+                    td "40 ms"
                 tr
                     th "Pi in 200 million steps" with scope "row"
-                    td "208 ms"
-                    td "208 ms"
-                    td "206 ms"
+                    td "163 ms"
+                    td "162 ms"
+                    td "163 ms"
         heading "What to know about these numbers"
         list
             item "The visitors run on the same computer as the server, so they use a large part of it too."
             item "These are the best of 3 rounds."
-            item "The servers are not measured on Linux, or with HTTPS."
-            item "With 512 visitors who ask another server, one of them sometimes waits about a second in Marteko. Why is not known yet."
+            item "Not measured: HTTPS, a real cloud, a database on another computer, and Postgres and SQL Server on Linux."
+            item "On Windows, with 512 visitors who ask another server, one of them waited 0.7 seconds in Marteko. Why is not known yet."
         link "How it was measured" with href "https://github.com/aspirebrian-lab/marteko/blob/main/benchmarks/README.md", class "next"
     use Foot

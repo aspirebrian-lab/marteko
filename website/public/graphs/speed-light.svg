@@ -2,7 +2,7 @@
 <rect width="960" height="592" fill="#ffffff"/>
 <text x="20" y="30" font-size="18" font-weight="600" fill="#191919">Windows: requests per second. Higher is better</text>
 <path d="M20 54h18" stroke="#257de0" stroke-width="2" stroke-linecap="round"/><circle cx="29" cy="54" r="4" fill="#257de0"/><text x="45" y="58" fill="#191919">Marteko</text>
-<path d="M104 54h18" stroke="#f47230" stroke-width="2" stroke-linecap="round"/><circle cx="113" cy="54" r="4" fill="#f47230"/><text x="129" y="58" fill="#191919">.NET</text>
+<path d="M124 54h18" stroke="#f47230" stroke-width="2" stroke-linecap="round"/><circle cx="133" cy="54" r="4" fill="#f47230"/><text x="149" y="58" fill="#191919">.NET</text>
 <text x="940" y="58" text-anchor="end" fill="#666666">Across: how many visitors ask at the same time</text>
 <text x="20" y="98" font-size="13" font-weight="600" fill="#191919">One word</text>
 <path d="M52 294.0H274" stroke="#e6e6e6"/><text x="44" y="298.0" text-anchor="end" fill="#666666">0</text>
@@ -16,20 +16,20 @@
 <text x="200.0" y="312" text-anchor="middle" fill="#666666">64</text>
 <text x="249.3" y="312" text-anchor="middle" fill="#666666">256</text>
 <text x="274.0" y="312" text-anchor="middle" fill="#666666">512</text>
-<polyline points="52.0,276.4 101.3,238.0 150.7,160.6 200.0,150.2 249.3,163.4 274.0,179.9" fill="none" stroke="#257de0" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
-<circle cx="52.0" cy="276.4" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>Marteko, 1 visitors: 40K</title></circle>
-<circle cx="101.3" cy="238.0" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>Marteko, 4 visitors: 127K</title></circle>
-<circle cx="150.7" cy="160.6" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>Marteko, 16 visitors: 303K</title></circle>
-<circle cx="200.0" cy="150.2" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>Marteko, 64 visitors: 327K</title></circle>
-<circle cx="249.3" cy="163.4" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>Marteko, 256 visitors: 297K</title></circle>
-<circle cx="274.0" cy="179.9" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>Marteko, 512 visitors: 259K</title></circle>
-<polyline points="52.0,284.0 101.3,254.9 150.7,197.5 200.0,169.3 249.3,170.7 274.0,176.4" fill="none" stroke="#f47230" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
-<circle cx="52.0" cy="284.0" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>.NET, 1 visitors: 22.7K</title></circle>
-<circle cx="101.3" cy="254.9" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>.NET, 4 visitors: 88.9K</title></circle>
-<circle cx="150.7" cy="197.5" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>.NET, 16 visitors: 219K</title></circle>
-<circle cx="200.0" cy="169.3" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>.NET, 64 visitors: 283K</title></circle>
-<circle cx="249.3" cy="170.7" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>.NET, 256 visitors: 280K</title></circle>
-<circle cx="274.0" cy="176.4" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>.NET, 512 visitors: 267K</title></circle>
+<polyline points="52.0,274.9 101.3,233.4 150.7,150.6 200.0,138.3 249.3,146.2 274.0,166.7" fill="none" stroke="#257de0" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="52.0" cy="274.9" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>Marteko, 1 visitors: 43.5K</title></circle>
+<circle cx="101.3" cy="233.4" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>Marteko, 4 visitors: 138K</title></circle>
+<circle cx="150.7" cy="150.6" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>Marteko, 16 visitors: 326K</title></circle>
+<circle cx="200.0" cy="138.3" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>Marteko, 64 visitors: 354K</title></circle>
+<circle cx="249.3" cy="146.2" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>Marteko, 256 visitors: 336K</title></circle>
+<circle cx="274.0" cy="166.7" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>Marteko, 512 visitors: 289K</title></circle>
+<polyline points="52.0,281.1 101.3,253.4 150.7,190.5 200.0,161.8 249.3,161.2 274.0,168.7" fill="none" stroke="#f47230" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="52.0" cy="281.1" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>.NET, 1 visitors: 29.3K</title></circle>
+<circle cx="101.3" cy="253.4" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>.NET, 4 visitors: 92.2K</title></circle>
+<circle cx="150.7" cy="190.5" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>.NET, 16 visitors: 235K</title></circle>
+<circle cx="200.0" cy="161.8" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>.NET, 64 visitors: 300K</title></circle>
+<circle cx="249.3" cy="161.2" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>.NET, 256 visitors: 302K</title></circle>
+<circle cx="274.0" cy="168.7" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>.NET, 512 visitors: 285K</title></circle>
 <text x="340" y="98" font-size="13" font-weight="600" fill="#191919">100 items as JSON</text>
 <path d="M372 294.0H594" stroke="#e6e6e6"/><text x="364" y="298.0" text-anchor="end" fill="#666666">0</text>
 <path d="M372 235.3H594" stroke="#e6e6e6"/><text x="364" y="239.3" text-anchor="end" fill="#666666">100K</text>
@@ -41,22 +41,22 @@
 <text x="520.0" y="312" text-anchor="middle" fill="#666666">64</text>
 <text x="569.3" y="312" text-anchor="middle" fill="#666666">256</text>
 <text x="594.0" y="312" text-anchor="middle" fill="#666666">512</text>
-<polyline points="372.0,279.7 421.3,250.6 470.7,171.1 520.0,162.1 569.3,166.9 594.0,170.5" fill="none" stroke="#257de0" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
-<circle cx="372.0" cy="279.7" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>Marteko, 1 visitors: 24.4K</title></circle>
-<circle cx="421.3" cy="250.6" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>Marteko, 4 visitors: 74K</title></circle>
-<circle cx="470.7" cy="171.1" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>Marteko, 16 visitors: 209K</title></circle>
-<circle cx="520.0" cy="162.1" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>Marteko, 64 visitors: 225K</title></circle>
-<circle cx="569.3" cy="166.9" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>Marteko, 256 visitors: 217K</title></circle>
-<circle cx="594.0" cy="170.5" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>Marteko, 512 visitors: 211K</title></circle>
-<polyline points="372.0,284.5 421.3,262.1 470.7,208.6 520.0,191.6 569.3,185.4 594.0,194.8" fill="none" stroke="#f47230" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
-<circle cx="372.0" cy="284.5" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>.NET, 1 visitors: 16.2K</title></circle>
-<circle cx="421.3" cy="262.1" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>.NET, 4 visitors: 54.4K</title></circle>
-<circle cx="470.7" cy="208.6" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>.NET, 16 visitors: 146K</title></circle>
-<circle cx="520.0" cy="191.6" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>.NET, 64 visitors: 175K</title></circle>
-<circle cx="569.3" cy="185.4" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>.NET, 256 visitors: 185K</title></circle>
-<circle cx="594.0" cy="194.8" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>.NET, 512 visitors: 169K</title></circle>
-<text x="603" y="174.5" fill="#191919">211K</text>
-<text x="603" y="198.8" fill="#191919">169K</text>
+<polyline points="372.0,277.9 421.3,240.6 470.7,159.9 520.0,142.0 569.3,145.9 594.0,157.1" fill="none" stroke="#257de0" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="372.0" cy="277.9" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>Marteko, 1 visitors: 27.4K</title></circle>
+<circle cx="421.3" cy="240.6" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>Marteko, 4 visitors: 91.1K</title></circle>
+<circle cx="470.7" cy="159.9" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>Marteko, 16 visitors: 229K</title></circle>
+<circle cx="520.0" cy="142.0" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>Marteko, 64 visitors: 259K</title></circle>
+<circle cx="569.3" cy="145.9" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>Marteko, 256 visitors: 252K</title></circle>
+<circle cx="594.0" cy="157.1" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>Marteko, 512 visitors: 233K</title></circle>
+<polyline points="372.0,282.3 421.3,254.6 470.7,199.4 520.0,177.7 569.3,176.1 594.0,180.6" fill="none" stroke="#f47230" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="372.0" cy="282.3" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>.NET, 1 visitors: 19.9K</title></circle>
+<circle cx="421.3" cy="254.6" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>.NET, 4 visitors: 67.2K</title></circle>
+<circle cx="470.7" cy="199.4" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>.NET, 16 visitors: 161K</title></circle>
+<circle cx="520.0" cy="177.7" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>.NET, 64 visitors: 198K</title></circle>
+<circle cx="569.3" cy="176.1" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>.NET, 256 visitors: 201K</title></circle>
+<circle cx="594.0" cy="180.6" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>.NET, 512 visitors: 193K</title></circle>
+<text x="603" y="161.1" fill="#191919">233K</text>
+<text x="603" y="184.6" fill="#191919">193K</text>
 <text x="660" y="98" font-size="13" font-weight="600" fill="#191919">Receive and check JSON</text>
 <path d="M692 294.0H914" stroke="#e6e6e6"/><text x="684" y="298.0" text-anchor="end" fill="#666666">0</text>
 <path d="M692 250.0H914" stroke="#e6e6e6"/><text x="684" y="254.0" text-anchor="end" fill="#666666">100K</text>
@@ -69,99 +69,102 @@
 <text x="840.0" y="312" text-anchor="middle" fill="#666666">64</text>
 <text x="889.3" y="312" text-anchor="middle" fill="#666666">256</text>
 <text x="914.0" y="312" text-anchor="middle" fill="#666666">512</text>
-<polyline points="692.0,278.3 741.3,254.4 790.7,169.1 840.0,156.0 889.3,165.4 914.0,175.1" fill="none" stroke="#257de0" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
-<circle cx="692.0" cy="278.3" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>Marteko, 1 visitors: 35.8K</title></circle>
-<circle cx="741.3" cy="254.4" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>Marteko, 4 visitors: 90.1K</title></circle>
-<circle cx="790.7" cy="169.1" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>Marteko, 16 visitors: 284K</title></circle>
-<circle cx="840.0" cy="156.0" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>Marteko, 64 visitors: 314K</title></circle>
-<circle cx="889.3" cy="165.4" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>Marteko, 256 visitors: 292K</title></circle>
-<circle cx="914.0" cy="175.1" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>Marteko, 512 visitors: 270K</title></circle>
-<polyline points="692.0,284.5 741.3,259.4 790.7,207.9 840.0,181.2 889.3,182.3 914.0,187.4" fill="none" stroke="#f47230" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
-<circle cx="692.0" cy="284.5" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>.NET, 1 visitors: 21.7K</title></circle>
-<circle cx="741.3" cy="259.4" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>.NET, 4 visitors: 78.7K</title></circle>
-<circle cx="790.7" cy="207.9" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>.NET, 16 visitors: 196K</title></circle>
-<circle cx="840.0" cy="181.2" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>.NET, 64 visitors: 256K</title></circle>
-<circle cx="889.3" cy="182.3" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>.NET, 256 visitors: 254K</title></circle>
-<circle cx="914.0" cy="187.4" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>.NET, 512 visitors: 242K</title></circle>
+<polyline points="692.0,276.6 741.3,237.8 790.7,158.5 840.0,146.2 889.3,151.4 914.0,163.7" fill="none" stroke="#257de0" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="692.0" cy="276.6" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>Marteko, 1 visitors: 39.4K</title></circle>
+<circle cx="741.3" cy="237.8" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>Marteko, 4 visitors: 128K</title></circle>
+<circle cx="790.7" cy="158.5" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>Marteko, 16 visitors: 308K</title></circle>
+<circle cx="840.0" cy="146.2" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>Marteko, 64 visitors: 336K</title></circle>
+<circle cx="889.3" cy="151.4" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>Marteko, 256 visitors: 324K</title></circle>
+<circle cx="914.0" cy="163.7" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>Marteko, 512 visitors: 296K</title></circle>
+<polyline points="692.0,282.5 741.3,256.1 790.7,200.0 840.0,170.5 889.3,171.7 914.0,172.8" fill="none" stroke="#f47230" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="692.0" cy="282.5" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>.NET, 1 visitors: 26.1K</title></circle>
+<circle cx="741.3" cy="256.1" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>.NET, 4 visitors: 86.1K</title></circle>
+<circle cx="790.7" cy="200.0" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>.NET, 16 visitors: 214K</title></circle>
+<circle cx="840.0" cy="170.5" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>.NET, 64 visitors: 281K</title></circle>
+<circle cx="889.3" cy="171.7" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>.NET, 256 visitors: 278K</title></circle>
+<circle cx="914.0" cy="172.8" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>.NET, 512 visitors: 275K</title></circle>
 <text x="20" y="348" font-size="13" font-weight="600" fill="#191919">Read from the database</text>
 <path d="M52 544.0H274" stroke="#e6e6e6"/><text x="44" y="548.0" text-anchor="end" fill="#666666">0</text>
-<path d="M52 485.3H274" stroke="#e6e6e6"/><text x="44" y="489.3" text-anchor="end" fill="#666666">100K</text>
-<path d="M52 426.7H274" stroke="#e6e6e6"/><text x="44" y="430.7" text-anchor="end" fill="#666666">200K</text>
-<path d="M52 368.0H274" stroke="#e6e6e6"/><text x="44" y="372.0" text-anchor="end" fill="#666666">300K</text>
+<path d="M52 500.0H274" stroke="#e6e6e6"/><text x="44" y="504.0" text-anchor="end" fill="#666666">100K</text>
+<path d="M52 456.0H274" stroke="#e6e6e6"/><text x="44" y="460.0" text-anchor="end" fill="#666666">200K</text>
+<path d="M52 412.0H274" stroke="#e6e6e6"/><text x="44" y="416.0" text-anchor="end" fill="#666666">300K</text>
+<path d="M52 368.0H274" stroke="#e6e6e6"/><text x="44" y="372.0" text-anchor="end" fill="#666666">400K</text>
 <text x="52.0" y="562" text-anchor="middle" fill="#666666">1</text>
 <text x="101.3" y="562" text-anchor="middle" fill="#666666">4</text>
 <text x="150.7" y="562" text-anchor="middle" fill="#666666">16</text>
 <text x="200.0" y="562" text-anchor="middle" fill="#666666">64</text>
 <text x="249.3" y="562" text-anchor="middle" fill="#666666">256</text>
 <text x="274.0" y="562" text-anchor="middle" fill="#666666">512</text>
-<polyline points="52.0,527.0 101.3,497.1 150.7,391.1 200.0,380.0 249.3,399.3 274.0,396.5" fill="none" stroke="#257de0" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
-<circle cx="52.0" cy="527.0" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>Marteko, 1 visitors: 28.9K</title></circle>
-<circle cx="101.3" cy="497.1" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>Marteko, 4 visitors: 80K</title></circle>
-<circle cx="150.7" cy="391.1" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>Marteko, 16 visitors: 261K</title></circle>
-<circle cx="200.0" cy="380.0" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>Marteko, 64 visitors: 280K</title></circle>
-<circle cx="249.3" cy="399.3" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>Marteko, 256 visitors: 247K</title></circle>
-<circle cx="274.0" cy="396.5" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>Marteko, 512 visitors: 251K</title></circle>
-<polyline points="52.0,538.7 101.3,520.5 150.7,500.8 200.0,496.4 249.3,498.9 274.0,497.9" fill="none" stroke="#f47230" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
-<circle cx="52.0" cy="538.7" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>.NET, 1 visitors: 9.1K</title></circle>
-<circle cx="101.3" cy="520.5" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>.NET, 4 visitors: 40.1K</title></circle>
-<circle cx="150.7" cy="500.8" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>.NET, 16 visitors: 73.6K</title></circle>
-<circle cx="200.0" cy="496.4" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>.NET, 64 visitors: 81.1K</title></circle>
-<circle cx="249.3" cy="498.9" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>.NET, 256 visitors: 76.9K</title></circle>
-<circle cx="274.0" cy="497.9" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>.NET, 512 visitors: 78.6K</title></circle>
-<text x="283" y="400.5" fill="#191919">251K</text>
-<text x="283" y="501.9" fill="#191919">78.6K</text>
+<polyline points="52.0,528.4 101.3,494.1 150.7,419.2 200.0,405.8 249.3,413.9 274.0,418.1" fill="none" stroke="#257de0" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="52.0" cy="528.4" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>Marteko, 1 visitors: 35.5K</title></circle>
+<circle cx="101.3" cy="494.1" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>Marteko, 4 visitors: 113K</title></circle>
+<circle cx="150.7" cy="419.2" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>Marteko, 16 visitors: 284K</title></circle>
+<circle cx="200.0" cy="405.8" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>Marteko, 64 visitors: 314K</title></circle>
+<circle cx="249.3" cy="413.9" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>Marteko, 256 visitors: 296K</title></circle>
+<circle cx="274.0" cy="418.1" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>Marteko, 512 visitors: 286K</title></circle>
+<polyline points="52.0,538.5 101.3,522.5 150.7,508.8 200.0,506.8 249.3,507.1 274.0,507.4" fill="none" stroke="#f47230" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="52.0" cy="538.5" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>.NET, 1 visitors: 12.5K</title></circle>
+<circle cx="101.3" cy="522.5" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>.NET, 4 visitors: 48.8K</title></circle>
+<circle cx="150.7" cy="508.8" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>.NET, 16 visitors: 79.9K</title></circle>
+<circle cx="200.0" cy="506.8" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>.NET, 64 visitors: 84.6K</title></circle>
+<circle cx="249.3" cy="507.1" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>.NET, 256 visitors: 83.8K</title></circle>
+<circle cx="274.0" cy="507.4" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>.NET, 512 visitors: 83.2K</title></circle>
+<text x="283" y="422.1" fill="#191919">286K</text>
+<text x="283" y="511.4" fill="#191919">83.2K</text>
 <text x="340" y="348" font-size="13" font-weight="600" fill="#191919">Store in the database</text>
 <path d="M372 544.0H594" stroke="#e6e6e6"/><text x="364" y="548.0" text-anchor="end" fill="#666666">0</text>
-<path d="M372 485.3H594" stroke="#e6e6e6"/><text x="364" y="489.3" text-anchor="end" fill="#666666">5K</text>
-<path d="M372 426.7H594" stroke="#e6e6e6"/><text x="364" y="430.7" text-anchor="end" fill="#666666">10K</text>
-<path d="M372 368.0H594" stroke="#e6e6e6"/><text x="364" y="372.0" text-anchor="end" fill="#666666">15K</text>
+<path d="M372 500.0H594" stroke="#e6e6e6"/><text x="364" y="504.0" text-anchor="end" fill="#666666">5K</text>
+<path d="M372 456.0H594" stroke="#e6e6e6"/><text x="364" y="460.0" text-anchor="end" fill="#666666">10K</text>
+<path d="M372 412.0H594" stroke="#e6e6e6"/><text x="364" y="416.0" text-anchor="end" fill="#666666">15K</text>
+<path d="M372 368.0H594" stroke="#e6e6e6"/><text x="364" y="372.0" text-anchor="end" fill="#666666">20K</text>
 <text x="372.0" y="562" text-anchor="middle" fill="#666666">1</text>
 <text x="421.3" y="562" text-anchor="middle" fill="#666666">4</text>
 <text x="470.7" y="562" text-anchor="middle" fill="#666666">16</text>
 <text x="520.0" y="562" text-anchor="middle" fill="#666666">64</text>
 <text x="569.3" y="562" text-anchor="middle" fill="#666666">256</text>
 <text x="594.0" y="562" text-anchor="middle" fill="#666666">512</text>
-<polyline points="372.0,436.9 421.3,384.6 470.7,387.2 520.0,393.3 569.3,397.8 594.0,395.7" fill="none" stroke="#257de0" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
-<circle cx="372.0" cy="436.9" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>Marteko, 1 visitors: 9.1K</title></circle>
-<circle cx="421.3" cy="384.6" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>Marteko, 4 visitors: 13.6K</title></circle>
-<circle cx="470.7" cy="387.2" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>Marteko, 16 visitors: 13.4K</title></circle>
-<circle cx="520.0" cy="393.3" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>Marteko, 64 visitors: 12.8K</title></circle>
-<circle cx="569.3" cy="397.8" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>Marteko, 256 visitors: 12.5K</title></circle>
-<circle cx="594.0" cy="395.7" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>Marteko, 512 visitors: 12.6K</title></circle>
-<polyline points="372.0,497.4 421.3,488.9 470.7,491.3 520.0,490.0 569.3,471.5 594.0,476.9" fill="none" stroke="#f47230" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
-<circle cx="372.0" cy="497.4" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>.NET, 1 visitors: 4K</title></circle>
-<circle cx="421.3" cy="488.9" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>.NET, 4 visitors: 4.7K</title></circle>
-<circle cx="470.7" cy="491.3" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>.NET, 16 visitors: 4.5K</title></circle>
-<circle cx="520.0" cy="490.0" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>.NET, 64 visitors: 4.6K</title></circle>
-<circle cx="569.3" cy="471.5" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>.NET, 256 visitors: 6.2K</title></circle>
-<circle cx="594.0" cy="476.9" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>.NET, 512 visitors: 5.7K</title></circle>
-<text x="603" y="399.7" fill="#191919">12.6K</text>
-<text x="603" y="480.9" fill="#191919">5.7K</text>
+<polyline points="372.0,426.0 421.3,375.9 470.7,377.7 520.0,379.7 569.3,381.6 594.0,382.3" fill="none" stroke="#257de0" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="372.0" cy="426.0" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>Marteko, 1 visitors: 13.4K</title></circle>
+<circle cx="421.3" cy="375.9" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>Marteko, 4 visitors: 19.1K</title></circle>
+<circle cx="470.7" cy="377.7" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>Marteko, 16 visitors: 18.9K</title></circle>
+<circle cx="520.0" cy="379.7" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>Marteko, 64 visitors: 18.7K</title></circle>
+<circle cx="569.3" cy="381.6" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>Marteko, 256 visitors: 18.5K</title></circle>
+<circle cx="594.0" cy="382.3" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>Marteko, 512 visitors: 18.4K</title></circle>
+<polyline points="372.0,493.8 421.3,487.3 470.7,487.8 520.0,468.5 569.3,486.0 594.0,459.6" fill="none" stroke="#f47230" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="372.0" cy="493.8" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>.NET, 1 visitors: 5.7K</title></circle>
+<circle cx="421.3" cy="487.3" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>.NET, 4 visitors: 6.4K</title></circle>
+<circle cx="470.7" cy="487.8" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>.NET, 16 visitors: 6.4K</title></circle>
+<circle cx="520.0" cy="468.5" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>.NET, 64 visitors: 8.6K</title></circle>
+<circle cx="569.3" cy="486.0" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>.NET, 256 visitors: 6.6K</title></circle>
+<circle cx="594.0" cy="459.6" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>.NET, 512 visitors: 9.6K</title></circle>
+<text x="603" y="386.3" fill="#191919">18.4K</text>
+<text x="603" y="463.6" fill="#191919">9.6K</text>
 <text x="660" y="348" font-size="13" font-weight="600" fill="#191919">Ask another server</text>
 <path d="M692 544.0H914" stroke="#e6e6e6"/><text x="684" y="548.0" text-anchor="end" fill="#666666">0</text>
-<path d="M692 485.3H914" stroke="#e6e6e6"/><text x="684" y="489.3" text-anchor="end" fill="#666666">50K</text>
-<path d="M692 426.7H914" stroke="#e6e6e6"/><text x="684" y="430.7" text-anchor="end" fill="#666666">100K</text>
-<path d="M692 368.0H914" stroke="#e6e6e6"/><text x="684" y="372.0" text-anchor="end" fill="#666666">150K</text>
+<path d="M692 500.0H914" stroke="#e6e6e6"/><text x="684" y="504.0" text-anchor="end" fill="#666666">50K</text>
+<path d="M692 456.0H914" stroke="#e6e6e6"/><text x="684" y="460.0" text-anchor="end" fill="#666666">100K</text>
+<path d="M692 412.0H914" stroke="#e6e6e6"/><text x="684" y="416.0" text-anchor="end" fill="#666666">150K</text>
+<path d="M692 368.0H914" stroke="#e6e6e6"/><text x="684" y="372.0" text-anchor="end" fill="#666666">200K</text>
 <text x="692.0" y="562" text-anchor="middle" fill="#666666">1</text>
 <text x="741.3" y="562" text-anchor="middle" fill="#666666">4</text>
 <text x="790.7" y="562" text-anchor="middle" fill="#666666">16</text>
 <text x="840.0" y="562" text-anchor="middle" fill="#666666">64</text>
 <text x="889.3" y="562" text-anchor="middle" fill="#666666">256</text>
 <text x="914.0" y="562" text-anchor="middle" fill="#666666">512</text>
-<polyline points="692.0,524.7 741.3,494.6 790.7,390.6 840.0,374.6 889.3,379.6 914.0,390.7" fill="none" stroke="#257de0" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
-<circle cx="692.0" cy="524.7" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>Marteko, 1 visitors: 16.5K</title></circle>
-<circle cx="741.3" cy="494.6" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>Marteko, 4 visitors: 42.1K</title></circle>
-<circle cx="790.7" cy="390.6" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>Marteko, 16 visitors: 131K</title></circle>
-<circle cx="840.0" cy="374.6" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>Marteko, 64 visitors: 144K</title></circle>
-<circle cx="889.3" cy="379.6" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>Marteko, 256 visitors: 140K</title></circle>
-<circle cx="914.0" cy="390.7" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>Marteko, 512 visitors: 131K</title></circle>
-<polyline points="692.0,531.8 741.3,503.0 790.7,430.1 840.0,403.6 889.3,399.4 914.0,412.1" fill="none" stroke="#f47230" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
-<circle cx="692.0" cy="531.8" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>.NET, 1 visitors: 10.4K</title></circle>
-<circle cx="741.3" cy="503.0" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>.NET, 4 visitors: 35K</title></circle>
-<circle cx="790.7" cy="430.1" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>.NET, 16 visitors: 97.1K</title></circle>
-<circle cx="840.0" cy="403.6" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>.NET, 64 visitors: 120K</title></circle>
-<circle cx="889.3" cy="399.4" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>.NET, 256 visitors: 123K</title></circle>
-<circle cx="914.0" cy="412.1" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>.NET, 512 visitors: 112K</title></circle>
-<text x="923" y="394.7" fill="#191919">131K</text>
-<text x="923" y="416.1" fill="#191919">112K</text>
+<polyline points="692.0,528.5 741.3,493.0 790.7,422.4 840.0,407.0 889.3,407.9 914.0,414.0" fill="none" stroke="#257de0" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="692.0" cy="528.5" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>Marteko, 1 visitors: 17.6K</title></circle>
+<circle cx="741.3" cy="493.0" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>Marteko, 4 visitors: 57.9K</title></circle>
+<circle cx="790.7" cy="422.4" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>Marteko, 16 visitors: 138K</title></circle>
+<circle cx="840.0" cy="407.0" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>Marteko, 64 visitors: 156K</title></circle>
+<circle cx="889.3" cy="407.9" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>Marteko, 256 visitors: 155K</title></circle>
+<circle cx="914.0" cy="414.0" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>Marteko, 512 visitors: 148K</title></circle>
+<polyline points="692.0,533.6 741.3,509.0 790.7,453.2 840.0,429.4 889.3,430.2 914.0,429.2" fill="none" stroke="#f47230" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="692.0" cy="533.6" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>.NET, 1 visitors: 11.8K</title></circle>
+<circle cx="741.3" cy="509.0" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>.NET, 4 visitors: 39.8K</title></circle>
+<circle cx="790.7" cy="453.2" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>.NET, 16 visitors: 103K</title></circle>
+<circle cx="840.0" cy="429.4" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>.NET, 64 visitors: 130K</title></circle>
+<circle cx="889.3" cy="430.2" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>.NET, 256 visitors: 129K</title></circle>
+<circle cx="914.0" cy="429.2" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>.NET, 512 visitors: 130K</title></circle>
+<text x="923" y="418.0" fill="#191919">148K</text>
+<text x="923" y="433.2" fill="#191919">130K</text>
 </svg>

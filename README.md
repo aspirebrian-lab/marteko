@@ -53,48 +53,99 @@ cd examples\chat; marteko dev          # the chat, on :3000
 ## Benchmarks
 
 The same server twice: in Marteko, and as a .NET 10 minimal API with Entity Framework Core.
-Measured on 7 December 2026, on Windows 11 with 20 cores.
+Measured on 8 December 2026, on one computer with 20 threads (Intel i5-13600KF). The visitors run on
+it too, so they use a large part of it. These are the best of 3 rounds.
+
+### Windows 11
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="benchmarks/graphs/speed-dark.svg">
-  <img alt="Six line graphs with requests per second for 1 to 512 visitors, Marteko and .NET" src="benchmarks/graphs/speed-light.svg">
+  <img alt="Six line graphs with requests per second for 1 to 512 visitors on Windows, Marteko and .NET" src="benchmarks/graphs/speed-light.svg">
 </picture>
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="benchmarks/graphs/waiting-dark.svg">
-  <img alt="Three line graphs with waiting time and memory for 1 to 512 visitors, Marteko and .NET" src="benchmarks/graphs/waiting-light.svg">
+  <img alt="Three line graphs with waiting time and memory for 1 to 512 visitors on Windows, Marteko and .NET" src="benchmarks/graphs/waiting-light.svg">
 </picture>
 
-Requests per second:
+Requests per second, with SQLite as the database:
 
 | Task | 1 visitor: Marteko | .NET | 64 visitors: Marteko | .NET | 512 visitors: Marteko | .NET |
 | --- | --- | --- | --- | --- | --- | --- |
-| One word | 39,994 | 22,651 | 326,861 | 283,420 | 259,259 | 267,354 |
-| 100 items as JSON | 24,427 | 16,178 | 224,800 | 174,561 | 210,524 | 169,151 |
-| Receive and check JSON | 35,753 | 21,701 | 313,634 | 256,475 | 270,212 | 242,350 |
-| Read from the database | 28,896 | 9,097 | 279,590 | 81,077 | 251,451 | 78,618 |
-| Store in the database | 9,128 | 3,971 | 12,848 | 4,606 | 12,635 | 5,723 |
-| Ask another server | 16,452 | 10,379 | 144,367 | 119,680 | 130,676 | 112,435 |
+| One word | 43,474 | 29,260 | 353,835 | 300,396 | 289,243 | 284,840 |
+| 100 items as JSON | 27,382 | 19,881 | 259,119 | 198,302 | 233,274 | 193,296 |
+| Receive and check JSON | 39,434 | 26,097 | 335,891 | 280,572 | 296,063 | 275,412 |
+| Read from the database | 35,473 | 12,453 | 314,106 | 84,573 | 286,094 | 83,222 |
+| Store in the database | 13,410 | 5,702 | 18,675 | 8,582 | 18,375 | 9,586 |
+| Ask another server | 17,614 | 11,816 | 155,635 | 130,272 | 147,730 | 130,406 |
 
-- **Up to 256 visitors, Marteko is ahead on every task in the graphs.** With 512 and the
-  smallest answer, .NET is 3% faster.
-- **The database is 2 to 3.5x faster**: SQLite, against Entity Framework Core.
-- **It starts in 34 ms** and .NET in 756 ms. It uses 73 MB with 512 visitors, and .NET 242 MB.
-- The visitors run on the same computer, so they use a large part of it too. These are the
-  best of 3 rounds. Linux and HTTPS are not measured.
-- With 512 visitors who ask another server, one of them sometimes waits about a second in
-  Marteko. Why is not known yet.
+- **Marteko is ahead on every task in the graphs.** With 512 visitors, one word is level (1.02x).
+- **The database is 1.9 to 3.7x faster**: SQLite, against Entity Framework Core.
+- **It starts in 33 ms** and .NET in 740 ms. It uses 77 MB with 512 visitors, and .NET 294 MB.
+- With 512 visitors who ask another server, one of them waited 0.7 seconds in Marteko, and 45 ms
+  in .NET. Why is not known yet.
 
-Programs, against hand-written Rust and C (Linux, 2 cores, 6 December 2026):
+### Linux
+
+Ubuntu 24.04 in WSL2, on the same computer.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="benchmarks/graphs/speed-linux-dark.svg">
+  <img alt="Six line graphs with requests per second for 1 to 512 visitors on Linux, Marteko and .NET" src="benchmarks/graphs/speed-linux-light.svg">
+</picture>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="benchmarks/graphs/waiting-linux-dark.svg">
+  <img alt="Three line graphs with waiting time and memory for 1 to 512 visitors on Linux, Marteko and .NET" src="benchmarks/graphs/waiting-linux-light.svg">
+</picture>
+
+| Task | 1 visitor: Marteko | .NET | 64 visitors: Marteko | .NET | 512 visitors: Marteko | .NET |
+| --- | --- | --- | --- | --- | --- | --- |
+| One word | 32,144 | 21,330 | 1,509,857 | 496,138 | 1,267,818 | 568,490 |
+| 100 items as JSON | 23,818 | 14,703 | 565,915 | 235,650 | 445,077 | 262,758 |
+| Receive and check JSON | 32,358 | 18,724 | 1,250,067 | 388,708 | 800,338 | 471,800 |
+| Read from the database | 29,110 | 9,868 | 1,051,923 | 71,142 | 932,994 | 75,105 |
+| Store in the database | 10,661 | 5,627 | 12,652 | 9,160 | 12,522 | 9,812 |
+| Ask another server | 15,684 | 9,427 | 457,662 | 196,412 | 353,973 | 191,292 |
+
+- **With 64 visitors, Marteko is 2.3 to 15x faster, and 1.4x for storing.**
+- **The longest wait is worse than in .NET** when it is very busy. With 512 visitors who ask for one
+  word it is 130 ms, and 21 ms in .NET. 99% of them wait less in Marteko: 2.5 ms, and 4.7 ms in .NET.
+- Writing a log line for every request is level with 512 visitors (0.98x).
+- WSL2 is a virtual machine. A real Linux server can give other numbers.
+
+### Other databases
+
+Windows, and the databases run on the same computer, without encryption. For MongoDB, .NET uses the
+client of MongoDB itself.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="benchmarks/graphs/databases-dark.svg">
+  <img alt="Six line graphs with requests per second for 1 to 512 visitors, reading and storing with Postgres, SQL Server and MongoDB, Marteko and .NET" src="benchmarks/graphs/databases-light.svg">
+</picture>
+
+| 64 visitors | Read: Marteko | .NET | Store: Marteko | .NET |
+| --- | --- | --- | --- | --- |
+| SQLite | 314,106 | 84,573 | 18,675 | 8,582 |
+| Postgres | 138,936 | 70,971 | 56,360 | 46,614 |
+| SQL Server | 98,730 | 69,221 | 30,536 | 20,826 |
+| MongoDB | 93,072 | 30,570 | 14,540 | 6,061 |
+
+[MartekoDB](#martekodb) has its own graph. On Linux, Postgres and SQL Server are not measured.
+Not measured at all: HTTPS, a real cloud, and a database on another computer.
+
+### Programs
+
+Against hand-written Rust and C (Linux, 8 December 2026):
 
 | Task | Marteko | Rust | C |
 | --- | --- | --- | --- |
-| 125 million function calls | 85 ms | 86 ms | 53 ms |
-| Filter and sort four million numbers | 27 ms | 28 ms | 167 ms |
-| Search and sort 524,288 people | 60 ms | 58 ms | 57 ms |
-| Pi in 200 million steps | 208 ms | 208 ms | 206 ms |
+| 125 million function calls | 75 ms | 75 ms | 41 ms |
+| Filter and sort four million numbers | 17 ms | 17 ms | 123 ms |
+| Search and sort 524,288 people | 36 ms | 35 ms | 40 ms |
+| Pi in 200 million steps | 163 ms | 162 ms | 163 ms |
 
-All numbers are in [`results.csv`](benchmarks/results.csv), and how it was measured is in
+All numbers are in the files `results*.csv` in [`benchmarks/`](benchmarks), and how it was measured is in
 [`benchmarks/README.md`](benchmarks/README.md). To measure it yourself, and make the graphs
 again: `cargo run -p marteko-bench --release --bin marteko-bench-server`.
 
@@ -382,13 +433,18 @@ database ShopData
 ```
 
 Everything is in the memory of your server, so to find something, it asks nobody. Every change
-goes to the end of a log. A first, short measurement, with 64 visitors (Windows, 8 December 2026):
+goes to the end of a log. With 64 visitors (Windows, 8 December 2026):
 
 | Answers each second | MartekoDB | SQLite in Marteko |
 | --- | --- | --- |
-| Find one note | 317,000 | 280,000 |
-| The last 20 of a shelf | 288,000 | 201,000 |
-| Store a note | 218,000 | 12,800 |
+| Find one note | 351,124 | 314,106 |
+| The last 20 of a shelf | 322,670 | 216,093 |
+| Store a note | 254,231 | 18,675 |
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="benchmarks/graphs/martekodb-dark.svg">
+  <img alt="Three line graphs with requests per second for 1 to 512 visitors, MartekoDB and SQLite, both in Marteko" src="benchmarks/graphs/martekodb-light.svg">
+</picture>
 
 With only `marteko`, it is the folder `ShopData.data`, in the folder `MARTEKO_DATA` or where the server
 starts:
@@ -957,8 +1013,7 @@ Your own CSS always wins over Marteko's, without `!important`.
 - OpenTelemetry goes over HTTP (`http/protobuf`), not over gRPC. On Windows, the last second
   is not sent when the server stops.
 - The database is SQLite, MartekoDB, Postgres, SQL Server or MongoDB. Others, like Cosmos DB and
-  MySQL, are not there yet. The speed is only measured well with SQLite. The others are tested on
-  one computer, not yet in a real cloud.
+  MySQL, are not there yet. They are tested and measured on one computer, not yet in a real cloud.
 - MartekoDB can be in a folder or in Azure, not in AWS or Google yet.
 - `marteko publish` is tested with Docker and its registry, not yet on a real cloud.
 - Elements are builders (`div().class(...)`), not an HTML-like `view!` macro yet.

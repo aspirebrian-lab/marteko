@@ -36,7 +36,7 @@ show
     section with class "wide band split"
         section
             heading "Fast, because it is Rust underneath"
-            paragraph "The same server, also made in .NET 10 with Entity Framework Core. Requests each second, with 64 visitors, on Windows 11 with 20 cores (7 December 2026)."
+            paragraph "The same server, also made in .NET 10 with Entity Framework Core. Requests each second, with 64 visitors, on Windows 11 with 20 threads (8 December 2026)."
             link "See the graphs" to Speed
         table
             thead
@@ -47,24 +47,24 @@ show
             tbody
                 tr
                     th "One word" with scope "row"
-                    td "326,861"
-                    td "283,420"
+                    td "353,835"
+                    td "300,396"
                 tr
                     th "100 items as JSON" with scope "row"
-                    td "224,800"
-                    td "174,561"
+                    td "259,119"
+                    td "198,302"
                 tr
                     th "Read from SQLite" with scope "row"
-                    td "279,590"
-                    td "81,077"
+                    td "314,106"
+                    td "84,573"
                 tr
                     th "Store in SQLite" with scope "row"
-                    td "12,848"
-                    td "4,606"
+                    td "18,675"
+                    td "8,582"
                 tr
                     th "Time to start" with scope "row"
-                    td "34 ms"
-                    td "756 ms"
+                    td "33 ms"
+                    td "740 ms"
     section with class "wide band last"
         heading "Your first page in five minutes"
         link "Begin here" to Begin with class "go"

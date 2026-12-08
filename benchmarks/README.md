@@ -334,7 +334,7 @@ only draws the graphs again.
 
 ## MartekoDB, 8 December 2026
 
-A short run (`QUICK=1`) on Windows, with few rounds. The official one still has to come. Marteko
+A short run (`QUICK=1`) on Windows, with few rounds. The big one is below. Marteko
 uses its own database, and .NET uses SQLite, because .NET has nothing like it in the box:
 
 ```bash
@@ -351,3 +351,163 @@ QUICK=1 DATABASE=marteko cargo run -p marteko-bench --release --bin marteko-benc
   12,848 each second with 64 visitors, so the own database is 17x faster than that.
 - Neither of them waits for the disk at every store: a power cut can take the last moment.
 - .NET gave one error (500) in an earlier short run. It did not come back, and why is not known.
+
+# The big measurement, 8 December 2026
+
+Everything again, with all databases, on Windows and on Linux. This is what the main README and
+the site show.
+
+- One computer: Intel i5-13600KF with 20 threads, Windows 11. Linux is Ubuntu 24.04 in WSL2, a
+  virtual machine on that computer. The visitors and the databases run on it too.
+- It was not completely quiet: normal programs of a desktop were open.
+- The best of 3 rounds of 4 seconds, with 1, 4, 16, 64, 256 and 512 visitors.
+- The addresses of Postgres, SQL Server and MongoDB are on the computer itself, without encryption.
+  .NET uses Entity Framework Core, and for MongoDB the client of MongoDB itself.
+
+```bash
+cargo run -p marteko-bench --release --bin marteko-bench-server
+DATABASE=postgres ADDRESS='...' cargo run -p marteko-bench --release --bin marteko-bench-server
+```
+
+`DATABASE` can be `marteko`, `postgres`, `sql server` or `mongodb`. Each has its own file: `results.csv` is
+SQLite on Windows, and `results-linux-mongodb.csv` is MongoDB on Linux.
+
+## Windows, SQLite
+
+| Task | 1 visitor: Marteko | .NET | 64 visitors: Marteko | .NET | 512 visitors: Marteko | .NET |
+| --- | --- | --- | --- | --- | --- | --- |
+| hello | 43,474 | 29,260 | 353,835 | 300,396 | 289,243 | 284,840 |
+| log | 37,471 | 26,126 | 335,609 | 277,722 | 283,081 | 270,182 |
+| one item | 41,297 | 27,701 | 349,818 | 294,363 | 280,796 | 273,826 |
+| 100 items | 27,382 | 19,881 | 259,119 | 198,302 | 233,274 | 193,296 |
+| send | 39,434 | 26,097 | 335,891 | 280,572 | 296,063 | 275,412 |
+| db one | 35,473 | 12,453 | 314,106 | 84,573 | 286,094 | 83,222 |
+| db 20 | 22,464 | 9,904 | 216,093 | 78,976 | 206,740 | 78,752 |
+| db store | 13,410 | 5,702 | 18,675 | 8,582 | 18,375 | 9,586 |
+| far | 17,614 | 11,816 | 155,635 | 130,272 | 147,730 | 130,406 |
+| far slow | 20 | 20 | 1,264 | 1,248 | 10,006 | 9,990 |
+
+- **1.4 to 1.5x with 1 visitor, 1.2 to 1.3x with 64, and 1.0 to 1.2x with 512** without a database.
+  `far slow` is level: the other server decides.
+- **SQLite is 1.9 to 3.7x faster.**
+- Storing: the longest wait of .NET was 1.7 to 5.1 seconds from 4 visitors on. For Marteko it was 59 ms.
+- `far` with 512 visitors: the longest wait was 718 ms for Marteko and 45 ms for .NET. Still an open question.
+- Three times Windows had no room for connections with 256 or 512 visitors (error 10055, or no free
+  port): twice for .NET, once for Marteko. The tool waited 2 minutes and measured again.
+
+## Linux, SQLite
+
+| Task | 1 visitor: Marteko | .NET | 64 visitors: Marteko | .NET | 512 visitors: Marteko | .NET |
+| --- | --- | --- | --- | --- | --- | --- |
+| hello | 32,144 | 21,330 | 1,509,857 | 496,138 | 1,267,818 | 568,490 |
+| log | 24,116 | 14,195 | 683,313 | 396,232 | 472,996 | 482,358 |
+| one item | 30,889 | 18,412 | 1,402,455 | 451,777 | 1,128,108 | 542,121 |
+| 100 items | 23,818 | 14,703 | 565,915 | 235,650 | 445,077 | 262,758 |
+| send | 32,358 | 18,724 | 1,250,067 | 388,708 | 800,338 | 471,800 |
+| db one | 29,110 | 9,868 | 1,051,923 | 71,142 | 932,994 | 75,105 |
+| db 20 | 21,576 | 8,494 | 500,616 | 64,452 | 385,423 | 66,968 |
+| db store | 10,661 | 5,627 | 12,652 | 9,160 | 12,522 | 9,812 |
+| far | 15,684 | 9,427 | 457,662 | 196,412 | 353,973 | 191,292 |
+| far slow | 20 | 20 | 1,264 | 1,264 | 10,112 | 9,984 |
+
+- **1.5 to 1.7x with 1 visitor, and 1.7 to 3.2x with 64** without a database. `log` with 512 visitors is 0.98x.
+- **Reading from SQLite is 7.8 to 15x faster with 64 visitors, storing 1.4x.**
+- **The longest waits are worse for Marteko** with 256 and 512 visitors: up to 261 ms without a
+  database, and .NET up to 87 ms. For `log` and `far` with 512 visitors, 99% also wait longer: 16 and 12 ms,
+  and 4.6 and 7.3 ms for .NET. Marteko does more each second, but shares the turns less fairly.
+- Storing is the other way around: the longest wait is 480 ms for Marteko, and 3.2 seconds for .NET.
+- From 4 to 16 visitors, `hello` in Marteko becomes 11x faster, which is more than 4x the visitors.
+  Probably waking up a sleeping thread is expensive in WSL2, and with 16 visitors nobody sleeps. That is
+  not checked. So do not take these numbers for a real Linux server.
+
+## MartekoDB
+
+.NET uses SQLite here, because it has nothing like MartekoDB in the box. Windows:
+
+| Task | 1 visitor: Marteko | .NET | 64 visitors: Marteko | .NET | 512 visitors: Marteko | .NET |
+| --- | --- | --- | --- | --- | --- | --- |
+| db one | 41,116 | 12,811 | 351,124 | 87,009 | 296,726 | 81,425 |
+| db 20 | 37,016 | 9,864 | 322,670 | 78,807 | 272,081 | 76,533 |
+| db store | 34,316 | 6,042 | 254,231 | 6,924 | 210,398 | 7,596 |
+
+Linux:
+
+| Task | 1 visitor: Marteko | .NET | 64 visitors: Marteko | .NET | 512 visitors: Marteko | .NET |
+| --- | --- | --- | --- | --- | --- | --- |
+| db one | 32,437 | 10,587 | 1,369,698 | 70,506 | 1,101,344 | 69,972 |
+| db 20 | 29,669 | 8,292 | 1,036,350 | 64,730 | 828,797 | 60,288 |
+| db store | 23,404 | 5,860 | 83,714 | 8,351 | 90,217 | 8,844 |
+
+- **Compare it with SQLite in Marteko**, above: then only the database is different. With 64 visitors
+  on Windows, finding one is 1.1x, the last 20 is 1.5x, and storing is 14x faster.
+- Storing on Linux is 3x slower than on Windows (84,000 and 254,000 with 64 visitors). Why is not known yet.
+- Everything is in memory, and the notes of this test stay. At the end the server used 2.7 GB on
+  Windows and 1.2 GB on Linux, with millions of notes.
+- Neither of them waits for the disk at every store: a power cut can take the last moment.
+
+## Postgres, Windows
+
+Postgres 17, with its normal settings and room for 300 connections.
+
+| Task | 1 visitor: Marteko | .NET | 64 visitors: Marteko | .NET | 512 visitors: Marteko | .NET |
+| --- | --- | --- | --- | --- | --- | --- |
+| db one | 16,111 | 4,674 | 138,936 | 70,971 | 92,052 | 63,324 |
+| db 20 | 14,643 | 4,019 | 96,653 | 57,693 | 81,975 | 54,396 |
+| db store | 5,899 | 2,970 | 56,360 | 46,614 | 55,951 | 43,816 |
+
+- **Reading is 1.4 to 3.6x faster, storing 1.2 to 2.0x.**
+- With 64 visitors, the longest wait for reading was 323 to 407 ms for Marteko, and 50 ms for .NET. With 256 and
+  512 visitors it was 7 to 24 ms, and 105 to 181 ms for .NET.
+
+## SQL Server, Windows
+
+SQL Server Express.
+
+| Task | 1 visitor: Marteko | .NET | 64 visitors: Marteko | .NET | 512 visitors: Marteko | .NET |
+| --- | --- | --- | --- | --- | --- | --- |
+| db one | 11,858 | 6,644 | 98,730 | 69,221 | 83,703 | 59,626 |
+| db 20 | 9,000 | 4,929 | 72,963 | 51,782 | 68,532 | 46,096 |
+| db store | 5,986 | 3,440 | 30,536 | 20,826 | 28,675 | 18,853 |
+
+- **Reading is 1.4 to 1.8x faster, storing 1.2 to 1.7x.**
+- Storing 10,000 notes in one go is slower: 706 ms for Marteko, and 557 ms for .NET.
+
+## MongoDB
+
+MongoDB as a set of one, with 1 GB of cache. Windows:
+
+| Task | 1 visitor: Marteko | .NET | 64 visitors: Marteko | .NET | 512 visitors: Marteko | .NET |
+| --- | --- | --- | --- | --- | --- | --- |
+| db one | 9,524 | 2,672 | 93,072 | 30,570 | 70,501 | 31,572 |
+| db 20 | 5,678 | 2,185 | 59,594 | 24,730 | 49,576 | 23,670 |
+| db store | 315 | 285 | 14,540 | 6,061 | 20,740 | 5,832 |
+
+Linux:
+
+| Task | 1 visitor: Marteko | .NET | 64 visitors: Marteko | .NET | 512 visitors: Marteko | .NET |
+| --- | --- | --- | --- | --- | --- | --- |
+| db one | 11,541 | 2,710 | 206,972 | 26,334 | 158,009 | 26,644 |
+| db 20 | 7,514 | 2,132 | 101,984 | 23,659 | 88,090 | 24,517 |
+| db store | 299 | 260 | 7,360 | 5,968 | 11,171 | 7,181 |
+
+- **Reading is 2.1 to 3.6x faster on Windows, and 2.8 to 7.9x on Linux.**
+- Storing with few visitors is about level (1.1x): MongoDB waits for the disk.
+
+## Programs
+
+The fastest of 5 runs. Windows had no C compiler.
+
+| Task | Linux: Marteko | Rust | C | Windows: Marteko | Rust |
+| --- | --- | --- | --- | --- | --- |
+| fib | 74.8 ms | 75.0 ms | 41.4 ms | 70.1 ms | 70.4 ms |
+| lists | 16.5 ms | 17.0 ms | 122.9 ms | 25.1 ms | 25.9 ms |
+| pi | 162.6 ms | 162.2 ms | 162.5 ms | 170.2 ms | 170.1 ms |
+| records | 35.6 ms | 34.5 ms | 39.8 ms | 49.5 ms | 48.4 ms |
+
+## Not measured
+
+- Postgres and SQL Server on Linux.
+- HTTPS, and a database with encryption.
+- A real cloud, a real Linux server, and visitors or a database on another computer.
+- MartekoDB in Azure Blob Storage.
+- macOS, and anything else than .NET: no Go, Java or Node.

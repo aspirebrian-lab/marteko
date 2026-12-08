@@ -1,4 +1,4 @@
-//! The graphs in the README, made from `results.csv`. Everything in them was measured.
+//! The graphs in the README, made from the files `results*.csv`. Everything in them was measured.
 
 use std::fmt::Write;
 use std::path::Path;
@@ -50,7 +50,7 @@ struct Look {
     text: &'static str,
     quiet: &'static str,
     grid: &'static str,
-    /// Marteko and .NET.
+    /// The first and the second of the two that are compared.
     lines: [&'static str; 2],
 }
 
@@ -78,6 +78,49 @@ pub fn draw(from: &Path, into: &Path) -> Result<(), String> {
             pictures(&rows, &from.join("../website/public/graphs"), system, of)?;
         }
     }
+    databases(from, into)?;
+    databases(from, &from.join("../website/public/graphs"))
+}
+
+/// The other databases, only on Windows: Linux does not have all of them.
+fn databases(from: &Path, into: &Path) -> Result<(), String> {
+    let of = |kind: &str| -> Vec<Row> {
+        let rows = read(&from.join(format!("results{kind}.csv"))).unwrap_or_default();
+        rows.into_iter().map(|r| Row { task: format!("{}{kind}", r.task), ..r }).collect()
+    };
+    let kinds = ["-postgres", "-sql-server", "-mongodb"].map(of);
+    let speed = |r: &Row| r.per_second;
+    if kinds.iter().all(|k| !k.is_empty()) {
+        let panels: [Panel; 6] = [
+            ("Postgres: read", "db one-postgres", &speed),
+            ("SQL Server: read", "db one-sql-server", &speed),
+            ("MongoDB: read", "db one-mongodb", &speed),
+            ("Postgres: store", "db store-postgres", &speed),
+            ("SQL Server: store", "db store-sql-server", &speed),
+            ("MongoDB: store", "db store-mongodb", &speed),
+        ];
+        both_looks(&kinds.concat(), into, "databases", "Windows: requests per second. Higher is better", SERVERS, &panels)?;
+    }
+    // Both are Marteko here: only the database is different.
+    let mut own = Vec::new();
+    for (kind, name) in [("-marteko", "MartekoDB"), ("", "SQLite")] {
+        let rows = of(kind).into_iter().filter(|r| r.server == "Marteko");
+        own.extend(rows.map(|r| Row { task: r.task.replace(kind, ""), server: name.to_string(), ..r }));
+    }
+    if own.iter().any(|r| r.server == "MartekoDB") {
+        let panels: [Panel; 3] =
+            [("Find one note", "db one", &speed), ("The last 20 of a shelf", "db 20", &speed), ("Store a note", "db store", &speed)];
+        let title = "Windows: requests per second, both in Marteko. Higher is better";
+        both_looks(&own, into, "martekodb", title, ["MartekoDB", "SQLite"], &panels)?;
+    }
+    Ok(())
+}
+
+fn both_looks(rows: &[Row], into: &Path, name: &str, title: &str, names: [&str; 2], panels: &[Panel]) -> Result<(), String> {
+    for look in &LOOKS {
+        let file = into.join(format!("{name}-{}.svg", look.name));
+        std::fs::write(&file, picture(rows, title, names, panels, look)).map_err(|e| e.to_string())?;
+    }
     Ok(())
 }
 
@@ -99,37 +142,29 @@ fn pictures(rows: &[Row], into: &Path, system: &str, of: &str) -> Result<(), Str
         ("99% wait less: another server (ms)", "far", &most),
         ("Memory of the server (MB)", "hello", &memory),
     ];
-    for look in &LOOKS {
-        for (name, title, panels) in [
-            ("speed", format!("{system}: requests per second. Higher is better"), &speeds[..]),
-            ("waiting", format!("{system}: waiting time and memory. Lower is better"), &waits[..]),
-        ] {
-            let file = into.join(format!("{name}{of}-{}.svg", look.name));
-            std::fs::write(&file, picture(rows, &title, panels, look)).map_err(|e| e.to_string())?;
-        }
-    }
-    Ok(())
+    both_looks(rows, into, &format!("speed{of}"), &format!("{system}: requests per second. Higher is better"), SERVERS, &speeds)?;
+    both_looks(rows, into, &format!("waiting{of}"), &format!("{system}: waiting time and memory. Lower is better"), SERVERS, &waits)
 }
 
-fn picture(rows: &[Row], title: &str, panels: &[Panel], look: &Look) -> String {
+fn picture(rows: &[Row], title: &str, names: [&str; 2], panels: &[Panel], look: &Look) -> String {
     let height = TOP + panels.len().div_ceil(ACROSS) as f64 * PANEL.1 + 8.0;
     let Look { back, text, quiet, lines, .. } = look;
     let mut out = format!(
         "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 {WIDTH} {height}\" role=\"img\" aria-label=\"{title}\" font-family=\"-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif\" font-size=\"12\">\n<rect width=\"{WIDTH}\" height=\"{height}\" fill=\"{back}\"/>\n<text x=\"20\" y=\"30\" font-size=\"18\" font-weight=\"600\" fill=\"{text}\">{title}</text>\n"
     );
-    for (i, (server, colour)) in SERVERS.iter().zip(lines).enumerate() {
-        let x = 20.0 + i as f64 * 84.0;
+    for (i, (server, colour)) in names.iter().zip(lines).enumerate() {
+        let x = 20.0 + i as f64 * 104.0;
         writeln!(out, "<path d=\"M{x} 54h18\" stroke=\"{colour}\" stroke-width=\"2\" stroke-linecap=\"round\"/><circle cx=\"{}\" cy=\"54\" r=\"4\" fill=\"{colour}\"/><text x=\"{}\" y=\"58\" fill=\"{text}\">{server}</text>", x + 9.0, x + 25.0).expect("a text has room");
     }
     writeln!(out, "<text x=\"{}\" y=\"58\" text-anchor=\"end\" fill=\"{quiet}\">Across: how many visitors ask at the same time</text>", WIDTH - 20.0).expect("a text has room");
     for (i, panel) in panels.iter().enumerate() {
         let at = ((i % ACROSS) as f64 * PANEL.0, TOP + (i / ACROSS) as f64 * PANEL.1);
-        one(&mut out, rows, panel, at, look);
+        one(&mut out, rows, names, panel, at, look);
     }
     out + "</svg>\n"
 }
 
-fn one(out: &mut String, rows: &[Row], (title, task, value): &Panel, (x, y): (f64, f64), look: &Look) {
+fn one(out: &mut String, rows: &[Row], names: [&str; 2], (title, task, value): &Panel, (x, y): (f64, f64), look: &Look) {
     let Look { back, text, quiet, grid, lines, .. } = look;
     let rows: Vec<&Row> = rows.iter().filter(|r| r.task == *task).collect();
     let (left, right) = (x + 52.0, x + PANEL.0 - 46.0);
@@ -146,18 +181,18 @@ fn one(out: &mut String, rows: &[Row], (title, task, value): &Panel, (x, y): (f6
         let v = step * i as f64;
         put(format!("<path d=\"M{left} {0:.1}H{right}\" stroke=\"{grid}\"/><text x=\"{1}\" y=\"{2:.1}\" text-anchor=\"end\" fill=\"{quiet}\">{3}</text>", up(v), left - 8.0, up(v) + 4.0, short(v)));
     }
-    let of = |server: &'static str| rows.iter().filter(move |r| r.server == server);
-    for r in of(SERVERS[0]) {
+    let of = |i: usize| rows.iter().filter(move |r| r.server == names[i]);
+    for r in of(0) {
         put(format!("<text x=\"{:.1}\" y=\"{}\" text-anchor=\"middle\" fill=\"{quiet}\">{}</text>", across(r.visitors), bottom + 18.0, r.visitors));
     }
     let mut ends = Vec::new();
-    for (server, colour) in SERVERS.iter().zip(lines) {
-        let points: Vec<String> = of(server).map(|r| format!("{:.1},{:.1}", across(r.visitors), up(value(r)))).collect();
+    for (i, (server, colour)) in names.iter().zip(lines).enumerate() {
+        let points: Vec<String> = of(i).map(|r| format!("{:.1},{:.1}", across(r.visitors), up(value(r)))).collect();
         put(format!("<polyline points=\"{}\" fill=\"none\" stroke=\"{colour}\" stroke-width=\"2\" stroke-linejoin=\"round\" stroke-linecap=\"round\"/>", points.join(" ")));
-        for r in of(server) {
+        for r in of(i) {
             put(format!("<circle cx=\"{:.1}\" cy=\"{:.1}\" r=\"4\" fill=\"{colour}\" stroke=\"{back}\" stroke-width=\"2\"><title>{server}, {} visitors: {}</title></circle>", across(r.visitors), up(value(r)), r.visitors, short(value(r))));
         }
-        ends.extend(of(server).max_by_key(|r| r.visitors).map(|r| value(r)));
+        ends.extend(of(i).max_by_key(|r| r.visitors).map(|r| value(r)));
     }
     // The last value of both, unless they would be on top of each other.
     if let [a, b] = ends[..]
@@ -179,6 +214,7 @@ fn scale(most: f64) -> (f64, usize) {
 
 fn short(v: f64) -> String {
     match v {
+        v if v >= 1_000_000.0 => format!("{:.1}M", v / 1_000_000.0).replace(".0M", "M"),
         v if v >= 100_000.0 => format!("{:.0}K", v / 1000.0),
         v if v >= 1000.0 => format!("{:.1}K", v / 1000.0).replace(".0K", "K"),
         v if v >= 10.0 || v.fract() == 0.0 => format!("{v:.0}"),
@@ -194,6 +230,6 @@ mod tests {
     fn round_steps() {
         assert_eq!(scale(351_000.0), (100_000.0, 4));
         assert_eq!(scale(8.0), (2.0, 4));
-        assert_eq!([short(0.0), short(2.5), short(400.0), short(5723.0), short(125_400.0)], ["0", "2.5", "400", "5.7K", "125K"]);
+        assert_eq!([short(0.0), short(2.5), short(400.0), short(5723.0), short(125_400.0), short(1_500_000.0)], ["0", "2.5", "400", "5.7K", "125K", "1.5M"]);
     }
 }
