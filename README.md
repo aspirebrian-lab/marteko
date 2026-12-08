@@ -1119,6 +1119,13 @@ follows. `load` fills a value from the server and loads again when a value in
 its address changes; `post value to "/api/..."` sends something, with
 `if it works` and `if it fails` below it; `reload` loads again.
 
+### Charts
+
+Inside `show`, use `line chart of results` with `across visitors` and
+`line "Marteko" with marteko` to plot a numeric field. Use `bar chart` and
+`bar` for grouped bars. Charts follow the list and include a table of exact
+values. See [chart syntax](docs/CHARTS.md).
+
 ### More pages, and parts
 
 Every page has its own file and its own address. A part is a component: something that pages

@@ -132,6 +132,34 @@
 /* Components                                                                 */
 /* -------------------------------------------------------------------------- */
 @layer marteko.components {
+  .mk-chart { margin: 0; min-width: 0; padding: 8px; border: 1px solid var(--mk-line); border-radius: var(--mk-radius); }
+  .mk-chart-plot { display: block; width: 100%; height: auto; font-size: 15px; }
+  .mk-chart-plot text { fill: var(--mk-ink-2); }
+  .mk-chart-grid { stroke: var(--mk-line); }
+  .mk-chart-zero { stroke: var(--mk-ink-3); }
+  .mk-chart .mk-chart-legend { display: flex; flex-wrap: wrap; gap: 4px 16px; padding: 0; margin: 0 0 6px; list-style: none; }
+  .mk-chart-legend li { display: flex; align-items: center; gap: 5px; }
+  .mk-chart-legend svg { width: 24px; height: 10px; }
+  .mk-chart-series-0 { --mk-series: light-dark(#1757a6, #7dbaff); }
+  .mk-chart-series-1 { --mk-series: light-dark(#a64214, #ffad79); }
+  .mk-chart-series-2 { --mk-series: light-dark(#087354, #66daaa); }
+  .mk-chart-series-3 { --mk-series: light-dark(#7d3996, #df9cf5); }
+  .mk-chart-series-4 { --mk-series: light-dark(#876000, #eac75c); }
+  .mk-chart-series-5 { --mk-series: light-dark(#9e275e, #f8a0cc); }
+  .mk-chart-series { fill: var(--mk-series); }
+  path.mk-chart-series, line.mk-chart-series {
+    fill: none; stroke: var(--mk-series); stroke-width: 2; stroke-linejoin: round; vector-effect: non-scaling-stroke;
+  }
+  path.mk-chart-series-1, line.mk-chart-series-1 { stroke-dasharray: 6 3; }
+  path.mk-chart-series-2, line.mk-chart-series-2 { stroke-dasharray: 2 3; }
+  path.mk-chart-series-3, line.mk-chart-series-3 { stroke-dasharray: 8 3 2 3; }
+  path.mk-chart-series-4, line.mk-chart-series-4 { stroke-dasharray: 10 5; }
+  path.mk-chart-series-5, line.mk-chart-series-5 { stroke-dasharray: 4 2 1 2; }
+  .mk-chart summary { cursor: pointer; }
+  .mk-chart-data { overflow-x: auto; }
+  .mk-chart-data table { width: 100%; font-variant-numeric: tabular-nums; }
+  .mk-chart-data th, .mk-chart-data td { padding: 4px 8px; text-align: start; white-space: nowrap; }
+
 
   /* Icons ------------------------------------------------------------------ */
   .mk-icon {

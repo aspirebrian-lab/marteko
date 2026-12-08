@@ -5,7 +5,7 @@
 const PHRASES: &[&str] = &[
     "at the same time", "before every action", "after every action", "one for everyone", "one per request",
     "new every time", "if it fails", "if it works", "if nothing", "for each", "log in", "log out", "can fail",
-    "acts as", "sort by", "group by", "listen to", "when announced", "disabled when", "at most", "wait at most", "memory at most",
+    "acts as", "sort by", "group by", "line chart", "bar chart", "listen to", "when announced", "disabled when", "at most", "wait at most", "memory at most",
 ];
 
 /// How to sort, at the end of a line.
@@ -18,7 +18,7 @@ const FIRST: &[&str] = &[
     "show", "use", "code", "about", "print", "log", "set", "add", "remove", "update", "return", "stop", "fail",
     "try", "post", "put", "patch", "delete", "reload", "announce", "send", "run", "repeat", "check", "if", "else",
     "when", "take", "skip", "select", "distinct", "input", "keep", "returns", "sends", "uses", "needs", "address",
-    "header", "backup",
+    "header", "backup", "across", "line", "bar",
 ];
 
 /// These mean the same everywhere.

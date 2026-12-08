@@ -190,6 +190,10 @@
           "captures": { "1": { "name": "keyword.declaration.marteko" } }
         },
         {
+          "match": "^\\s*(line chart|bar chart|across|line|bar)\\b",
+          "captures": { "1": { "name": "keyword.other.marteko" } }
+        },
+        {
           "comment": "`about \"How lists work\"` and `code with file \"shop.mko\"`",
           "match": "^(?:(about)(?=\\s+\")|\\s+(code)(?=\\s+with\\s+file\\b))",
           "captures": {

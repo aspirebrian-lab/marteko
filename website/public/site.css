@@ -93,6 +93,9 @@ article ul { display: grid; gap: 6px; padding-inline-start: 22px; }
 .speed td, .speed thead th:not(:first-child) { text-align: end; }
 .speed td { overflow-wrap: normal; white-space: nowrap; }
 .speed h3 { margin-top: 28px; }
+.speed-charts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); gap: 16px; }
+.speed-chart { min-width: 0; }
+.speed-chart h4 { margin: 0 0 6px; }
 .graph { margin: 12px 0 0; overflow-x: auto; border: 1px solid var(--mk-line); border-radius: var(--mk-radius); }
 .graph img { display: block; width: 100%; min-width: 760px; height: auto; }
 .docs .graph img { min-width: 640px; }

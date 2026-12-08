@@ -19,9 +19,11 @@
 //! # marteko::testing::mount_test(counter);
 //! ```
 
+mod chart;
 mod element;
 mod list;
 
+pub use chart::chart;
 pub use element::*;
 pub use list::each;
 

@@ -167,6 +167,20 @@ fn a_page_runs() {
 }
 
 #[test]
+fn charts_follow_the_pages_list() {
+    runs("charts", &["charts.mko"], "charts_test.rs");
+}
+
+#[test]
+fn charts_require_numeric_fields() {
+    let source = "type Sample\n    Text name\n    Number x\npage Home\nList of Sample samples = empty list\nshow\n";
+    let bad_series = format!("{source}    bar chart of samples\n        across name\n        bar \"Series\" with name");
+    let bad_axis = format!("{source}    line chart of samples\n        across name\n        line \"Series\" with x");
+    assert!(error(&bad_series).contains("chart series need a Number or Decimal"));
+    assert!(error(&bad_axis).contains("`across` field needs Number or Decimal"));
+}
+
+#[test]
 fn more_pages_and_parts_run() {
     let files = ["home", "lists", "missing", "parts", "found", "menu"].map(|f| format!("site/{f}.mko"));
     runs("site", &files.each_ref().map(|f| f.as_str()), "site_test.rs");

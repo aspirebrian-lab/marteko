@@ -309,7 +309,7 @@ when thousands wait. The tool has a new column, `work`: the processor time for o
 
 With more steps between 1 and 512 visitors, for the graphs in the main README. The tool now
 writes `results.csv` and `graphs/` when it measures everything. `marteko-bench-server graphs`
-only draws the graphs again.
+only draws the graphs again and regenerates the data for the site's `/speed` charts.
 
 | Task | 1 visitor: Marteko | .NET | 64 visitors: Marteko | .NET | 512 visitors: Marteko | .NET |
 | --- | --- | --- | --- | --- | --- | --- |

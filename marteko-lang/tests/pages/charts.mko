@@ -1,0 +1,20 @@
+type Point
+    Text category
+    Number x
+    Decimal y
+    Number count
+
+page Home
+List of Point points = list new Point with category "One", x 1, y -2.5, count 9007199254740993
+
+show
+    button "Add"
+        when clicked
+            add new Point with category "Two", x 2, y 3.5, count 1 to points
+    line chart of points
+        across x
+        line "Measurement" with y
+    bar chart of points
+        across category
+        bar "Measurement" with y
+        bar "Count" with count

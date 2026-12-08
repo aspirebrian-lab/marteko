@@ -1,0 +1,43 @@
+page Charts at "/docs/charts"
+about "Draw line and bar charts from lists in a Marteko page."
+
+show
+    use Top
+    section with class "wide docs"
+        use Menu
+        article
+            title "Charts"
+            paragraph "Draw a chart from a list of records. When the list changes, the chart follows." with class "lead"
+            code
+                type Sample
+                    Number visitors
+                    Number marteko
+                    Number dotnet
+
+                page Speed
+                List of Sample results = list new Sample with visitors 1, marteko 43, dotnet 29, new Sample with visitors 4, marteko 138, dotnet 93
+
+                show
+                    line chart of results
+                        across visitors
+                        line "Marteko" with marteko
+                        line ".NET" with dotnet
+            heading "Compare categories"
+            code
+                type OrderCount
+                    Text month
+                    Number placed
+                    Number shipped
+
+                page Orders
+                List of OrderCount orders = list new OrderCount with month "Jan", placed 38, shipped 32, new OrderCount with month "Feb", placed 53, shipped 49
+
+                show
+                    bar chart of orders
+                        across month
+                        bar "Placed" with placed
+                        bar "Shipped" with shipped
+            paragraph "Use a Number or Decimal for each series. A line chart also needs a numeric field across, and sorts its points by that field. A bar chart can use Text labels across and keeps the order of the list."
+            paragraph "Open Chart data below a graph to read the exact values in a table."
+            link "See the benchmark charts" to Speed with class "next"
+    use Foot

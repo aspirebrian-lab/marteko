@@ -510,6 +510,9 @@ impl Compiler {
                     let code = self.element(node, in_form)?;
                     kids.push(format!("::marteko::IntoView::into_view({code})"));
                 }
+                ViewNode::Chart { bar, list, across, series } => {
+                    kids.push(self.chart(*bar, list, across, series)?);
+                }
                 ViewNode::ForEach {
                     ty,
                     name,
@@ -625,6 +628,51 @@ impl Compiler {
             }
         }
         Ok((kids, changes))
+    }
+
+    fn chart(
+        &mut self,
+        bar: bool,
+        list: &Expr,
+        across: &(String, Token),
+        series: &[(Expr, (String, Token))],
+    ) -> Result<String, Error> {
+        let (items, ty) = self.expr(list, None)?;
+        let Type::List(item) = ty else {
+            return Err(err(list, format!("a chart needs a list, and this is a {}", ty.show())));
+        };
+        let field_type = |field: &(String, Token)| {
+            self.field_type(&item, &field.0, &Expr { kind: ExprKind::Name(field.0.clone()), tok: field.1.clone() })
+        };
+        let axis_type = field_type(across)?;
+        if !(axis_type.numeric() || bar && axis_type == Type::Text) {
+            let wanted = if bar { "Number, Decimal or Text" } else { "Number or Decimal" };
+            return Err(tok_err(&across.1, format!("the chart's `across` field needs {wanted}, and `{}` is {}", across.0, axis_type.show())));
+        }
+        let mut values = Vec::new();
+        for (_, field) in series {
+            let ty = field_type(field)?;
+            if !ty.numeric() {
+                return Err(tok_err(&field.1, format!("chart series need a Number or Decimal field, and `{}` is {}", field.0, ty.show())));
+            }
+            let field = ident(&field.0);
+            values.push(format!("(__row.{field} as f64, __row.{field}.to_string())"));
+        }
+        let mut names = Vec::new();
+        for (label, _) in series {
+            let (code, ty) = self.expr(label, None)?;
+            if ty != Type::Text {
+                return Err(err(label, format!("a chart label needs Text, and this is {}", ty.show())));
+            }
+            names.push(code);
+        }
+        let axis = ident(&across.0);
+        let x = if bar { "0.0".into() } else { format!("__row.{axis} as f64") };
+        let (cap, _) = self.capture();
+        Ok(format!(
+            "::marteko::IntoView::into_view({{ {cap}move || ::marteko::chart({bar}, {:?}, vec![{}], ({items}).iter().map(|__row| (__row.{axis}.to_string(), {x}, vec![{}])).collect()) }})",
+            across.0, names.join(", "), values.join(", ")
+        ))
     }
 
     /// How `each` recognises an item: its `id`, or the item itself.

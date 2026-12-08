@@ -421,6 +421,12 @@ pub enum ViewNode {
         /// `with file "shop.mko"`
         file: Option<(String, Token)>,
     },
+    Chart {
+        bar: bool,
+        list: Expr,
+        across: (String, Token),
+        series: Vec<(Expr, (String, Token))>,
+    },
     ForEach {
         ty: TypeExpr,
         name: String,
@@ -1973,6 +1979,41 @@ fn parse_view_line(lines: &[Line], i: &mut usize) -> Result<ViewNode, Error> {
     c.next();
     *i += 1;
     match word {
+        "line" | "bar" if c.eat_word("chart") => {
+            c.expect_word("of")?;
+            let list = c.expr()?;
+            c.end()?;
+            let end = child_block_range(lines, *i, line.indent);
+            if *i == end {
+                return Err(tok_error(first, "a chart needs an `across` line and at least one series"));
+            }
+            let axis = &lines[*i];
+            let mut axis_words = Cursor::new(&axis.tokens, axis.number);
+            axis_words.expect_word("across")?;
+            let across = axis_words.name("a field for the horizontal axis")?;
+            axis_words.end()?;
+            *i += 1;
+            let mut series = Vec::new();
+            while *i < end {
+                let row = &lines[*i];
+                if row.indent != axis.indent {
+                    return Err(tok_error(&row.tokens[0], "indent chart series like the `across` line"));
+                }
+                let mut words = Cursor::new(&row.tokens, row.number);
+                words.expect_word(word)?;
+                words.calls = false;
+                let label = words.expr()?;
+                words.expect_word("with")?;
+                let field = words.name("a numeric field for this series")?;
+                words.end()?;
+                series.push((label, field));
+                *i += 1;
+            }
+            if series.is_empty() {
+                return Err(tok_error(first, format!("a {word} chart needs at least one `{word}` series")));
+            }
+            Ok(ViewNode::Chart { bar: word == "bar", list, across, series })
+        }
         "when" => {
             let (event, _) = c.word_any().map_err(|e| e.help("say what happens: `when clicked`, `when sent` or `when typed`"))?;
             c.end()?;

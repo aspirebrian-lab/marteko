@@ -1,0 +1,14 @@
+type SpeedPoint
+    Number visitors
+    Decimal first
+    Decimal second
+
+part SpeedChart with Text name, Text left, Text right, List of SpeedPoint points
+
+show
+    section with class "speed-chart"
+        h4 name
+        line chart of points
+            across visitors
+            line left with first
+            line right with second

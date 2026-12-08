@@ -7,8 +7,8 @@ show
         title "How fast it is"
         paragraph "The same server twice: in Marteko, and in .NET 10 with Entity Framework Core. Measured on 8 December 2026, on one computer with 20 threads." with class "lead"
         heading "Windows 11"
-        use Graph with name "speed", tall "592", says "Six line graphs with requests per second for 1 to 512 visitors on Windows, Marteko and .NET. The numbers for 64 visitors are in the table below."
-        use Graph with name "waiting", tall "342", says "Three line graphs with waiting time and memory for 1 to 512 visitors on Windows, Marteko and .NET."
+        use SpeedCharts with group "speed"
+        use SpeedCharts with group "waiting"
         list
             item "Marteko is ahead on every task in the graphs. With 512 visitors, one word is level."
             item "The database is 1.9 to 3.7 times faster: SQLite, against Entity Framework Core."
@@ -48,8 +48,8 @@ show
                     td "130,272"
         heading "Linux"
         paragraph "Ubuntu 24.04 in WSL2, a virtual machine on the same computer."
-        use Graph with name "speed-linux", tall "592", says "Six line graphs with requests per second for 1 to 512 visitors on Linux, Marteko and .NET. The numbers for 64 visitors are in the table below."
-        use Graph with name "waiting-linux", tall "342", says "Three line graphs with waiting time and memory for 1 to 512 visitors on Linux, Marteko and .NET."
+        use SpeedCharts with group "speed-linux"
+        use SpeedCharts with group "waiting-linux"
         list
             item "With 64 visitors, Marteko is 2.3 to 15 times faster, and 1.4 times for storing."
             item "When it is very busy, the longest wait is worse than in .NET: 130 ms and 21 ms, for one word with 512 visitors."
@@ -87,7 +87,7 @@ show
                     td "196,412"
         heading "Other databases"
         paragraph "On Windows, with the database on the same computer. The table is for 64 visitors."
-        use Graph with name "databases", tall "592", says "Six line graphs with requests per second for 1 to 512 visitors, reading and storing with Postgres, SQL Server and MongoDB, Marteko and .NET. The numbers for 64 visitors are in the table below."
+        use SpeedCharts with group "databases"
         table
             thead
                 tr
@@ -121,7 +121,7 @@ show
                     td "6,061"
         heading "MartekoDB"
         paragraph "The database of Marteko itself, against SQLite. Both servers are in Marteko here. With 64 visitors, storing is 14 times faster."
-        use Graph with name "martekodb", tall "342", says "Three line graphs with requests per second for 1 to 512 visitors on Windows, MartekoDB and SQLite. With 64 visitors, MartekoDB stores 254,231 notes each second, and SQLite 18,675."
+        use SpeedCharts with group "martekodb"
         heading "Programs, against Rust and C"
         paragraph "Time to finish, so lower is better. Measured on Linux."
         table
