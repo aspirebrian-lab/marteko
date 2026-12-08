@@ -17,6 +17,7 @@ use crate::parser::{
 use generics::{Bindings, Can, rust_args, rust_bounds};
 
 pub(crate) mod actions;
+mod changes;
 mod checks;
 mod database;
 mod fakes;
@@ -829,6 +830,7 @@ pub(crate) fn stmt_tok(stmt: &Stmt) -> &Token {
         | Stmt::Add { tok, .. }
         | Stmt::Remove { tok, .. }
         | Stmt::Update { tok, .. }
+        | Stmt::ChangeAll { tok, .. }
         | Stmt::Print { tok, .. }
         | Stmt::Note { tok, .. }
         | Stmt::Log { tok, .. }
@@ -1762,6 +1764,7 @@ impl Compiler {
                     None => format!("{pad}{{ let __new = {code}; {change} }}\n"),
                 })
             }
+            Stmt::ChangeAll { list, wheres, sets, .. } => self.change_all(list, wheres, sets, &pad),
             Stmt::Print { value, .. } => {
                 let (code, ty) = self.expr(value, None)?;
                 if !self.can(&ty, Can::Print) {

@@ -147,6 +147,22 @@ show
                             fail "there is no pen {number}"
                     remove pen from pens
             use Same with sql "INSERT INTO pens (colour, price, sold)\nVALUES (@colour, @price, 0);\nUPDATE pens SET sold = 1\nWHERE id = @number;\nDELETE FROM pens WHERE id = @number", linq "db.Pens.Add(pen);\npen.Sold = true;\ndb.Pens.Remove(pen);\nawait db.SaveChangesAsync();"
+            heading "Change many at once"
+            paragraph "End with set or remove, and it happens to everything that fits. You do not read the pens first."
+            code with file "clean.mko"
+                answer post "/api/red/sell"
+                uses: ShopData
+                    from pens
+                    where colour is "red"
+                    set sold to true
+
+                answer post "/api/sold/remove"
+                uses: ShopData
+                    from pens
+                    where sold
+                    remove
+            use Same with sql "UPDATE pens SET sold = 1\nWHERE colour = 'red';\nDELETE FROM pens WHERE sold = 1", linq "await db.Pens\n    .Where(p => p.Colour == \"red\")\n    .ExecuteUpdateAsync(s => s\n        .SetProperty(p => p.Sold, true));\nawait db.Pens.Where(p => p.Sold)\n    .ExecuteDeleteAsync();"
+            paragraph "Did you forget the where? Then Marteko does not run your program. For all pens, write where true."
             heading "What to know"
             list
                 item "This works for SQLite, Postgres, SQL Server, MongoDB and MartekoDB. Your code stays the same."

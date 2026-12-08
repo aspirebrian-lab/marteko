@@ -52,6 +52,11 @@ fn chat_page() {
     assert_eq!(app.count(".channels li"), 3);
     push_stream_message("/api/events", r#"{"type":"renamed","channel":{"id":3,"name":"art","topic":""}}"#);
     assert_eq!((app.count(".channels li"), app.count(".channels li[data-name=art]")), (3, 1), "{}", app.html());
+    // Many at once.
+    push_stream_message("/api/events", r#"{"type":"louder"}"#);
+    assert_eq!((app.count(".channels li[data-name='rust!']"), app.count(".channels li[data-name='art!']"), app.count(".channels li[data-name=general]")), (1, 1, 1), "{}", app.html());
+    push_stream_message("/api/events", r#"{"type":"gone"}"#);
+    assert_eq!((app.count(".channels li"), app.count(".channels li[data-name='rust!']")), (2, 1), "{}", app.html());
     // Something that is not a ServerEvent is ignored, with a warning in the console.
     push_stream_message("/api/events", "not json");
     assert!(marteko::testing::logs().iter().any(|l| l.contains("not a ServerEvent")), "{:?}", marteko::testing::logs());

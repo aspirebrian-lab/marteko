@@ -52,7 +52,7 @@ show
             list
                 item "With only marteko, it is a folder next to your server."
                 item "When the program stops, however that happens, nothing is lost. A power cut can take about the last second."
-                item "The data can be much larger than the memory. For that, it uses about a quarter of the memory of your computer. MARTEKO_MEMORY=500 makes that 500 MB."
+                item "The data can be much larger than the memory. For that, it uses about a quarter of the memory of your computer. Below marteko in app.settings, you can write memory at most: 500 MB."
                 item "What you search by with is has an index. Everything else reads the whole list, also from the disk."
                 item "One server at a time can use the folder. To copy it, stop the server first."
             heading "In Azure Blob Storage"

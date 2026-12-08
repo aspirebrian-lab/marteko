@@ -319,6 +319,7 @@ fn parse_act(lines: &[Line], i: &mut usize, parent: &Line) -> Result<(Stmt, Toke
         | Stmt::Add { .. }
         | Stmt::Remove { .. }
         | Stmt::Update { .. }
+        | Stmt::ChangeAll { .. }
         | Stmt::Call { .. }
         | Stmt::Announce { .. } => Ok((act, tok)),
         _ => Err(tok_error(&tok, "`act` is the one thing you test, and this is not")

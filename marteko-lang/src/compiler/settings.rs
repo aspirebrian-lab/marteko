@@ -5,7 +5,7 @@
 //! the server starts, and asks the vault for what is secret.
 
 use super::*;
-use crate::parser::{DatabaseKind, SettingValue, SettingsFile, value_text};
+use crate::parser::{DatabaseKind, PlaceDef, SettingValue, SettingsFile, value_text};
 
 /// Only a server has settings.
 pub(super) fn check_files(programs: &[(String, Program)]) -> Result<(), Error> {
@@ -141,7 +141,7 @@ impl Compiler {
             return false;
         };
         let mut values = groups.iter().flat_map(|g| g.values.iter().flatten());
-        let mut places = database.iter().flat_map(|d| d.places.iter().map(|(_, address)| address));
+        let mut places = database.iter().flat_map(|d| d.places.iter().map(|p| &p.address));
         let secret = |v: &Option<SettingValue>| matches!(v, Some(SettingValue::Secret(_)));
         values.any(secret) || places.any(secret)
     }
@@ -175,10 +175,10 @@ impl Compiler {
             let places: Vec<String> = database
                 .places
                 .iter()
-                .map(|(kind, address)| match kind {
+                .map(|PlaceDef { kind, address, memory }| match kind {
                     DatabaseKind::Sqlite => format!("(None, {})", setting(address)),
                     // It needs no address.
-                    DatabaseKind::Marteko => "(Some(::marteko_server::Place::Marteko), ::marteko_server::Setting::Is(\"\"))".into(),
+                    DatabaseKind::Marteko => format!("(Some(|_| ::marteko_server::Place::Marteko({memory:?})), ::marteko_server::Setting::Is(\"\"))"),
                     kind => format!("(Some(::marteko_server::Place::{kind:?}), {})", setting(address)),
                 })
                 .collect();

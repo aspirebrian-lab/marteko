@@ -99,12 +99,50 @@ fn every_environment_has_its_own_place() {
     let own = "environments: dev, tst, prd\ndatabase ShopData\n    dev = marteko\n    tst = marteko azure secret \"shop\"\n    prd = marteko azure \"https://shop.blob.core.windows.net/data\"\n";
     let compiled = marteko_lang::compile_app(&files(&[("app.mko", APP), ("app.settings", own)])).unwrap();
     assert!(compiled.file && compiled.own && compiled.own_azure && compiled.secrets);
-    let part = r#"&[(Some(::marteko_server::Place::Marteko), ::marteko_server::Setting::Is("")), (Some(::marteko_server::Place::MartekoAzure), ::marteko_server::Setting::Secret("shop")), (Some(::marteko_server::Place::MartekoAzure), ::marteko_server::Setting::Is("https://shop.blob.core.windows.net/data"))]"#;
+    let part = r#"&[(Some(|_| ::marteko_server::Place::Marteko(None)), ::marteko_server::Setting::Is("")), (Some(::marteko_server::Place::MartekoAzure), ::marteko_server::Setting::Secret("shop")), (Some(::marteko_server::Place::MartekoAzure), ::marteko_server::Setting::Is("https://shop.blob.core.windows.net/data"))]"#;
     assert!(compiled.rust.contains(part), "{}", compiled.rust);
 
     // Without a place it is a file.
     let compiled = marteko_lang::compile_app(&files(&[("app.mko", APP)])).unwrap();
     assert!(compiled.file && !compiled.postgres && !compiled.sqlserver);
+}
+
+/// `memory at most:`, below the place that it is about.
+#[test]
+fn memory() {
+    let rust = |settings: &str| marteko_lang::compile_app(&files(&[("app.mko", APP), ("app.settings", settings)])).unwrap().rust;
+    let sizes = |settings: &str| -> Vec<String> {
+        let rust = rust(settings);
+        rust.split("Place::Marteko(").skip(1).map(|r| r[..r.find("))").unwrap() + 1].to_string()).collect()
+    };
+    assert_eq!(sizes("database ShopData = marteko
+    memory at most: 500 MB
+"), ["Some(500)"]);
+    let each = "environments: dev, memory, prd
+database ShopData = marteko
+    memory at most: 2 GB
+    memory = marteko
+        memory at most: 16 MB
+    prd = sqlite
+";
+    assert_eq!(sizes(each), ["Some(2048)", "Some(16)"]);
+
+    let below = |kind: &str, line: &str| place(&format!("{kind}
+    {line}"));
+    says(below("marteko", "memory at most: 15 MB"), "from 16 MB to 10000 GB");
+    says(below("marteko", "memory at most: 99999999999999 GB"), "from 16 MB to 10000 GB");
+    says(below("marteko", "memory at most: 500"), "expected `MB` or `GB` here");
+    says(below("marteko", "memory at most: much"), "expected a whole number here");
+    says(below("marteko", "memory at most 500 MB"), "write it like `memory at most: 500 MB`");
+    says(below("marteko", "memory at most: 500 MB
+    memory at most: 1 GB"), "the memory is here twice");
+    says(below("postgres", "memory at most: 500 MB"), "this database has its own memory");
+    says(below("marteko azure \"https://a.net/b\"", "memory at most: 500 MB"), "all data is still in memory");
+    says(wrong("environments: dev, prd
+database ShopData
+    memory at most: 500 MB
+    dev = marteko
+"), "there is no environment `memory`");
 }
 
 const COUNTER: &str = "class Counter

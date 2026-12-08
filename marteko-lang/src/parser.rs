@@ -9,10 +9,11 @@ pub use checks::{Rule, RuleKind, TestDef, TestStep, Unit};
 pub use databases::DatabaseDef;
 pub(crate) use databases::mark_stored;
 pub use fakes::{Fake, FakeAnswer, HowRan, Ran};
-pub use settings::{DatabaseKind, FILE, LOCAL_FILE, LocalSetting, SettingValue, SettingsDef, SettingsFile, is_settings};
+pub use settings::{DatabaseKind, FILE, LOCAL_FILE, LocalSetting, PlaceDef, SettingValue, SettingsDef, SettingsFile, is_settings};
 pub(crate) use settings::{mark_settings, parse as parse_settings, value_text};
 
 mod apis;
+mod changes;
 mod checks;
 mod databases;
 mod fakes;
@@ -466,6 +467,14 @@ pub enum Stmt {
     Update {
         item: Expr,
         list: Expr,
+        tok: Token,
+    },
+    /// `from pens`, `where ...`, and then `set sold to true`, or `remove` when `sets` is empty.
+    ChangeAll {
+        list: Expr,
+        wheres: Vec<Expr>,
+        /// A field, where that is, and its new value.
+        sets: Vec<(String, Token, Expr)>,
         tok: Token,
     },
     Print {
@@ -2357,6 +2366,7 @@ fn parse_statement(lines: &[Line], i: &mut usize, in_function: bool) -> Result<S
                 tok: first.clone(),
             })
         }
+        "from" if toks.get(1).is_some_and(|t| !t.is("with") && t.tok != Tok::Equals) => changes::parse_change(lines, i, line),
         "add" => {
             c.next();
             let mut items = vec![c.value()?];

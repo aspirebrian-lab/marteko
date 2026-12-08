@@ -39,8 +39,17 @@ pub struct SettingsFile {
 pub struct DatabasePlace {
     pub name: String,
     pub tok: Token,
-    /// For every environment, like `vaults`. Its address can also come from outside.
-    pub places: Vec<(DatabaseKind, Option<SettingValue>)>,
+    /// For every environment, like `vaults`.
+    pub places: Vec<PlaceDef>,
+}
+
+#[derive(Clone, Debug)]
+pub struct PlaceDef {
+    pub kind: DatabaseKind,
+    /// It can also come from outside.
+    pub address: Option<SettingValue>,
+    /// `memory at most: 500 MB`, in megabytes.
+    pub memory: Option<i64>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -157,7 +166,7 @@ fn parse_settings(lines: &[Line]) -> Result<(SettingsFile, Vec<TypeDef>), Error>
             c.next();
             let names = environments.as_deref().unwrap_or(&[]);
             i += 1;
-            let given = parse_values(lines, &mut i, line, &mut c, names, &mut parse_vault)?;
+            let given = parse_values(lines, &mut i, line, &mut c, names, &mut parse_vault, &mut nothing_below)?;
             if given.iter().all(Option::is_none) {
                 return Err(tok_error(first, "this says nothing about where the secrets are")
                     .help("write `secrets = azure \"https://my-vault.vault.azure.net\"`, or one for every environment, below it"));
@@ -247,7 +256,7 @@ fn parse_place_of(lines: &[Line], i: &mut usize, environments: &[(String, Token)
         return Err(tok_error(&line.tokens[0], "here is only where the database is")
             .help("its lists belong in a .mko file"));
     }
-    let given = parse_values(lines, i, header, &mut c, environments, &mut parse_place)?;
+    let given = parse_values(lines, i, header, &mut c, environments, &mut parse_place, &mut parse_memory)?;
     let places = given.iter().enumerate().map(|(at, place)| {
         place.clone().ok_or_else(|| match environments.get(at) {
             Some((place, _)) => tok_error(&tok, format!("where is {name} for {place}?"))
@@ -265,7 +274,7 @@ const FAR: &str = "postgres secret \"shop-database\"";
 
 /// `sqlite`, `postgres secret "shop-database"` or `marteko azure "https://..."`. There are more
 /// kinds than these.
-fn parse_place(c: &mut Cursor) -> Result<(DatabaseKind, Option<SettingValue>), Error> {
+fn parse_place(c: &mut Cursor) -> Result<PlaceDef, Error> {
     let kind = match c.peek().and_then(Token::word) {
         Some("sqlite") => DatabaseKind::Sqlite,
         Some("postgres") => DatabaseKind::Postgres,
@@ -290,14 +299,15 @@ fn parse_place(c: &mut Cursor) -> Result<(DatabaseKind, Option<SettingValue>), E
         return Err(c.error("expected `server` here").help("write `sql server`, also for Azure SQL"));
     }
     if c.peek().is_none() {
-        return Ok((kind, None));
+        return Ok(PlaceDef { kind, address: None, memory: None });
     }
     if kind == DatabaseKind::Sqlite {
         return Err(c.error("SQLite has no address")
             .help("it is a file, in the folder that MARTEKO_DATA names; write only `sqlite`"));
     }
     if kind == DatabaseKind::Marteko {
-        return parse_cloud(c).map(|value| (DatabaseKind::MartekoAzure, Some(value)));
+        let address = Some(parse_cloud(c)?);
+        return Ok(PlaceDef { kind: DatabaseKind::MartekoAzure, address, memory: None });
     }
     let tok = c.peek().cloned().expect("there is more");
     let value = parse_value(c, "Text")?;
@@ -307,7 +317,59 @@ fn parse_place(c: &mut Cursor) -> Result<(DatabaseKind, Option<SettingValue>), E
         return Err(tok_error(&tok, "there is a password in this address, and others can read this file")
             .help(format!("put it in the vault, and its name here: `secret \"shop-database\"`; for your own computer, leave it out here, and put it in {LOCAL_FILE}: the name of the database, and below it `address = \"...\"`")));
     }
-    Ok((kind, Some(value)))
+    Ok(PlaceDef { kind, address: Some(value), memory: None })
+}
+
+/// Does this line start with `memory at`? An environment can have the name `memory`.
+fn is_memory(line: &Line) -> bool {
+    line.tokens[0].is("memory") && line.tokens.get(1).is_some_and(|t| t.is("at"))
+}
+
+/// `memory at most: 500 MB`, below the place it is about.
+fn parse_memory(place: &mut PlaceDef, line: &Line) -> Result<bool, Error> {
+    const EXAMPLE: &str = "write it like `memory at most: 500 MB`, or `2 GB`";
+    if !is_memory(line) {
+        return Ok(false);
+    }
+    let first = &line.tokens[0];
+    match place.kind {
+        DatabaseKind::Marteko => {}
+        DatabaseKind::MartekoAzure => {
+            return Err(tok_error(first, "in Azure Blob Storage, all data is still in memory, so it cannot have a limit")
+                .help("remove this line; only `marteko`, in a folder, can have more data than memory"));
+        }
+        _ => {
+            return Err(tok_error(first, "this database has its own memory")
+                .help("only `marteko` has this setting; remove this line"));
+        }
+    }
+    if place.memory.is_some() {
+        return Err(tok_error(first, "the memory is here twice").help("keep one line"));
+    }
+    let mut c = Cursor::new(&line.tokens, line.number);
+    for word in ["memory", "at", "most"] {
+        c.expect_word(word).map_err(|e| e.help(EXAMPLE))?;
+    }
+    c.expect(&Tok::Colon, "`:` after the label").map_err(|e| e.help(EXAMPLE))?;
+    let tok = c.peek().cloned();
+    let Some((tok, count)) = tok.and_then(|t| if let Tok::Number(n) = t.tok { Some((t, n)) } else { None }) else {
+        return Err(c.error("expected a whole number here").help(EXAMPLE));
+    };
+    c.next();
+    let Some((_, size)) = [("MB", 1), ("GB", 1024)].into_iter().find(|(word, _)| c.eat_word(word)) else {
+        return Err(c.error("expected `MB` or `GB` here").help(EXAMPLE));
+    };
+    c.end()?;
+    let memory = count.saturating_mul(size);
+    if !(16..=10_000 * 1024).contains(&memory) {
+        return Err(tok_error(&tok, "this must be from 16 MB to 10000 GB").help(EXAMPLE));
+    }
+    place.memory = Some(memory);
+    Ok(true)
+}
+
+fn nothing_below<T>(_: &mut T, _: &Line) -> Result<bool, Error> {
+    Ok(false)
 }
 
 /// `azure "https://shop.blob.core.windows.net/data"`, or `azure secret "shop-data"`
@@ -365,7 +427,7 @@ fn text_of(tok: &Token, parts: &[StrPart]) -> Result<String, Error> {
 }
 
 /// `= value` behind something, and `prd = value` below it. Gives the value in every
-/// environment.
+/// environment. `below` reads a line that says more about a value, when it can.
 fn parse_values<T: Clone>(
     lines: &[Line],
     i: &mut usize,
@@ -373,14 +435,24 @@ fn parse_values<T: Clone>(
     c: &mut Cursor,
     environments: &[(String, Token)],
     read: &mut dyn FnMut(&mut Cursor) -> Result<T, Error>,
+    below: &mut dyn FnMut(&mut T, &Line) -> Result<bool, Error>,
 ) -> Result<Vec<Option<T>>, Error> {
-    let everywhere = if c.eat(&Tok::Equals) { Some(read(c)?) } else { None };
+    let mut everywhere = if c.eat(&Tok::Equals) { Some(read(c)?) } else { None };
     c.end()?;
     let mut given: Vec<Option<T>> = vec![None; environments.len().max(1)];
     let end = children(lines, *i, header)?;
     let indent = lines.get(*i).map_or(0, |l| l.indent);
+    // The one that a line further in is about.
+    let mut last = None;
     while *i < end {
         let line = &lines[*i];
+        let value = if line.indent == indent { everywhere.as_mut() } else { last.and_then(|at: usize| given[at].as_mut()) };
+        if let Some(value) = value
+            && below(value, line)?
+        {
+            *i += 1;
+            continue;
+        }
         if line.indent != indent {
             return Err(Error::new(line.number, 1, line.indent, "this line is indented too far")
                 .help("an environment and its value are on one line: `prd = ...`"));
@@ -405,6 +477,7 @@ fn parse_values<T: Clone>(
             return Err(tok_error(&tok, format!("`{name}` has a value already")).help("remove one"));
         }
         given[at] = Some(read(&mut c)?);
+        last = Some(at);
         c.end()?;
         *i += 1;
     }
@@ -453,7 +526,7 @@ fn parse_group(
                 .help("pick another name"));
         }
         *i += 1;
-        let given = parse_values(lines, i, line, &mut c, environments, &mut |c| parse_value(c, &kind))?;
+        let given = parse_values(lines, i, line, &mut c, environments, &mut |c| parse_value(c, &kind), &mut nothing_below)?;
         // Only your own computer can have its secrets somewhere else.
         let elsewhere = usize::from(kind == "Secret" && !environments.is_empty());
         if let Some(at) = given.iter().skip(elsewhere).position(Option::is_none) {

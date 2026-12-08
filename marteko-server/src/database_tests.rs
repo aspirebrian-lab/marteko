@@ -82,7 +82,7 @@ impl Temp {
             #[cfg(feature = "far")]
             Temp::Far(address, dialect) => Database::open_far(address.clone(), *dialect, tables),
             #[cfg(feature = "own")]
-            Temp::Own(folder) => Database::open_own(folder, tables),
+            Temp::Own(folder) => Database::open_own(folder, tables, None),
             #[cfg(feature = "own-azure")]
             Temp::Azure(azure) => Database::open_azure(&azure.address(), "ShopData", tables),
         };
@@ -682,6 +682,74 @@ fn groups_are_the_same_everywhere() {
         assert_eq!(texts(&db).last(), Some(&("new".to_string(), 1, 7, 1.5)));
         unit.end(false);
         assert_eq!(texts(&db), wanted);
+    }
+}
+
+/// `set` and `remove` below `from`.
+#[test]
+fn many_at_once() {
+    const DONE: Column = Column { name: "done", kind: ColumnKind::Boolean, optional: false };
+    const SIZE: Column = Column { name: "size", kind: ColumnKind::Whole, optional: true };
+    const TAGS: Column = Column { name: "tags", kind: ColumnKind::List, optional: false };
+    static PENS: [Table; 1] = [table(&[TEXT, DONE, SIZE, TAGS], &[&["text"]])];
+    const ADD: Question = Question::new(What::Add, &PENS[0]);
+    const ALL: Question = Question::new(What::Items, &PENS[0]);
+    #[derive(Debug, PartialEq)]
+    struct Pen(u64, String, bool, Option<i64>, Vec<i64>);
+    impl Stored for Pen {
+        fn read(r: &Row) -> Pen {
+            Pen(Field::read(r, 0), Field::read(r, 1), Field::read(r, 2), Field::read(r, 3), crate::database::unpack(r, 4))
+        }
+        fn values(&self) -> Vec<Value<'_>> {
+            vec![self.0.value(), self.1.value(), self.2.value(), self.3.value(), crate::database::pack(&self.4)]
+        }
+        fn id(&mut self) -> &mut u64 {
+            &mut self.0
+        }
+    }
+    const IS_TEXT: &[Test] = &[Test::Compare(Compare::Is, Side::Field("text"), Side::Given, ColumnKind::Text)];
+    // The change itself decides which ones fit the next time.
+    const MOVE: Question = Question { tests: IS_TEXT, set: &["text"], ..Question::new(What::UpdateAll, &PENS[0]) };
+    const FILL: Question = Question { tests: &[Test::Not(&Test::Is("done"))], set: &["size", "tags", "done"], ..Question::new(What::UpdateAll, &PENS[0]) };
+    const GONE: Question = Question { tests: IS_TEXT, ..Question::new(What::RemoveAll, &PENS[0]) };
+    const EMPTY: Question = Question::new(What::RemoveAll, &PENS[0]);
+    for temp in each() {
+        let db = temp.open(&PENS).unwrap();
+        let all = |db: &Database| -> Vec<(u64, String)> { db.select::<Pen>(&ALL, &[]).into_iter().map(|p| (p.0, p.1)).collect() };
+        let is = |wanted: &[(u64, &str)]| assert_eq!(all(&db), wanted.iter().map(|(id, t)| (*id, t.to_string())).collect::<Vec<_>>());
+        for (text, done) in [("a", true), ("b", false), ("a", false), ("a ", true)] {
+            db.add(&ADD, &mut Pen(0, text.into(), done, Some(1), vec![1]));
+        }
+        db.change(&MOVE, &["c".to_string().value(), "a".to_string().value()]);
+        is(&[(1, "c"), (2, "b"), (3, "c"), (4, "a ")]);
+        // Nothing fits any more.
+        db.change(&MOVE, &["d".to_string().value(), "a".to_string().value()]);
+        is(&[(1, "c"), (2, "b"), (3, "c"), (4, "a ")]);
+
+        db.change(&FILL, &[Value::Null, crate::database::pack(&vec![7i64, 8]), Value::Boolean(true)]);
+        let pens = db.select::<Pen>(&ALL, &[]);
+        assert_eq!(pens[0], Pen(1, "c".into(), true, Some(1), vec![1]));
+        assert_eq!(pens[2], Pen(3, "c".into(), true, None, vec![7, 8]));
+
+        // In a unit it sees what that did before, and all of it can be undone.
+        for worked in [false, true] {
+            let unit = db.begin();
+            db.add(&ADD, &mut Pen(9, "c".into(), true, None, Vec::new()));
+            db.change(&GONE, &["c".to_string().value()]);
+            is(&[(2, "b"), (4, "a ")]);
+            db.change(&MOVE, &["c".to_string().value(), "b".to_string().value()]);
+            is(&[(2, "c"), (4, "a ")]);
+            unit.end(worked);
+            if !worked {
+                is(&[(1, "c"), (2, "b"), (3, "c"), (4, "a ")]);
+            }
+        }
+        is(&[(2, "c"), (4, "a ")]);
+        // The index followed.
+        db.change(&GONE, &["c".to_string().value()]);
+        is(&[(4, "a ")]);
+        db.change(&EMPTY, &[]);
+        is(&[]);
     }
 }
 

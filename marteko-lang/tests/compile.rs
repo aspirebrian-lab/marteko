@@ -355,6 +355,107 @@ for each Boolean b in any_sold
     assert_eq!(out, "red 2\nblue 1\na2\nb1\n2\n1\n0\n3\ntrue\nfalse\n");
 }
 
+/// `set` and `remove` below `from`.
+#[test]
+fn change_everything_that_fits() {
+    let out = run(&format!(
+        "{PENS}
+function tell
+input: List of Pen pens
+    for each Pen p in pens
+        print \"{{colour of p}} {{price of p}} {{amount of p}} {{sold of p}}\"
+
+from pens
+where colour is \"red\"
+where not sold
+set sold to true
+tell with pens
+Number amount = 10
+from pens
+where amount is at most 2
+set amount to amount * 2 + count of pens
+tell with pens
+Text best = \"green\"
+from pens
+where true
+set colour to best
+print best
+if any in pens where colour is \"green\"
+    from pens
+    where price is more than 1 and count of pens is 3
+    remove
+tell with pens
+List of Text words = list \"a\", \"b\", \"a\"
+from words
+where item is \"a\"
+remove
+print count of words
+from words
+where item is \"x\"
+remove
+print count of words
+"
+    ));
+    let first = "red 2.5 2 true\nblue 1.25 1 false\nred 0.5 4 true\n";
+    let second = "red 2.5 7 true\nblue 1.25 5 false\nred 0.5 4 true\n";
+    assert_eq!(out, format!("{first}{second}green\ngreen 0.5 4 true\n1\n1\n"));
+}
+
+#[test]
+fn change_everything_in_a_class() {
+    const SHOP: &str = "type Pen
+    Text colour
+    Number size
+
+class Shop
+input: List of Pen pens
+keep: pens
+
+function fill
+    add new Pen with colour \"red\", size 1 to pens
+    add new Pen with colour \"blue\", size 1 to pens
+
+function clean
+    from pens
+    where colour is \"red\"
+    set size to 4
+    from pens
+    where size is not 4
+    remove
+
+function left
+returns: Number
+    return sizes with pens
+
+function sizes
+input: List of Pen all
+returns: Number
+    return count of all where size is 4
+";
+    let out = run_files(&[("app.mko", "Shop shop = new Shop with pens empty list\nin shop fill\nin shop clean\nprint in shop left\n"), ("shop.mko", SHOP)]);
+    assert_eq!(out, "1\n");
+}
+
+#[test]
+fn mistakes_with_changes() {
+    let q = |lines: &str| error(&format!("{PENS}\nfrom pens\n{lines}\nprint 1\n"));
+    let says = |lines: &str, part: &str| assert!(q(lines).contains(part), "{}", q(lines));
+    says("remove", "for everything in the list, write `where true`");
+    says("set sold to true", "which ones must it change?");
+    says("where sold", "nothing happens with what this finds");
+    says("sort by price\nremove", "`sort` does not go together");
+    says("where sold\ntake 1\nremove", "`take` does not go together");
+    says("where sold\nremove pen from pens", "`remove` is alone on its line here");
+    says("where sold\nset solld to true", "did you mean `sold`?");
+    says("where sold
+set sold to 5", "Boolean");
+    says("where sold\nset sold of pens to true", "expected a field of the items here");
+    says("where price
+remove", "yes/no question");
+    assert!(error("Number n = 1\nfrom n\nwhere true\nremove\n").contains("needs a list"));
+    assert!(error("List of Text words = empty list\nfrom words\nwhere true\nset size to 1\n").contains("has no fields"));
+}
+
 /// A field can still have the name `sum`.
 #[test]
 fn a_field_called_sum() {

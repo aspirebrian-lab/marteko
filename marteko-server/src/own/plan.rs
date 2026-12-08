@@ -101,6 +101,8 @@ pub(super) struct Plan {
     /// For `What::Groups`.
     by: Option<Part>,
     sums: Vec<Part>,
+    /// For `What::UpdateAll`: where the fields that change are in an item.
+    pub set: Vec<usize>,
     /// Where the columns of the question are in an item.
     columns: Vec<usize>,
     /// What a new item has where the program gives no value.
@@ -144,14 +146,16 @@ impl Planner<'_> {
 impl Plan {
     pub fn new(state: &State, q: &Question) -> Plan {
         let list = state.lists.iter().position(|l| l.shape.name == q.table.name).unwrap_or(0);
-        let mut plan = Plan { list, what: q.what, from: From::Everything, checks: Vec::new(), sort: None, take: None, skip: None, by: None, sums: Vec::new(), columns: Vec::new(), blank: Box::default() };
+        let mut plan = Plan { list, what: q.what, from: From::Everything, checks: Vec::new(), sort: None, take: None, skip: None, by: None, sums: Vec::new(), set: Vec::new(), columns: Vec::new(), blank: Box::default() };
         // Who is logged in is not in a list.
         let Some(found) = state.lists.get(list).filter(|l| l.shape.name == q.table.name) else {
             return plan;
         };
         plan.columns = q.table.columns.iter().map(|c| found.shape.position(c.name).expect("the list has this field")).collect();
         plan.blank = found.shape.fields.iter().map(Field::blank).collect();
-        let mut planner = Planner { shape: &found.shape, given: 0 };
+        plan.set = q.set.iter().map(|name| found.shape.position(name).expect("the list has this field")).collect();
+        // The new values come first.
+        let mut planner = Planner { shape: &found.shape, given: q.set.len() };
         if let [Test::LoggedIn] = q.tests {
             plan.from = From::Token;
             return plan;

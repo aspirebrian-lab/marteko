@@ -49,7 +49,7 @@ mod tests;
 pub use plan::Row;
 use part::{Load, Stop};
 use plan::Plan;
-use state::{Before, Change, Field, Item, List, Login, Shape, State};
+use state::{Before, Cell, Change, Field, Item, List, Login, Shape, State};
 use view::{Seen, View};
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -83,9 +83,9 @@ pub(crate) struct Opened<'a> {
 }
 
 impl Store {
-    /// Opens the database in this folder, or makes it.
-    pub fn open<'a>(folder: &Path, tables: &'a [Table]) -> Result<Opened<'a>, String> {
-        let opened = Store::open_with(folder, tables, file::Limits::of_this_computer())?;
+    /// Opens the database in this folder, or makes it. `memory`: at most this many megabytes.
+    pub fn open<'a>(folder: &Path, tables: &'a [Table], memory: Option<usize>) -> Result<Opened<'a>, String> {
+        let opened = Store::open_with(folder, tables, file::Limits::of_this_computer(memory))?;
         file::start(&opened.store)?;
         Ok(opened)
     }
@@ -524,9 +524,30 @@ impl Connection {
         )
     }
 
+    /// Changes or removes every item that fits.
+    fn change_all(&mut self, q: &'static Question, values: &[Value]) -> Done<()> {
+        // It looks at everything first, so a change never decides about the next one.
+        let mut changes = Vec::new();
+        self.make(false);
+        let plan = self.plan(q);
+        self.ask(q, values, |row| {
+            let Row::Item(item, _) = row else { return };
+            changes.push(if q.what == What::RemoveAll {
+                Change::Remove(plan.list, item.id())
+            } else {
+                let mut cells = item.item().cells.clone();
+                plan.set.iter().zip(values).for_each(|(at, value)| cells[*at] = Cell::of(value));
+                Change::Put(plan.list, Arc::new(Item { id: item.id(), cells }))
+            });
+        })?;
+        self.work.changes.append(&mut changes);
+        Ok(())
+    }
+
     pub fn change(&mut self, q: &'static Question, values: &[Value]) -> Done<()> {
         self.in_unit(|c| {
             let change = match (q.what, values) {
+                (What::UpdateAll | What::RemoveAll, _) => return c.change_all(q, values),
                 (What::Update, [Value::Whole(id), new @ ..]) => {
                     c.make(false);
                     let plan = c.plan(q);

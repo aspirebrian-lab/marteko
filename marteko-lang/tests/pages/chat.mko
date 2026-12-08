@@ -44,6 +44,14 @@ listen to "/api/events" with ServerEvent event
             if nothing
                 stop
         update renamed in channels
+    if type of event is "louder"
+        from channels
+        where id is at least 2
+        set name to "{name}!"
+    if type of event is "gone"
+        from channels
+        where name ends with "!" and id is not selected
+        remove
 
 function send
 input: Text words

@@ -507,6 +507,53 @@ fn half_typed() {
     }
 }
 
+/// `set` and `remove` below `from`: the database does it when it can.
+#[test]
+fn many_at_once() {
+    const PENS: &str = "server Shop\ntype Pen\n    Id id\n    Text colour\n    Number amount\n    Boolean sold\n    optional Number size\n    List of Text tags\ndatabase ShopData\n    List of Pen pens\n";
+    let block = |start: &str, lines: &str| format!("{start}uses: ShopData\n    from pens\n    {}\n", lines.replace('\n', "\n    "));
+    let asked = |lines: &str| questions(&format!("{PENS}answer post \"/x\"
+    print \"hi\"
+{}", block("action Change\ninput: Text wanted, Number most\n", lines)));
+    assert_eq!(
+        asked("where colour is wanted\nwhere amount is at most most\nset sold to true"),
+        ["Question { tests: &[Test::Compare(Compare::Is, Field(\"colour\"), Given, Text), Test::Compare(Compare::AtMost, Field(\"amount\"), Given, Whole)], set: &[\"sold\"], ..Question::new(What::UpdateAll, &__TABLES[0])"]
+    );
+    assert_eq!(asked("where true\nremove"), ["Question::new(What::RemoveAll, &__TABLES[0])"]);
+    // Here Rust has to help.
+    let found = asked("where colour ends with \"d\"\nremove");
+    assert!(found[0].contains("What::Items") && found[1].contains("What::Remove,"), "{found:?}");
+    let found = asked("where sold\nset amount to amount + 1");
+    assert!(found[0].contains("What::Items") && found[1].contains("What::Update,"), "{found:?}");
+
+    let wrong = format!("{PENS}answer post \"/x\"
+    print \"hi\"
+{}", block("action Change\n", "where true\nset id to 5"));
+    assert!(error(&wrong).contains("never changes"), "{}", error(&wrong));
+
+    let changes = [
+        "where colour is wanted\nset sold to true",
+        "where sold\nset amount to amount + count of pens",
+        "where colour ends with \"e\" and not sold\nset size to 3",
+        "where size_is_not_there\nset tags to list \"x\", wanted",
+        "where colour starts with \"g\"\nremove",
+        "where colour ends with \"k\"\nremove",
+    ];
+    let mut app = PENS.to_string();
+    for (i, lines) in changes.iter().enumerate() {
+        app += &block(&format!("action Change{i}\ninput: Text wanted\n"), &lines.replace("size_is_not_there", "amount is 1"));
+    }
+    app += "answer post \"/x\"\n    print \"hi\"\n";
+    let pen = |colour: &str, amount: i32| format!("        add new Pen with colour \"{colour}\", amount {amount}, sold false, tags empty list to pens\n");
+    let pens = [pen("red", 1), pen("blue", 1), pen("green", 5), pen("black", 6)].concat();
+    let runs: String = (0..changes.len() - 1).map(|i| format!("        run Change{i} with \"red\"\n")).collect();
+    let test = format!(
+        "test \"changes\"\nuses: ShopData\n    arrange\n{pens}{runs}    act\n        run Change5 with \"red\"\n    assert\n        count of pens is 2\n        any in pens where colour is \"red\" and sold and amount is 5\n        any in pens where colour is \"blue\" and not sold and amount is 1 and tags contains \"red\"\n"
+    );
+    let (said, code) = run("many", &[("app.mko", app.as_str()), ("b.mko", &test)]);
+    assert_eq!(code, 0, "{said}");
+}
+
 /// The database counts and adds when it can. Otherwise it gives the items.
 #[test]
 fn groups_in_the_database() {

@@ -8,6 +8,7 @@
 //! Which fields a program searches by is known here too, so the compiler also says
 //! which indexes the database needs.
 
+use super::super::changes::NewValue;
 use super::super::*;
 use super::DATA;
 
@@ -265,7 +266,8 @@ impl Compiler {
         let mut whole = true;
         let mut ask = Ask::default();
         let mut searched: Vec<(String, Type)> = Vec::new();
-        for cond in all {
+        // `where true` is about everything.
+        for cond in all.into_iter().filter(|c| !matches!(c.kind, ExprKind::Bool(true))) {
             let Some(test) = self.test_of(cond, &v) else {
                 whole = false;
                 continue;
@@ -510,6 +512,9 @@ impl Compiler {
 
     /// Can the database do all of this condition?
     fn fits(&mut self, item: &str, cond: &Expr) -> bool {
+        if matches!(cond.kind, ExprKind::Bool(true)) {
+            return true;
+        }
         let v = self.enter_item(&Type::Named(item.into(), Vec::new()));
         let fits = self.test_of(cond, &v).is_some();
         self.leave_item();
@@ -599,6 +604,60 @@ impl Compiler {
         let ask = Ask { values: vec![value("__gone.id")], ..Ask::default() };
         let remove = self.ask_for("change", "Remove", &list, &ask);
         Some(code.map(|code| format!("{pad}{{ let __gone = {code}; {remove}; }}\n")))
+    }
+
+    /// `set` or `remove` below `from pens`: see `changes.rs`.
+    pub(in super::super) fn stored_change_all(
+        &mut self,
+        list: &Expr,
+        wheres: &[Expr],
+        sets: &[(String, Token, Expr)],
+        pad: &str,
+    ) -> Option<Result<String, Error>> {
+        let (list, item) = self.stored_list(list)?;
+        Some(self.change_stored(&list, &item, wheres, sets, pad))
+    }
+
+    fn change_stored(&mut self, list: &str, item: &str, wheres: &[Expr], sets: &[(String, Token, Expr)], pad: &str) -> Result<String, Error> {
+        if let Some((_, tok, _)) = sets.iter().find(|(field, ..)| field == "id") {
+            return Err(tok_err(tok, "the id of something in a database never changes").help("the database gives every item its id, and others can use it already"));
+        }
+        let ty = Type::Named(item.into(), Vec::new());
+        let (v, fits) = self.fits_all(&ty, wheres)?;
+        let new = self.new_values(&ty, sets)?;
+        let (mut ask, whole) = self.tests(list, item, &wheres.iter().collect::<Vec<_>>());
+        let once: String = new.iter().enumerate().map(|(at, new)| new.once(at)).collect();
+        if whole && new.iter().all(|new| new.fixed) {
+            let what = if new.is_empty() { "RemoveAll" } else { "UpdateAll" };
+            if !new.is_empty() {
+                let fields: Vec<&String> = new.iter().map(|new| &new.field).collect();
+                write!(ask.more, "set: &{fields:?}, ").unwrap();
+            }
+            let values = new.iter().enumerate().map(|(at, new)| super::stored_value(&new.ty, &format!("__new{at}")));
+            ask.values.splice(0..0, values.collect::<Vec<_>>());
+            return Ok(format!("{pad}{{ {once}{}; }}\n", self.ask_for("change", what, list, &ask)));
+        }
+        // Rust does the rest, with what the database found.
+        let mut found = self.ask_items(list, item, &ask);
+        if !whole {
+            found = format!("{found}.into_iter().filter(|{v}| {fits}).collect()");
+        }
+        let found = format!("{pad}{{ let __found: Vec<{item}> = {found}; ");
+        if new.is_empty() {
+            let gone = Ask { values: vec![value("__gone.id")], ..Ask::default() };
+            return Ok(format!("{found}for __gone in &__found {{ {}; }} }}\n", self.ask_for("change", "Remove", list, &gone)));
+        }
+        let (mut each, mut change) = (String::new(), String::new());
+        for (at, NewValue { field, ty, code, item, fixed }) in new.iter().enumerate() {
+            if !fixed {
+                write!(each, "let __new{at}: {} = {{ let {item} = &__x; {code} }}; ", ty.rust()).unwrap();
+            }
+            write!(change, "__x.{} = __new{at}.clone(); ", ident(field)).unwrap();
+        }
+        let q = self.question("Update", list, "");
+        Ok(format!(
+            "{found}{once}let __found: Vec<{item}> = __found.into_iter().map(|mut __x| {{ {each}{change}__x }}).collect(); for __x in &__found {{ self.{DATA}.update({q}, __x); }} }}\n"
+        ))
     }
 }
 

@@ -350,6 +350,22 @@ returns: List of Order
 - The database does `where`, `sort by`, `take`, `skip`, `find`, `count of`, `any` and
   `all` itself. What it cannot do, like `ends with`, Rust does with what is left. What a
   visitor sends is never part of the SQL text.
+- `set` or `remove` below `from` and `where` changes everything that fits, without reading it
+  first. This works for every list, also outside a database:
+
+  ```kotlin
+      from pens
+      where colour is "red"
+      set sold to true
+
+      from pens
+      where sold
+      remove
+  ```
+
+  Without `where` it is an error. For the whole list, write `where true`. When the new value is
+  different for each item (`set price to price * 2`), or the database does not know the `where`
+  (`ends with`), the server reads the items first. One `set` changes one field.
 - `group by` makes one item for everything that is the same. The next line is `select`, with
   that field and `group`, the items that are in it:
 
@@ -473,8 +489,10 @@ starts:
 - The data can be much larger than the memory. Ten million notes (708 MB) worked with 104 MB, and
   opened in 31 ms. Finding one by its id took 12 microseconds then, with the files still in the
   memory of Windows. From a slow disk, it takes longer.
-- It uses about a quarter of the memory of the computer or container. `MARTEKO_MEMORY=500` makes
-  that 500 MB. It also keeps a small list of where everything is, which grows with the data.
+- It uses about a quarter of the memory of the computer or container. You can say how much, below
+  `marteko`: `memory at most: 500 MB`, or `2 GB`. `MARTEKO_MEMORY=500` in the environment does the
+  same, and goes before it. It also keeps a small list of where everything is, which grows with the
+  data. In Azure Blob Storage, everything is still in memory, so there is no such line.
 - What you search by with `is` has an index. Everything else reads the whole list, also from
   the disk.
 - A folder from an older version is changed when the server starts. An older version cannot read

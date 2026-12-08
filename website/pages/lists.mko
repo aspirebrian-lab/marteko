@@ -51,6 +51,25 @@ show
                 for each Text colour in colours
                     print colour
             paragraph "There are also skip, distinct and group by. You ask a database in the same way."
+            heading "Change everything that fits"
+            code
+                type Pen
+                    Text colour
+                    Boolean sold
+
+                List of Pen pens = empty list
+                add new Pen with colour "red", sold false to pens
+                add new Pen with colour "blue", sold false to pens
+
+                from pens
+                where colour is "red"
+                set sold to true
+
+                from pens
+                where sold
+                remove
+
+                print count of pens
             heading "Count, sum, any and all"
             code
                 List of Number ages = list 12, 30, 41

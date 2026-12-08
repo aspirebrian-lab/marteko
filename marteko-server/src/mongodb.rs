@@ -189,12 +189,16 @@ fn is_null(value: &Value) -> bool {
 
 /// The columns of an item, without its id.
 fn columns(doc: Doc, table: &Table, values: &[Value]) -> Doc {
-    table.columns.iter().zip(values).fold(doc, |doc, (column, value)| match (column.kind, value) {
+    table.columns.iter().zip(values).fold(doc, |doc, (column, value)| one_column(doc, column, value))
+}
+
+fn one_column(doc: Doc, column: &Column, value: &Value) -> Doc {
+    match (column.kind, value) {
         (ColumnKind::List | ColumnKind::Type, Value::Text(text)) => {
             doc.json(column.name, &json::parse(text).expect("`pack` made it"))
         }
         _ => put(doc, column.name, value),
-    })
+    }
 }
 
 /// Turns the tests of a question into a filter, with the next value for every open place.
@@ -411,6 +415,16 @@ fn changing(q: &Question, values: &[Value]) -> Doc {
             update(q.table.name, Doc::new().doc("q", the_id()).doc("u", new))
         }
         What::Remove => remove(q.table.name, the_id(), 1),
+        What::UpdateAll => {
+            let (new, rest) = values.split_at(q.set.len());
+            let new = q.set.iter().zip(new).fold(Doc::new(), |doc, (name, value)| {
+                let column = q.table.columns.iter().find(|c| c.name == *name);
+                one_column(doc, column.expect("the list has this field"), value)
+            });
+            let which = Filter(rest.iter()).all(q.tests);
+            update(q.table.name, Doc::new().doc("q", which).doc("u", Doc::new().doc("$set", new)).truth("multi", true))
+        }
+        What::RemoveAll => remove(q.table.name, Filter(values.iter()).all(q.tests), 0),
         What::LogIn => {
             let names = ["_id", "list", "user", "until"];
             let login = names.iter().zip(values).fold(Doc::new(), |doc, (name, value)| put(doc, name, value));
@@ -1039,16 +1053,22 @@ impl Connection {
 
     /// See `Link::change`.
     pub fn change(&mut self, q: &'static Question, values: &[Value]) -> Done<()> {
-        let in_list = matches!(q.what, What::Update | What::Remove);
+        let many = matches!(q.what, What::UpdateAll | What::RemoveAll);
+        let in_list = many || matches!(q.what, What::Update | What::Remove);
+        // It looks in the list, and then it must be stored as a whole.
+        let looks = many && !by_id(q);
         if self.turn.is_some() {
             let step = Step::new(changing(q, values));
+            if looks {
+                self.take_list(q.table.name);
+            }
             if in_list {
                 return self.change_step(step, q.table);
             }
             self.steps.push(step);
             return Ok(());
         }
-        if in_list && q.table.searched {
+        if looks || (in_list && q.table.searched) {
             return self.in_own_unit(|c| c.change(q, values));
         }
         self.call(safely(changing(q, values)), &[]).map(drop)

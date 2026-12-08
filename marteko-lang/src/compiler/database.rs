@@ -286,6 +286,15 @@ impl Compiler {
                     writes |= data && self.list_named(n).is_some();
                     *named.borrow_mut().entry(n.clone()).or_default() -= 1;
                 }
+                if let Stmt::ChangeAll { list, wheres, .. } = s
+                    && let ExprKind::Name(n) = &list.kind
+                    && self.list_named(n).is_some()
+                {
+                    writes |= data;
+                    if wheres.iter().any(|cond| self.finds_by_id(n, cond)) {
+                        *named.borrow_mut().entry(n.clone()).or_default() -= 1;
+                    }
+                }
             };
             let mut on_expr = |e: &Expr| {
                 if let ExprKind::Name(list) = &e.kind
@@ -394,7 +403,7 @@ impl Compiler {
     /// Does some environment have this kind of database?
     pub(super) fn has_kind(&self, kind: DatabaseKind) -> bool {
         let place = self.settings.as_ref().and_then(|s| s.database.as_ref());
-        place.is_some_and(|p| p.places.iter().any(|(k, _)| *k == kind))
+        place.is_some_and(|p| p.places.iter().any(|p| p.kind == kind))
     }
 
     /// Does this part of the program use a list of the database itself?
@@ -542,13 +551,12 @@ impl Compiler {
                     Type::Maybe(t) => (&**t, "_optional"),
                     t => (t, ""),
                 };
-                if inner.printable() || *inner == Type::Password {
+                if in_column(inner) {
                     write!(read, "{name}: ::marteko_server::Field::read(row, {i}), ").unwrap();
-                    write!(values, "::marteko_server::Field::value(&self.{name}), ").unwrap();
                 } else {
                     write!(read, "{name}: ::marteko_server::unpack{optional}(row, {i}), ").unwrap();
-                    write!(values, "::marteko_server::pack{optional}(&self.{name}), ").unwrap();
                 }
+                write!(values, "{}, ", stored_value(ty, &format!("self.{name}"))).unwrap();
             }
             write!(
                 out,
@@ -615,6 +623,24 @@ impl Compiler {
             }
         };
         format!("    let {DATA} = ::marteko_server::Database::{open};\n")
+    }
+}
+
+/// Does a database know this kind of value itself? Anything else is stored as JSON.
+fn in_column(ty: &Type) -> bool {
+    ty.printable() || *ty == Type::Password
+}
+
+/// Rust code for what is in this place, as a value for the database.
+fn stored_value(ty: &Type, place: &str) -> String {
+    let (inner, optional) = match ty {
+        Type::Maybe(t) => (&**t, "_optional"),
+        t => (t, ""),
+    };
+    if in_column(inner) {
+        format!("::marteko_server::Field::value(&{place})")
+    } else {
+        format!("::marteko_server::pack{optional}(&{place})")
     }
 }
 

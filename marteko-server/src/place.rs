@@ -10,8 +10,8 @@ pub enum Place {
     Postgres(String),
     SqlServer(String),
     MongoDb(String),
-    /// MartekoDB, in a folder on this computer. It has no address.
-    Marteko(String),
+    /// MartekoDB, in a folder on this computer: how much memory it can use, in megabytes.
+    Marteko(Option<usize>),
     /// The same, in Azure Blob Storage.
     MartekoAzure(String),
 }

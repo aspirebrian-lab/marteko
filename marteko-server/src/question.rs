@@ -55,6 +55,8 @@ pub struct Question {
     pub by: &'static str,
     /// For [`What::Groups`]: the fields with numbers to put together.
     pub sums: &'static [&'static str],
+    /// For [`What::UpdateAll`]: the fields that change. Their new values come first.
+    pub set: &'static [&'static str],
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -75,6 +77,10 @@ pub enum What {
     Update,
     /// The item with this id goes.
     Remove,
+    /// Every item that fits gets new values in some of its fields.
+    UpdateAll,
+    /// Every item that fits goes.
+    RemoveAll,
     /// For `login.rs`: a token, a list, an id in it, and until when.
     LogIn,
     /// This token is not good any more.
@@ -129,7 +135,7 @@ pub enum Side {
 
 impl Question {
     pub const fn new(what: What, table: &'static Table) -> Question {
-        Question { what, table, tests: &[], sort: None, most: Most::All, skip: false, by: "", sums: &[] }
+        Question { what, table, tests: &[], sort: None, most: Most::All, skip: false, by: "", sums: &[], set: &[] }
     }
 
     /// Does it only read?

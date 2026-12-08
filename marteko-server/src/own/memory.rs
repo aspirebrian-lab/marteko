@@ -2,11 +2,11 @@
 
 const MEGABYTE: usize = 1 << 20;
 
-/// A quarter of what this computer or container has. `MARTEKO_MEMORY` says another number, in
-/// megabytes.
-pub(super) fn for_data() -> usize {
-    let wanted = std::env::var("MARTEKO_MEMORY").ok().and_then(|text| text.trim().parse::<usize>().ok());
-    let most = wanted.map_or_else(|| all().map_or(256 * MEGABYTE, |all| all / 4), |n| n.saturating_mul(MEGABYTE));
+/// A quarter of what this computer or container has, or `most` megabytes. `MARTEKO_MEMORY` goes
+/// before both: what comes from outside always does.
+pub(super) fn for_data(most: Option<usize>) -> usize {
+    let outside = std::env::var("MARTEKO_MEMORY").ok().and_then(|text| text.trim().parse::<usize>().ok());
+    let most = outside.or(most).map_or_else(|| all().map_or(256 * MEGABYTE, |all| all / 4), |n| n.saturating_mul(MEGABYTE));
     most.max(16 * MEGABYTE)
 }
 

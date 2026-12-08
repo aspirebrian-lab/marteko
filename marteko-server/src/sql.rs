@@ -101,8 +101,8 @@ pub(crate) fn name_of(q: &Question) -> String {
     let verb = match q.what {
         What::Items | What::Count | What::Any | What::Groups => "SELECT",
         What::Add | What::LogIn => "INSERT",
-        What::Update => "UPDATE",
-        What::Remove | What::LogOut | What::CleanLogins => "DELETE",
+        What::Update | What::UpdateAll => "UPDATE",
+        What::Remove | What::RemoveAll | What::LogOut | What::CleanLogins => "DELETE",
     };
     format!("{verb} {}", q.table.name)
 }
@@ -148,6 +148,14 @@ impl Writer<'_> {
                 format!("UPDATE {table} SET {} WHERE {id_is}", set.join(", "))
             }
             What::Remove => format!("DELETE FROM {table} WHERE {id} = {}", self.given(ColumnKind::Whole)),
+            What::UpdateAll => {
+                let set: Vec<String> = q.set.iter()
+                    .filter_map(|name| self.table.columns.iter().find(|c| c.name == *name))
+                    .map(|c| format!("{} = {}", self.dialect.quoted(c.name), self.given(c.kind)))
+                    .collect();
+                format!("UPDATE {table} SET {}{}", set.join(", "), self.all(q.tests))
+            }
+            What::RemoveAll => format!("DELETE FROM {table}{}", self.all(q.tests)),
             What::LogIn => {
                 let kinds = [ColumnKind::Text, ColumnKind::Text, ColumnKind::Whole, ColumnKind::Whole];
                 let columns = [token, quoted("list"), quoted("user"), until].join(", ");

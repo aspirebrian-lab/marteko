@@ -45,8 +45,9 @@ pub(super) struct Limits {
 }
 
 impl Limits {
-    pub fn of_this_computer() -> Limits {
-        let all = memory::for_data();
+    /// `most`: in megabytes, from `app.settings`.
+    pub fn of_this_computer(most: Option<usize>) -> Limits {
+        let all = memory::for_data(most);
         let fresh = (all / 8).min(64 << 20);
         // There is a second one while the first one goes to the disk.
         Limits { fresh, cache: all - 2 * fresh }

@@ -340,9 +340,9 @@ impl Database {
                 .and_then(|address| Database::open_far(address, Dialect::MongoDb, tables))
                 .unwrap_or_else(|e| stop(name.into(), e)),
             #[cfg(feature = "own")]
-            Place::Marteko(_) => {
+            Place::Marteko(memory) => {
                 let folder = Path::new(&std::env::var("MARTEKO_DATA").unwrap_or_default()).join(format!("{name}.data"));
-                Database::open_own(&folder, tables).unwrap_or_else(|e| stop(folder.display().to_string(), e))
+                Database::open_own(&folder, tables, *memory).unwrap_or_else(|e| stop(folder.display().to_string(), e))
             }
             #[cfg(feature = "own-azure")]
             Place::MartekoAzure(address) => Database::open_azure(address, name, tables).unwrap_or_else(|e| stop(name.into(), e)),
@@ -381,8 +381,8 @@ impl Database {
     }
 
     #[cfg(feature = "own")]
-    pub(crate) fn open_own(folder: &Path, tables: &[Table]) -> Done<Database> {
-        Database::fill_own(own::Store::open(folder, tables)?)
+    pub(crate) fn open_own(folder: &Path, tables: &[Table], memory: Option<usize>) -> Done<Database> {
+        Database::fill_own(own::Store::open(folder, tables, memory)?)
     }
 
     #[cfg(feature = "own-azure")]

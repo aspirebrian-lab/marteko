@@ -124,6 +124,10 @@ pub(super) fn visit_stmts(
                 visit_expr(item, on_expr);
                 visit_expr(list, on_expr);
             }
+            Stmt::ChangeAll { list, wheres, sets, .. } => {
+                visit_expr(list, on_expr);
+                wheres.iter().chain(sets.iter().map(|(_, _, value)| value)).for_each(|e| visit_expr(e, on_expr));
+            }
             Stmt::Log { user, .. } => {
                 if let Some(user) = user {
                     visit_expr(user, on_expr);
@@ -288,7 +292,7 @@ pub(super) fn changed_names(stmts: &[Stmt]) -> HashSet<String> {
                 let names = items.iter().filter(|e| *stored && matches!(e.kind, ExprKind::Name(_)));
                 names.for_each(|e| add(e, &mut from_stmts));
             }
-            Stmt::Remove { list, .. } | Stmt::Update { list, .. } => add(list, &mut from_stmts),
+            Stmt::Remove { list, .. } | Stmt::Update { list, .. } | Stmt::ChangeAll { list, .. } => add(list, &mut from_stmts),
             // `in book size` may be a function of a class, which can change it.
             Stmt::Call { expr, .. } if matches!(expr.kind, ExprKind::Field(..)) => {
                 add(expr, &mut from_stmts)

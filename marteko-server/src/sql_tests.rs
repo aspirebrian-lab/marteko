@@ -114,6 +114,22 @@ fn who_is_logged_in() {
 }
 
 #[test]
+fn many_at_once() {
+    const TESTS: &[Test] = &[Test::Is("done"), Test::Compare(Compare::MoreThan, Side::Field("channel"), Side::Given, ColumnKind::Whole)];
+    const SET: Question = Question { tests: TESTS, set: &["rate", "done"], ..Question::new(What::UpdateAll, &NOTES) };
+    let [sqlite, postgres, sql_server] = all(&SET);
+    assert_eq!(sqlite, "UPDATE notes SET rate = ?1, done = ?2 WHERE (done <> 0) AND (channel > ?3)");
+    assert_eq!(postgres, "UPDATE notes SET rate = $1, done = $2 WHERE done AND (channel > $3)");
+    assert_eq!(sql_server, "UPDATE notes SET rate = @p1, done = @p2 WHERE (done <> 0) AND (channel > @p3)");
+    const GONE: Question = Question { tests: TESTS, ..Question::new(What::RemoveAll, &NOTES) };
+    let [sqlite, postgres, _] = all(&GONE);
+    assert_eq!(sqlite, "DELETE FROM notes WHERE (done <> 0) AND (channel > ?1)");
+    assert_eq!(postgres, "DELETE FROM notes WHERE done AND (channel > $1)");
+    const ALL: Question = Question::new(What::RemoveAll, &NOTES);
+    assert_eq!(all(&ALL)[0], "DELETE FROM notes");
+}
+
+#[test]
 fn groups() {
     const Q: Question = Question { tests: &[Test::Is("done")], by: "text", sums: &["channel", "rate"], ..Question::new(What::Groups, &NOTES) };
     let [sqlite, postgres, sql_server] = all(&Q);
