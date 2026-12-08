@@ -619,6 +619,8 @@ pub enum StepKind {
     Take(Expr),
     Skip(Expr),
     Select(Expr),
+    /// `group by colour`, and the `select` below it.
+    Group(Expr, Expr),
     Distinct,
 }
 
@@ -2200,13 +2202,22 @@ fn parse_query(lines: &[Line], i: &mut usize, parent: &Line) -> Result<Expr, Err
             "select" => StepKind::Select(c.expr()?),
             "distinct" => StepKind::Distinct,
             "group" => {
-                return Err(Error::new(
-                    line.number,
-                    first.col,
-                    first.len,
-                    "`group by` is not built yet",
-                )
-                .help("it is planned; for now, make one query per group with `where`"));
+                c.expect_word("by")?;
+                let by = c.value()?;
+                let wrong = |message: &str| Error::new(line.number, first.col, first.len, message);
+                if c.eat(&Tok::Comma) {
+                    return Err(wrong("`group by` takes one field").help("write one field, like `group by colour`"));
+                }
+                c.end()?;
+                let Some(next) = lines[*i..end].first().filter(|l| l.indent == indent && l.tokens[0].is("select")) else {
+                    return Err(wrong("after `group by`, the next line is a `select`").help(
+                        "say what you want to know of each group, like `select new ColourCount with colour colour, pens count of group`",
+                    ));
+                };
+                *i += 1;
+                c = Cursor::new(&next.tokens, next.number);
+                c.next();
+                StepKind::Group(by, c.expr()?)
             }
             _ => {
                 let e = Error::new(
@@ -2217,7 +2228,7 @@ fn parse_query(lines: &[Line], i: &mut usize, parent: &Line) -> Result<Expr, Err
                 );
                 return Err(match closest(word, STEP_WORDS.iter().copied()) {
                     Some(s) => e.help(format!("did you mean `{s}`?")),
-                    None => e.help("a query line starts with `where`, `sort by`, `take`, `skip`, `select` or `distinct`"),
+                    None => e.help("a query line starts with `where`, `sort by`, `take`, `skip`, `select`, `group by` or `distinct`"),
                 });
             }
         };

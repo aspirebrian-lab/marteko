@@ -112,3 +112,12 @@ fn who_is_logged_in() {
         "SELECT id, text FROM notes WHERE id = (SELECT user FROM marteko:logins WHERE token = ?1 AND list = 'notes' AND until > ?2) ORDER BY id LIMIT 1"
     );
 }
+
+#[test]
+fn groups() {
+    const Q: Question = Question { tests: &[Test::Is("done")], by: "text", sums: &["channel", "rate"], ..Question::new(What::Groups, &NOTES) };
+    let [sqlite, postgres, sql_server] = all(&Q);
+    assert_eq!(sqlite, "SELECT text, COUNT(*), SUM(channel), SUM(rate) FROM notes WHERE (done <> 0) GROUP BY text ORDER BY MIN(id)");
+    assert_eq!(postgres, "SELECT text, COUNT(*), SUM(channel)::bigint, SUM(rate) FROM notes WHERE done GROUP BY text ORDER BY MIN(id)");
+    assert_eq!(sql_server, "SELECT text, COUNT_BIG(*), SUM(channel), SUM(rate) FROM notes WHERE (done <> 0) GROUP BY text, DATALENGTH(text) ORDER BY MIN(id)");
+}

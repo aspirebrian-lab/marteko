@@ -50,12 +50,13 @@ show
 
                 for each Text colour in colours
                     print colour
-            paragraph "There are also skip and distinct. You ask a database in the same way."
-            heading "Count, any and all"
+            paragraph "There are also skip, distinct and group by. You ask a database in the same way."
+            heading "Count, sum, any and all"
             code
                 List of Number ages = list 12, 30, 41
 
                 print count of ages where item is at least 18
+                print sum of ages
                 if any in ages where item is less than 18
                     print "There is a child"
                 if all in ages where item is more than 0

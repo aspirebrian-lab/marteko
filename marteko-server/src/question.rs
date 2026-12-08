@@ -51,6 +51,10 @@ pub struct Question {
     pub most: Most,
     /// The last value says how many to leave out.
     pub skip: bool,
+    /// For [`What::Groups`]: the field that is the same in a group.
+    pub by: &'static str,
+    /// For [`What::Groups`]: the fields with numbers to put together.
+    pub sums: &'static [&'static str],
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -61,6 +65,9 @@ pub enum What {
     Count,
     /// 1 when there is one, or else 0.
     Any,
+    /// One row for each group: what is the same in it, how many items there are, and the
+    /// sums. The group with the first item comes first.
+    Groups,
     /// A new item. Its values are in the order of `Items`. When the id is null, the
     /// database gives it one.
     Add,
@@ -122,7 +129,13 @@ pub enum Side {
 
 impl Question {
     pub const fn new(what: What, table: &'static Table) -> Question {
-        Question { what, table, tests: &[], sort: None, most: Most::All, skip: false }
+        Question { what, table, tests: &[], sort: None, most: Most::All, skip: false, by: "", sums: &[] }
+    }
+
+    /// Does it only read?
+    #[cfg(any(feature = "mongodb", feature = "sqlserver"))]
+    pub(crate) fn reads(&self) -> bool {
+        matches!(self.what, What::Items | What::Count | What::Any | What::Groups)
     }
 
     /// Does it ask for no items at all? Not every database understands that.

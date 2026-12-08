@@ -264,8 +264,107 @@ if not all in messages where author is \"Ada\"
     );
 }
 
+const PENS: &str = "
+type Pen
+    Text colour
+    Decimal price
+    Number amount
+    Boolean sold
+
+type ColourCount
+    Text colour
+    Number pens
+    Decimal total
+
+List of Pen pens = empty list
+add new Pen with colour \"red\", price 2.5, amount 2, sold true to pens
+add new Pen with colour \"blue\", price 1.25, amount 1, sold false to pens
+add new Pen with colour \"red\", price 0.5, amount 4, sold false to pens
+";
+
+#[test]
+fn groups() {
+    let out = run(&format!(
+        "{PENS}
+List of ColourCount counts =
+    from pens
+    group by colour
+    select new ColourCount with colour colour, pens count of group, total sum of price
+for each ColourCount c in counts
+    print \"{{colour of c}} {{pens of c}} {{total of c}}\"
+List of ColourCount most =
+    from pens
+    where price is more than 1
+    sort by price
+    group by colour
+    select new ColourCount with colour colour, pens count of group where sold, total sum of price
+    where total is more than 2
+    sort by total, highest first
+    take 1
+for each ColourCount c in most
+    print \"{{colour of c}} {{pens of c}} {{total of c}}\"
+List of Number amounts =
+    from pens
+    group by sold
+    select sum of amount
+print sum of amounts
+print first of amounts with 1
+"
+    ).replace("print first of amounts with 1\n", "for each Number n in amounts\n    print n\n"));
+    assert_eq!(out, "red 2 3\nblue 1 1.25\nred 1 2.5\n7\n2\n5\n");
+}
+
+#[test]
+fn groups_of_other_things() {
+    let out = run(&format!(
+        "{PENS}
+type Shelf
+    Text colour
+    List of Pen pens
+List of Shelf shelves =
+    from pens
+    group by colour
+    select new Shelf with colour colour, pens group
+for each Shelf s in shelves
+    print \"{{colour of s}} {{count of pens of s}}\"
+List of Text words = list \"a\", \"b\", \"a\"
+List of Text twice =
+    from words
+    group by item
+    select \"{{item}}{{count of group}}\"
+for each Text t in twice
+    print t
+List of Decimal prices = list 0.5, 2, 0.5
+List of Number same =
+    from prices
+    group by item
+    select count of group
+for each Number n in same
+    print n
+List of Number none = empty list
+print sum of none
+print sum of prices
+List of Boolean any_sold =
+    from pens
+    group by colour
+    select any in group where sold
+for each Boolean b in any_sold
+    print b
+"
+    ));
+    assert_eq!(out, "red 2\nblue 1\na2\nb1\n2\n1\n0\n3\ntrue\nfalse\n");
+}
+
+/// A field can still have the name `sum`.
+#[test]
+fn a_field_called_sum() {
+    let out = run("type Bill\n    Number sum\nBill bill = new Bill with sum 3\nset sum of bill to 4\nprint sum of bill\nNumber sum = 5\nprint sum\n");
+    assert_eq!(out, "4\n5\n");
+}
+
 #[test]
 fn query_mistakes() {
+
     let q = |steps: &str| {
         error(&format!(
             "{MESSAGES}\nList of Text t =\n    from messages\n{steps}"
@@ -278,7 +377,16 @@ fn query_mistakes() {
     assert!(q("    sort by author, z to b").contains("not a way to sort"));
     assert!(q("    where author is \"Ada\"").contains("add a `select` step"));
     assert!(q("    selct author").contains("did you mean `select`?"));
-    assert!(q("    group by author").contains("not built yet"));
+    assert!(q("    group by author").contains("the next line is a `select`"));
+    assert!(q("    group by author\n    take 2\n    select author").contains("the next line is a `select`"));
+    assert!(q("    group by author, text\n    select author").contains("takes one field"));
+    assert!(q("    group by authr\n    select author").contains("did you mean `author`?"));
+    assert!(q("    group by \"x\"\n    select author").contains("needs a field"));
+    assert!(q("    group by author\n    select text").contains("`text` can be different for everything in the group"));
+    assert!(q("    group by author\n    select sum of text").contains("`text` can be different"));
+    assert!(q("    sort by id\n    select group").contains("unknown name `group`"));
+    assert!(error(&format!("{MESSAGES}\nprint sum of messages")).contains("`sum of` needs numbers"));
+    assert!(error("type Box\n    List of Text names\n    Number size\nList of Box boxes = empty list\nList of Number t =\n    from boxes\n    group by names\n    select count of group").contains("cannot be grouped by"));
     assert!(
         error(&format!("{MESSAGES}\nList of Text t =\n    where id is 1"))
             .contains("starts with `from`")

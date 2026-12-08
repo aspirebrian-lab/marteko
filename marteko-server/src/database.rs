@@ -575,6 +575,16 @@ impl Database {
         })
     }
 
+    /// What `read` makes of each row of a [`What::Groups`](crate::question::What::Groups).
+    pub fn groups<T>(&self, q: &'static Question, values: &[Value], read: impl Fn(&Row) -> T) -> Vec<T> {
+        let _span = trace::database(self.0.dialect, q);
+        self.with(false, |c| {
+            let mut found = Vec::new();
+            c.ask(q, values, |row| found.push(read(row)))?;
+            Ok(found)
+        })
+    }
+
     /// `add message to messages`. Without an id yet, it gets one.
     pub fn add<T: Stored>(&self, q: &'static Question, item: &mut T) {
         let _span = trace::database(self.0.dialect, q);

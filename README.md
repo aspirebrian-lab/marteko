@@ -186,8 +186,8 @@ for each Channel channel in channels
 
 The basics: types, functions, `if`, `for each`, lists, `find` with
 `if nothing`, texts with `{ }`, `print`, query blocks (`from`, `where`,
-`sort by`, `take`, `skip`, `select`, `distinct`), `count of ... where`,
-`any in`, `all in`, `next id of` (a new id for a list), `can fail` with `if it fails`, `try` and `fail`, and
+`sort by`, `take`, `skip`, `select`, `distinct`, `group by`), `count of ... where`,
+`sum of`, `any in`, `all in`, `next id of` (a new id for a list), `can fail` with `if it fails`, `try` and `fail`, and
 classes with `input:` and `keep:`. A class goes in its own `.mko` file; only
 the start file has loose code.
 
@@ -350,6 +350,19 @@ returns: List of Order
 - The database does `where`, `sort by`, `take`, `skip`, `find`, `count of`, `any` and
   `all` itself. What it cannot do, like `ends with`, Rust does with what is left. What a
   visitor sends is never part of the SQL text.
+- `group by` makes one item for everything that is the same. The next line is `select`, with
+  that field and `group`, the items that are in it:
+
+  ```
+  List of ColourCount counts =
+      from pens
+      group by colour
+      select new ColourCount with colour colour, pens count of group, total sum of price
+      where pens is more than 1
+  ```
+
+  `sum of` a Number or a Decimal and `count of group` are done by the database, also after a
+  `where`. With `count of group where ...` Rust does it, with the pens the database gives.
 - The compiler sees which fields you search by with `is`, and makes the indexes.
 - There is no `SaveChanges`. An answer or action stores everything when it is done,
   or nothing when it fails. Live news waits until it is stored.
@@ -1016,6 +1029,8 @@ Your own CSS always wins over Marteko's, without `!important`.
   is not sent when the server stops.
 - The database is SQLite, MartekoDB, Postgres, SQL Server or MongoDB. Others, like Cosmos DB and
   MySQL, are not there yet. They are tested and measured on one computer, not yet in a real cloud.
+- `group by` takes one field. There is no highest, lowest or average of a group yet, and you
+  cannot join two lists in one question.
 - MartekoDB can be in a folder or in Azure, not in AWS or Google yet.
 - `marteko publish` is tested with Docker and its registry, not yet on a real cloud.
 - Elements are builders (`div().class(...)`), not an HTML-like `view!` macro yet.

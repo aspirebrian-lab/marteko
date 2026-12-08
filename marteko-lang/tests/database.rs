@@ -506,3 +506,36 @@ fn half_typed() {
         analyze(files(&[("app.mko", &format!("{}{}", &source[..end], &source[end + 1..]))]));
     }
 }
+
+/// The database counts and adds when it can. Otherwise it gives the items.
+#[test]
+fn groups_in_the_database() {
+    const PENS: &str = "server Shop\ntype Pen\n    Id id\n    Text colour\n    Decimal price\n    Number amount\n    Boolean sold\n\
+        type ColourCount\n    Text colour\n    Number pens\n    Decimal total\n    Number amount\ndatabase ShopData\n    List of Pen pens\n";
+    const ALL: &str = "select new ColourCount with colour colour, pens count of group, total sum of price, amount sum of amount";
+    let query = |steps: &str| format!("        from pens\n        {}\n", steps.replace('\n', "\n        "));
+    let asked = |steps: &str| questions(&format!("{PENS}answer load \"/x\"\nuses: ShopData\nreturns: List of ColourCount\n    List of ColourCount found =\n{}    return found\n", query(steps)));
+
+    let whole = asked(&format!("where not sold\ngroup by colour\n{ALL}\nsort by total, highest first\ntake 2"));
+    assert_eq!(whole, ["Question { tests: &[Test::Not(&Test::Is(\"sold\"))], by: \"colour\", sums: &[\"price\", \"amount\"], ..Question::new(What::Groups, &__TABLES[0])"]);
+    let rest = [
+        format!("take 5\ngroup by colour\n{ALL}"),
+        format!("where colour ends with \"d\"\ngroup by colour\n{ALL}"),
+        format!("group by colour\n{}", ALL.replace("count of group", "count of group where sold")),
+    ];
+    for steps in &rest {
+        assert!(asked(steps)[0].contains("What::Items"), "{steps}");
+    }
+
+    // Both ways give the same.
+    let mut answers = String::new();
+    for (i, steps) in [format!("group by colour\n{ALL}"), format!("take 100\ngroup by colour\n{ALL}")].iter().enumerate() {
+        answers += &format!("action Counts{i}\nuses: ShopData\nreturns: List of ColourCount\n    List of ColourCount found =\n{}    return found\n", query(steps));
+    }
+    let start = format!("{PENS}{answers}answer post \"/x\"\n    print \"hi\"\n");
+    let pen = |colour: &str, price: &str, amount: i32| format!("        add new Pen with colour \"{colour}\", price {price}, amount {amount}, sold false to pens\n");
+    let pens = [pen("red", "2.5", 1), pen("blue", "1.25", 2), pen("red", "0.5", 3)].concat();
+    let test = format!("test \"the same\"\nuses: ShopData\n    arrange\n{pens}        List of ColourCount a = run Counts0\n    act\n        List of ColourCount b = run Counts1\n    assert\n        a is b\n        count of a is 2\n        any in a where colour is \"red\" and pens is 2 and total is 3 and amount is 4\n");
+    let (said, code) = run("groups", &[("app.mko", start.as_str()), ("b.mko", &test)]);
+    assert_eq!(code, 0, "{said}");
+}

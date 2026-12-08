@@ -360,6 +360,16 @@ impl<'a> View<'a> {
         }
     }
 
+    fn cell(self) -> Cell {
+        match self {
+            View::Null => Cell::Null,
+            View::Whole(n) => Cell::Whole(n),
+            View::Real(n) => Cell::Real(n),
+            View::Boolean(b) => Cell::Boolean(b),
+            View::Text(text) => Cell::Text(text.into()),
+        }
+    }
+
     fn real(self) -> f64 {
         match self {
             View::Whole(n) => n as f64,
@@ -476,6 +486,9 @@ pub(super) struct Plan {
     sort: Option<(Part, bool)>,
     take: Option<Part>,
     skip: Option<Part>,
+    /// For `What::Groups`.
+    by: Option<Part>,
+    sums: Vec<Part>,
     /// Where the columns of the question are in an item.
     columns: Vec<usize>,
     /// What a new item has where the program gives no value.
@@ -519,7 +532,7 @@ impl Planner<'_> {
 impl Plan {
     pub fn new(state: &State, q: &Question) -> Plan {
         let list = state.lists.iter().position(|l| l.shape.name == q.table.name).unwrap_or(0);
-        let mut plan = Plan { list, what: q.what, from: From::Everything, checks: Vec::new(), sort: None, take: None, skip: None, columns: Vec::new(), blank: Box::default() };
+        let mut plan = Plan { list, what: q.what, from: From::Everything, checks: Vec::new(), sort: None, take: None, skip: None, by: None, sums: Vec::new(), columns: Vec::new(), blank: Box::default() };
         // Who is logged in is not in a list.
         let Some(found) = state.lists.get(list).filter(|l| l.shape.name == q.table.name) else {
             return plan;
@@ -535,6 +548,10 @@ impl Plan {
         plan.checks = q.tests.iter().map(|t| planner.check(t)).collect();
         plan.from = plan.best(&found.indexes);
         plan.sort = q.sort.map(|(name, down)| (planner.part(Side::Field(name)), down));
+        if q.what == What::Groups {
+            plan.by = Some(planner.part(Side::Field(q.by)));
+            plan.sums = q.sums.iter().map(|name| planner.part(Side::Field(name))).collect();
+        }
         plan.take = match q.most {
             Most::All => None,
             Most::One => Some(Part::Whole(1)),
@@ -606,6 +623,7 @@ impl Plan {
         match self.what {
             What::Count => return on(Row::Number(fits.count() as i64)),
             What::Any => return on(Row::Number(fits.next().is_some().into())),
+            What::Groups => return self.groups(fits, on),
             _ => {}
         }
         let many = |part: Option<Part>, none: usize| match part.map(|p| p.fixed(values)) {
@@ -635,6 +653,57 @@ impl Plan {
     }
 }
 
+impl Plan {
+    fn groups<'a>(&self, items: impl Iterator<Item = &'a Arc<Item>>, on: &mut dyn FnMut(Row)) {
+        let Some(by) = self.by else { return };
+        let mut places = HashMap::new();
+        // What is the same, how many there are, and the sums.
+        let mut groups: Vec<Vec<Cell>> = Vec::new();
+        for item in items {
+            let same = by.view(item, &[]);
+            let at = *places.entry(Same::of(same)).or_insert_with(|| {
+                groups.push(vec![same.cell(), Cell::Whole(0)]);
+                groups.len() - 1
+            });
+            let group = &mut groups[at];
+            group.resize(2 + self.sums.len(), Cell::Null);
+            if let Cell::Whole(n) = &mut group[1] {
+                *n += 1;
+            }
+            for (sum, part) in group[2..].iter_mut().zip(&self.sums) {
+                *sum = match (&*sum, part.view(item, &[])) {
+                    (Cell::Null, number) => number.cell(),
+                    (Cell::Whole(a), View::Whole(b)) => Cell::Whole(a + b),
+                    (Cell::Real(a), View::Real(b)) => Cell::Real(a + b),
+                    // What is not a number is null, and that reads as 0.
+                    (same, _) => same.clone(),
+                };
+            }
+        }
+        groups.iter().for_each(|group| on(Row::Group(group)));
+    }
+}
+
+/// What is the same in a group. The compiler never groups by a Decimal here.
+#[derive(PartialEq, Eq, Hash)]
+enum Same<'a> {
+    Nothing,
+    Whole(i64),
+    Boolean(bool),
+    Text(&'a str),
+}
+
+impl<'a> Same<'a> {
+    fn of(view: View<'a>) -> Same<'a> {
+        match view {
+            View::Whole(n) => Same::Whole(n),
+            View::Boolean(b) => Same::Boolean(b),
+            View::Text(text) => Same::Text(text),
+            View::Null | View::Real(_) => Same::Nothing,
+        }
+    }
+}
+
 /// What a question gives.
 #[derive(Clone, Copy)]
 pub enum Row<'a> {
@@ -643,12 +712,16 @@ pub enum Row<'a> {
     Item(&'a Item, &'a [usize]),
     #[doc(hidden)]
     Number(i64),
+    #[doc(hidden)]
+    #[allow(private_interfaces)]
+    Group(&'a [Cell]),
 }
 
 impl Row<'_> {
     fn view(&self, i: usize) -> View<'_> {
         match self {
             Row::Number(n) => View::Whole(*n),
+            Row::Group(cells) => View::of(&cells[i]),
             Row::Item(item, _) if i == 0 => View::Whole(item.id),
             Row::Item(item, columns) => View::of(&item.cells[columns[i - 1]]),
         }

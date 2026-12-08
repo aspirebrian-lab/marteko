@@ -11,7 +11,7 @@ use std::time::Instant;
 
 use crate::link::{Done, KEEP_SPACE, MAX_OWED, MAX_WAIT, MAX_WAITING, PATIENCE, REACH, Trouble, lost, not_open};
 use crate::place::{Address, Safety};
-use crate::question::{ColumnKind, Question, Value, What};
+use crate::question::{ColumnKind, Question, Value};
 use crate::sql::Dialect;
 use crate::wire::{Line, Wire, elsewhere, trusted_old};
 
@@ -370,7 +370,7 @@ impl Connection {
             return at;
         }
         let mut words = Dialect::SqlServer.words(q, own_id);
-        let reads = matches!(q.what, What::Items | What::Count | What::Any);
+        let reads = q.reads();
         if self.turn != Turn::None {
             if reads {
                 // Who reads something in a unit mostly changes it later. Without this, two of

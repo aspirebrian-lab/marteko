@@ -99,7 +99,7 @@ pub(crate) fn hash_of(column: &str) -> String {
 /// `SELECT messages`, for who watches the server.
 pub(crate) fn name_of(q: &Question) -> String {
     let verb = match q.what {
-        What::Items | What::Count | What::Any => "SELECT",
+        What::Items | What::Count | What::Any | What::Groups => "SELECT",
         What::Add | What::LogIn => "INSERT",
         What::Update => "UPDATE",
         What::Remove | What::LogOut | What::CleanLogins => "DELETE",
@@ -138,6 +138,7 @@ impl Writer<'_> {
                     _ => format!("SELECT CASE WHEN {some} THEN 1 ELSE 0 END"),
                 }
             }
+            What::Groups => self.groups(q, &table),
             What::Add => self.add(own_id, &table),
             What::Update => {
                 let id_is = format!("{id} = {}", self.given(ColumnKind::Whole));
@@ -228,6 +229,26 @@ impl Writer<'_> {
                 out
             }
         }
+    }
+
+    fn groups(&mut self, q: &Question, table: &str) -> String {
+        let kind = |name: &str| self.fields().find(|(n, _)| *n == name).map(|(_, kind)| kind);
+        let by = self.dialect.quoted(q.by);
+        // It does not see spaces at the end.
+        let same = match (self.dialect, kind(q.by)) {
+            (SqlServer, Some(ColumnKind::Text)) => format!("{by}, DATALENGTH({by})"),
+            _ => by.clone(),
+        };
+        let count = if self.dialect == SqlServer { "COUNT_BIG" } else { "COUNT" };
+        let mut columns = format!("{by}, {count}(*)");
+        for name in q.sums {
+            let sum = format!("SUM({})", self.dialect.quoted(name));
+            // Postgres makes a larger kind of number of it.
+            let whole = self.dialect == Postgres && kind(name) == Some(ColumnKind::Whole);
+            write!(columns, ", {sum}{}", if whole { "::bigint" } else { "" }).expect("a String takes everything");
+        }
+        let id = self.dialect.quoted("id");
+        format!("SELECT {columns} FROM {table}{} GROUP BY {same} ORDER BY MIN({id})", self.all(q.tests))
     }
 
     /// The first items of one kind, in the order of their ids: an index on that kind has them

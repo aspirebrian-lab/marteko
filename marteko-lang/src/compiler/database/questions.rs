@@ -462,6 +462,12 @@ impl Compiler {
                 }
                 StepKind::Take(n) if take.is_none() => take = Some(self.expect(n, &Type::Number)?),
                 StepKind::Skip(n) if !cut => skip = Some(self.expect(n, &Type::Number)?),
+                StepKind::Group(by, select) if order.is_none() && !cut => {
+                    if let Some((code, ty)) = self.stored_groups(list, item, &wheres, by, select)? {
+                        return Ok((code, ty, &steps[done + 1..]));
+                    }
+                    break;
+                }
                 _ => break,
             }
             done += 1;
@@ -481,6 +487,25 @@ impl Compiler {
         let numbers = take.into_iter().chain(skip);
         ask.values.extend(numbers.map(|n| value(&format!("({n}).max(0)"))));
         Ok((self.ask_items(list, item, &ask), ty, &steps[done..]))
+    }
+
+    /// `group by`, when the database can do it: Rust code for what `select` makes.
+    fn stored_groups(&mut self, list: &str, item: &str, wheres: &[&Expr], by: &Expr, select: &Expr) -> Result<Option<(String, Type)>, Error> {
+        // Only a field of the item itself.
+        if !matches!(by.kind, ExprKind::Name(_)) {
+            return Ok(None);
+        }
+        let ty = Type::Named(item.into(), Vec::new());
+        let by = self.group_by(&ty, by)?;
+        let Some(groups) = self.group_in_database(&ty, &by, select)? else {
+            return Ok(None);
+        };
+        let (mut ask, _) = self.tests(list, item, wheres);
+        write!(ask.more, "by: {:?}, sums: &{:?}, ", by.name, groups.sums).unwrap();
+        // It also needs to know how to read a row.
+        let asked = self.ask_for("groups", "Groups", list, &ask);
+        let asked = asked.strip_suffix(')').expect("it is a call");
+        Ok(Some((format!("{asked}, {}){}", groups.read, groups.after), groups.ty)))
     }
 
     /// Can the database do all of this condition?

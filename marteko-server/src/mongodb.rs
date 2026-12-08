@@ -322,7 +322,7 @@ fn by_id(q: &Question) -> bool {
     })
 }
 
-/// What asks for `What::Items`, `What::Count` or `What::Any`.
+/// What asks for something without changing it.
 fn reading(q: &Question, values: &[Value]) -> Doc {
     let name = q.table.name;
     if let [Test::LoggedIn] = q.tests {
@@ -343,6 +343,21 @@ fn reading(q: &Question, values: &[Value]) -> Doc {
         let steps = [Doc::new().doc("$match", tests), Doc::new().text("$count", "n")];
         return Doc::new().text("aggregate", name).docs("pipeline", steps).doc("cursor", Doc::new());
     }
+    if q.what == What::Groups {
+        let path = |name: &str| format!("${}", field(name));
+        // An older copy of the program stores items without a new field.
+        let by = Doc::new().text("0", &path(q.by));
+        let by = match q.table.columns.iter().find(|c| c.name == q.by).map(|c| c.kind) {
+            Some(ColumnKind::Text) => by.text("1", ""),
+            Some(ColumnKind::Boolean) => by.truth("1", false),
+            _ => by.whole("1", 0),
+        };
+        let group = Doc::new().doc("_id", Doc::new().list("$ifNull", by)).doc("n", Doc::new().whole("$sum", 1));
+        let group = q.sums.iter().enumerate().fold(group, |group, (i, name)| group.doc(&format!("s{i}"), Doc::new().text("$sum", &path(name))));
+        let group = group.doc("first", Doc::new().text("$min", "$_id"));
+        let steps = [Doc::new().doc("$match", tests), Doc::new().doc("$group", group), Doc::new().doc("$sort", Doc::new().whole("first", 1))];
+        return Doc::new().text("aggregate", name).docs("pipeline", steps).doc("cursor", Doc::new()).truth("allowDiskUse", true);
+    }
     let ask = Doc::new().text("find", name).doc("filter", tests);
     let one = |ask: Doc| ask.whole("limit", 1).truth("singleBatch", true);
     if q.what == What::Any {
@@ -361,7 +376,7 @@ fn reading(q: &Question, values: &[Value]) -> Doc {
 
 /// A question without its values, for who watches the server.
 pub(crate) fn words(q: &Question) -> String {
-    if !matches!(q.what, What::Items | What::Count | What::Any) {
+    if !q.reads() {
         return name_of(q);
     }
     let open: Vec<Value> = (0..places(q)).map(|_| Value::Text("?".into())).collect();
@@ -403,7 +418,7 @@ fn changing(q: &Question, values: &[Value]) -> Doc {
         }
         What::LogOut => remove(LOGINS, the_id(), 1),
         What::CleanLogins => remove(LOGINS, Doc::new().doc("until", put(Doc::new(), "$lte", &values[0])), 0),
-        What::Items | What::Count | What::Any | What::Add => unreachable!("these give something back"),
+        What::Items | What::Count | What::Any | What::Groups | What::Add => unreachable!("these give something back"),
     }
 }
 
@@ -925,7 +940,8 @@ impl Connection {
         };
         let table = (q.what == What::Items).then_some(q.table);
         for piece in &found {
-            rows(piece, table, &mut row).ok_or_else(|| lost(&strange("an item")))?;
+            let done = if q.what == What::Groups { groups(piece, &mut row) } else { rows(piece, table, &mut row) };
+            done.ok_or_else(|| lost(&strange("an item")))?;
         }
         Ok(())
     }
@@ -1203,6 +1219,16 @@ fn in_short(pieces: &[Vec<u8>]) -> u64 {
 }
 
 /// Gives every item to `on`. Without a table, they have one number each.
+/// The rows of `What::Groups`: they are in the order that we asked.
+fn groups(piece: &[u8], on: &mut impl FnMut(&Row)) -> Option<()> {
+    for group in items(piece)? {
+        let mut cells = Vec::new();
+        each(group, |_, cell| cells.push(Some(cell)))?;
+        on(&Row(&cells));
+    }
+    Some(())
+}
+
 fn rows(piece: &[u8], table: Option<&Table>, on: &mut impl FnMut(&Row)) -> Option<()> {
     let columns = table.map_or(&[][..], |t| t.columns);
     let mut cells = Vec::new();

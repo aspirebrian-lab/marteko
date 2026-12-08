@@ -83,6 +83,26 @@ show
                 returns: Number
                     return count of pens where colour is wanted
             use Same with sql "SELECT COUNT(*) FROM pens\nWHERE colour = @wanted", linq "await db.Pens\n    .CountAsync(p => p.Colour == wanted)"
+            heading "One for every colour"
+            paragraph "group by puts everything that is the same together. The next line is select. There, group is the list of pens with that colour."
+            code with file "counts.mko"
+                type ColourCount
+                    Text colour
+                    Number pens
+                    Decimal total
+
+                answer load "/api/counts"
+                uses: ShopData
+                returns: List of ColourCount
+                    List of ColourCount counts =
+                        from pens
+                        where not sold
+                        group by colour
+                        select new ColourCount with colour colour, pens count of group, total sum of price
+                        sort by total, highest first
+                    return counts
+            use Same with sql "SELECT colour, COUNT(*) AS pens,\n  SUM(price) AS total\nFROM pens WHERE sold = 0\nGROUP BY colour\nORDER BY total DESC", linq "await db.Pens\n    .Where(p => !p.Sold)\n    .GroupBy(p => p.Colour)\n    .Select(g => new ColourCount(\n        g.Key, g.Count(),\n        g.Sum(p => p.Price)))\n    .OrderByDescending(c => c.Total)\n    .ToListAsync()"
+            paragraph "The database does the counting. You can put where, sort by and take below it: they work on what select made. So you do not need HAVING."
             heading "Is there one? Are they all?"
             code with file "any.mko"
                 answer load "/api/empty"
@@ -132,6 +152,6 @@ show
                 item "This works for SQLite, Postgres, SQL Server, MongoDB and MartekoDB. Your code stays the same."
                 item "What a visitor sends is never part of the SQL text, so nobody can put their own SQL in it."
                 item "Marteko sees which fields you search by with is, and makes the indexes."
-                item "Not there yet: group by, sum, and joining two lists in one question. Ask two questions instead."
+                item "Not there yet: joining two lists in one question. Ask two questions instead. And group by takes one field, with no highest, lowest or average yet."
             link "Next: MartekoDB" to OwnDatabase with class "next"
     use Foot

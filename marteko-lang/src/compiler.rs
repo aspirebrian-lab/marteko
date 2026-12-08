@@ -21,6 +21,7 @@ mod checks;
 mod database;
 mod fakes;
 mod generics;
+mod groups;
 pub mod index;
 mod notes;
 mod outside;
@@ -269,6 +270,8 @@ struct Compiler {
     handler: Option<FailHandler>,
     /// How many `if it fails` blocks we are inside (a bare `fail` needs one).
     in_handler: usize,
+    /// In the `select` below a `group by`.
+    group: Option<groups::Group>,
     /// How many `where` conditions (Rust closures) we are inside.
     closures: usize,
     /// Counters for unique Rust names.
@@ -2587,6 +2590,9 @@ impl Compiler {
             return err(expr, format!("`{name}` is a service, so you can only use its functions"))
                 .help(format!("write `in {name} ...` and the name of a function"));
         }
+        if let Some(e) = self.not_the_same(expr, name) {
+            return e;
+        }
         if let Some((message, help)) = self.not_used_here(name) {
             return err(expr, message).help(help);
         }
@@ -3051,6 +3057,9 @@ impl Compiler {
                 Err(self.unknown_name(expr, n))
             }
             ExprKind::Field(base, field) => {
+                if field == "sum" && let Some(sum) = self.sum_of(expr, base) {
+                    return sum;
+                }
                 if let Some(call) = self.service_call(expr, base, field, &[], want) {
                     return call;
                 }
@@ -3079,6 +3088,9 @@ impl Compiler {
                 self.method_call(expr, &bcode, (c, cargs), name, args, want)
             }
             ExprKind::Count(list) => {
+                if let Some(count) = self.counted_group(list) {
+                    return Ok(count);
+                }
                 let (code, ty) = self.place_or_value(list)?;
                 match ty {
                     Type::List(_) | Type::Text => Ok((format!("({code}.len() as i64)"), Type::Number)),
@@ -3531,6 +3543,12 @@ impl Compiler {
                         ty.rust()
                     )
                     .unwrap();
+                    item = ty;
+                    refs = false;
+                }
+                StepKind::Group(by, select) => {
+                    let (groups, ty) = self.group_step(&item, refs, by, select)?;
+                    code.push_str(&groups);
                     item = ty;
                     refs = false;
                 }

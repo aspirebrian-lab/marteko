@@ -633,9 +633,62 @@ fn tests_mean_the_same_everywhere() {
     }
 }
 
+/// Groups are the same with every kind of database, also in a unit.
+#[test]
+fn groups_are_the_same_everywhere() {
+    const KIND: Column = Column { name: "kind", kind: ColumnKind::Whole, optional: false };
+    const DONE: Column = Column { name: "done", kind: ColumnKind::Boolean, optional: false };
+    const RATE: Column = Column { name: "rate", kind: ColumnKind::Decimal, optional: false };
+    static PENS: [Table; 1] = [table(&[TEXT, KIND, DONE, RATE], &[&["text"]])];
+    const ADD: Question = Question::new(What::Add, &PENS[0]);
+    struct Pen(u64, String, i64, bool, f64);
+    impl Stored for Pen {
+        fn read(_: &Row) -> Pen {
+            unreachable!("only groups")
+        }
+        fn values(&self) -> Vec<Value<'_>> {
+            vec![self.0.value(), self.1.value(), self.2.value(), self.3.value(), self.4.value()]
+        }
+        fn id(&mut self) -> &mut u64 {
+            &mut self.0
+        }
+    }
+    const BY_TEXT: Question = Question { by: "text", sums: &["kind", "rate"], ..Question::new(What::Groups, &PENS[0]) };
+    const BY_KIND: Question = Question { by: "kind", ..Question::new(What::Groups, &PENS[0]) };
+    const BY_DONE: Question = Question {
+        tests: &[Test::Compare(Compare::MoreThan, Side::Field("kind"), Side::Given, ColumnKind::Whole)],
+        by: "done",
+        sums: &["rate"],
+        ..Question::new(What::Groups, &PENS[0])
+    };
+    for temp in each() {
+        let db = temp.open(&PENS).unwrap();
+        let texts = |db: &Database| db.groups(&BY_TEXT, &[], |r| (String::read(r, 0), i64::read(r, 1), i64::read(r, 2), f64::read(r, 3)));
+        assert_eq!(texts(&db), []);
+        let pens = [("b", 1, true, 0.5), ("a ", 2, false, 1.0), ("B", 3, true, 2.0), ("b", 1 << 40, false, 4.25), ("a", 3, true, f64::NAN), ("", 3, true, -1.0), ("a ", -5, false, 1.0)];
+        for (text, kind, done, rate) in pens {
+            db.add(&ADD, &mut Pen(0, text.into(), kind, done, rate));
+        }
+        let wanted = [("b", 2, (1 << 40) + 1, 4.75), ("a ", 2, -3, 2.0), ("B", 1, 3, 2.0), ("a", 1, 3, 0.0), ("", 1, 3, -1.0)];
+        let wanted = wanted.map(|(text, n, kinds, rates)| (text.to_string(), n, kinds, rates));
+        assert_eq!(texts(&db), wanted);
+        let kinds = db.groups(&BY_KIND, &[], |r| (i64::read(r, 0), i64::read(r, 1)));
+        assert_eq!(kinds, [(1, 1), (2, 1), (3, 3), (1 << 40, 1), (-5, 1)]);
+        let done = db.groups(&BY_DONE, &[Value::Whole(1)], |r| (bool::read(r, 0), i64::read(r, 1), f64::read(r, 2)));
+        assert_eq!(done, [(false, 2, 5.25), (true, 3, 1.0)]);
+
+        let unit = db.begin();
+        db.add(&ADD, &mut Pen(0, "new".into(), 7, true, 1.5));
+        assert_eq!(texts(&db).last(), Some(&("new".to_string(), 1, 7, 1.5)));
+        unit.end(false);
+        assert_eq!(texts(&db), wanted);
+    }
+}
+
 #[cfg(feature = "far")]
 #[test]
 fn a_lost_connection_comes_back() {
+
     for temp in each().into_iter().skip(1) {
         let db = temp.open(&NOTES).unwrap();
         add(&db, "a");

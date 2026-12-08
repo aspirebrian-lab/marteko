@@ -18,7 +18,7 @@ const WORDS = [
   "if", "else", "for each", "in", "print", "set", "to", "add", "remove", "update", "log", "log warning", "log error", "log in", "log out", "from",
   "return", "stop", "repeat", "times", "try", "at the same time", "if it fails", "if nothing", "fail",
   "check", "is", "is not", "is a", "otherwise", "and", "or", "not", "new", "with",
-  "of", "where", "sort by", "take", "skip", "select", "distinct", "find in",
+  "of", "where", "sort by", "take", "skip", "select", "distinct", "group by", "count of group", "sum of", "find in",
   "first of", "last of", "next id of", "count of", "any in", "all in", "round of", "list",
   "empty list", "contains", "starts with", "ends with", "has no items", "is empty",
   "is more than", "is less than", "is at least", "is at most", "true", "false",
