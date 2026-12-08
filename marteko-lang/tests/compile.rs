@@ -355,6 +355,21 @@ for each Boolean b in any_sold
     assert_eq!(out, "red 2\nblue 1\na2\nb1\n2\n1\n0\n3\ntrue\nfalse\n");
 }
 
+/// All new values come from what was there before.
+#[test]
+fn set_more_fields() {
+    let out = run(&format!(
+        "{PENS}
+from pens
+where colour is \"red\"
+set amount to amount + 1, sold to amount is 2, colour to \"{{colour}} {{amount}}\"
+for each Pen p in pens
+    print \"{{colour of p}}, {{amount of p}}, {{sold of p}}\"
+"
+    ));
+    assert_eq!(out, "red 2, 3, true\nblue, 1, false\nred 4, 5, false\n");
+}
+
 /// `set` and `remove` below `from`.
 #[test]
 fn change_everything_that_fits() {
@@ -447,11 +462,11 @@ fn mistakes_with_changes() {
     says("where sold\ntake 1\nremove", "`take` does not go together");
     says("where sold\nremove pen from pens", "`remove` is alone on its line here");
     says("where sold\nset solld to true", "did you mean `sold`?");
-    says("where sold
-set sold to 5", "Boolean");
+    says("where sold\nset sold to 5", "Boolean");
     says("where sold\nset sold of pens to true", "expected a field of the items here");
-    says("where price
-remove", "yes/no question");
+    says("where price\nremove", "yes/no question");
+    says("where sold\nset sold to true, sold to false", "`sold` is here twice");
+    says("where sold\nset sold to true,", "expected");
     assert!(error("Number n = 1\nfrom n\nwhere true\nremove\n").contains("needs a list"));
     assert!(error("List of Text words = empty list\nfrom words\nwhere true\nset size to 1\n").contains("has no fields"));
 }

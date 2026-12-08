@@ -519,6 +519,7 @@ fn many_at_once() {
         asked("where colour is wanted\nwhere amount is at most most\nset sold to true"),
         ["Question { tests: &[Test::Compare(Compare::Is, Field(\"colour\"), Given, Text), Test::Compare(Compare::AtMost, Field(\"amount\"), Given, Whole)], set: &[\"sold\"], ..Question::new(What::UpdateAll, &__TABLES[0])"]
     );
+    assert_eq!(asked("where true\nset sold to true, colour to wanted"), ["Question { set: &[\"sold\", \"colour\"], ..Question::new(What::UpdateAll, &__TABLES[0])"]);
     assert_eq!(asked("where true\nremove"), ["Question::new(What::RemoveAll, &__TABLES[0])"]);
     // Here Rust has to help.
     let found = asked("where colour ends with \"d\"\nremove");

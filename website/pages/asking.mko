@@ -148,7 +148,7 @@ show
                     remove pen from pens
             use Same with sql "INSERT INTO pens (colour, price, sold)\nVALUES (@colour, @price, 0);\nUPDATE pens SET sold = 1\nWHERE id = @number;\nDELETE FROM pens WHERE id = @number", linq "db.Pens.Add(pen);\npen.Sold = true;\ndb.Pens.Remove(pen);\nawait db.SaveChangesAsync();"
             heading "Change many at once"
-            paragraph "End with set or remove, and it happens to everything that fits. You do not read the pens first."
+            paragraph "End with set or remove, and it happens to everything that fits. You do not read the pens first. For more fields, use a comma: set sold to true, price to 0."
             code with file "clean.mko"
                 answer post "/api/red/sell"
                 uses: ShopData

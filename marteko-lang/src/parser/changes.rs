@@ -22,7 +22,7 @@ pub(super) fn parse_change(lines: &[Line], i: &mut usize, from: &Line) -> Result
                 *i += 1;
                 continue;
             }
-            "set" => vec![parse_set(&mut c)?],
+            "set" => parse_sets(&mut c)?,
             "remove" => {
                 c.end().map_err(|e| e.say("`remove` is alone on its line here").help("everything that fits goes, so it needs no name"))?;
                 Vec::new()
@@ -45,7 +45,23 @@ pub(super) fn parse_change(lines: &[Line], i: &mut usize, from: &Line) -> Result
         .help("end with `set sold to true` or `remove`, at the same indentation; to read a list, write the query below `List of ... =`"))
 }
 
-/// `sold to true`, after `set`.
+/// `sold to true, price to 0`, after `set`.
+fn parse_sets(c: &mut Cursor) -> Result<Vec<(String, Token, Expr)>, Error> {
+    let mut sets: Vec<(String, Token, Expr)> = Vec::new();
+    loop {
+        let set = parse_set(c)?;
+        if sets.iter().any(|(field, ..)| *field == set.0) {
+            return Err(tok_error(&set.1, format!("`{}` is here twice", set.0)).help("give every field one new value"));
+        }
+        sets.push(set);
+        if !c.eat(&Tok::Comma) {
+            break;
+        }
+    }
+    c.end()?;
+    Ok(sets)
+}
+
 fn parse_set(c: &mut Cursor) -> Result<(String, Token, Expr), Error> {
     const EXAMPLE: &str = "write the name of a field, like `set sold to true`";
     let target = c.value()?;
@@ -54,6 +70,5 @@ fn parse_set(c: &mut Cursor) -> Result<(String, Token, Expr), Error> {
     };
     c.expect_word("to")?;
     let value = c.expr()?;
-    c.end()?;
     Ok((field, target.tok, value))
 }

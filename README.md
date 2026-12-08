@@ -365,7 +365,8 @@ returns: List of Order
 
   Without `where` it is an error. For the whole list, write `where true`. When the new value is
   different for each item (`set price to price * 2`), or the database does not know the `where`
-  (`ends with`), the server reads the items first. One `set` changes one field.
+  (`ends with`), the server reads the items first. For more fields, use a
+  comma: `set sold to true, price to 0`.
 - `group by` makes one item for everything that is the same. The next line is `select`, with
   that field and `group`, the items that are in it:
 
