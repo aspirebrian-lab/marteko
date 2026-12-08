@@ -36,6 +36,7 @@ mod cloud;
 mod cloud_tests;
 #[cfg(all(test, feature = "own-azure"))]
 pub(crate) mod fake_azure;
+pub mod door;
 #[cfg(feature = "own-server")]
 mod entra;
 #[cfg(feature = "own-far")]
@@ -58,13 +59,17 @@ mod tree;
 #[cfg(feature = "own-server")]
 mod users;
 mod view;
-#[cfg(any(feature = "own-server", feature = "own-far"))]
 #[cfg_attr(not(all(feature = "own-far", feature = "own-server")), allow(dead_code))]
 pub mod wire;
 #[cfg(test)]
 mod part_tests;
 #[cfg(test)]
 mod tests;
+
+#[cfg(all(test, feature = "screen"))]
+pub(crate) fn is_free(folder: &Path) -> bool {
+    file::is_free(folder) == Ok(true)
+}
 
 pub use plan::Row;
 use part::{Load, Stop};

@@ -1,7 +1,9 @@
 //! A question for MartekoDB. The compiler makes some of them ([`Question`]), others come from
 //! another computer (`wire.rs`), and people write them as text. All of them become this.
 
-use crate::question::{Column, Compare, Most, Question, Side, Table, Test, What};
+use marteko::json::Json;
+
+use crate::question::{Column, ColumnKind, Compare, Most, Question, Side, Table, Test, Value, What};
 
 use super::state::{Field, Shape};
 
@@ -104,6 +106,33 @@ impl From<Side> for Term {
         }
     }
 }
+
+/// What someone asks in words.
+pub struct Asked {
+    pub query: Query,
+    pub values: Vec<Value<'static>>,
+    pub show: Show,
+}
+
+/// What someone gets to see of each row: the places of some values in it. The id is 0, and then
+/// come the columns. For a group it is what is the same, how many there are, and the sums.
+#[derive(Debug, PartialEq)]
+pub enum Show {
+    /// An object, with these names.
+    Fields(Vec<(String, usize)>),
+    /// Only this value.
+    One(usize),
+}
+
+/// A list, as someone who asks something in words sees it.
+pub struct Seen {
+    pub name: String,
+    /// The name, the kind, and whether it is optional.
+    pub fields: Vec<(String, ColumnKind, bool)>,
+}
+
+/// Turns words into a question. `with`: the values that someone gives with them.
+pub type Words = fn(&str, &[(String, Json)], &[Seen]) -> Result<Asked, String>;
 
 /// What a program wants a list to look like, and what it searches by.
 #[derive(Clone, Debug, PartialEq)]

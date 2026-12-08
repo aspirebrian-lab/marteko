@@ -1,0 +1,206 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; img-src data:">
+<meta name="referrer" content="no-referrer">
+<link rel="icon" href="data:,">
+<title>Data</title>
+<style>
+:root {
+  color-scheme: light dark;
+  --paper: light-dark(oklch(0.982 0.008 96), oklch(0.17 0.012 265));
+  --surface: light-dark(oklch(1 0 0), oklch(0.21 0.014 265));
+  --ink: light-dark(oklch(0.19 0.022 265), oklch(0.965 0.006 96));
+  --soft: light-dark(oklch(0.47 0.02 265), oklch(0.74 0.012 265));
+  --line: color-mix(in oklch, var(--ink) 14%, transparent);
+  --chosen: color-mix(in oklch, var(--ink) 8%, transparent);
+  --wrong: light-dark(oklch(0.5 0.19 27), oklch(0.76 0.14 27));
+  --font: "Geist", ui-sans-serif, system-ui, "Segoe UI", sans-serif;
+  --code: "Geist Mono", ui-monospace, "Cascadia Code", Menlo, monospace;
+}
+* { box-sizing: border-box; }
+body { margin: 0; height: 100dvh; display: grid; grid-template-columns: 15rem minmax(0, 1fr); background: var(--paper); color: var(--ink); font: 15px/1.45 var(--font); }
+nav { border-right: 1px solid var(--line); padding: 1.25rem 0.75rem; overflow-y: auto; }
+h1 { font-size: 17px; margin: 0 0.5rem; overflow-wrap: anywhere; }
+#environment { color: var(--soft); margin: 0 0.5rem 1rem; }
+nav button { display: flex; justify-content: space-between; gap: 0.75rem; width: 100%; padding: 0.4rem 0.5rem; border: 0; border-radius: 6px; background: none; text-align: left; }
+nav button:hover, nav button[aria-current] { background: var(--chosen); }
+nav button span:first-child { overflow-wrap: anywhere; }
+nav button span:last-child { color: var(--soft); font-variant-numeric: tabular-nums; }
+main { display: grid; grid-template-rows: auto auto minmax(0, 1fr); padding: 1.25rem; gap: 0.75rem; min-width: 0; }
+button { font: inherit; color: inherit; cursor: pointer; }
+:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+textarea { display: block; width: 100%; min-height: 6.5rem; resize: vertical; padding: 0.75rem; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: inherit; font: 14px/1.5 var(--code); tab-size: 4; }
+#bar { display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem; margin-top: 0.6rem; min-height: 2.3rem; }
+.do { padding: 0.45rem 1rem; border: 1px solid var(--ink); border-radius: 8px; background: var(--ink); color: var(--paper); }
+.do:disabled { opacity: 0.5; cursor: default; }
+.sure { background: var(--wrong); border-color: var(--wrong); }
+.no { background: none; color: inherit; border-color: var(--line); }
+#said { color: var(--soft); }
+#fields { color: var(--soft); font: 13px/1.5 var(--code); overflow-wrap: anywhere; }
+#wrong { margin: 0; white-space: pre-wrap; overflow-x: auto; color: var(--wrong); font: 14px/1.5 var(--code); }
+#found { overflow: auto; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); place-self: start; max-width: 100%; max-height: 100%; }
+table { border-collapse: collapse; }
+th, td { padding: 0.4rem 0.75rem; text-align: left; vertical-align: top; border-bottom: 1px solid var(--line); }
+tr:last-child td { border-bottom: 0; }
+th { position: sticky; top: 0; background: var(--surface); font-weight: 600; box-shadow: 0 1px var(--line); white-space: nowrap; }
+td { max-width: 28rem; overflow-wrap: anywhere; white-space: pre-wrap; }
+td.number { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+td.none { color: var(--soft); font-style: italic; }
+[hidden] { display: none !important; }
+@media (max-width: 700px) {
+  body { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); height: auto; min-height: 100dvh; }
+  nav { border-right: 0; border-bottom: 1px solid var(--line); }
+  main { padding: 1rem; }
+}
+</style>
+</head>
+<body>
+<nav aria-label="Lists">
+  <h1 id="name">Data</h1>
+  <p id="environment"></p>
+  <div id="lists"></div>
+</nav>
+<main>
+  <form id="form">
+    <textarea id="ask" spellcheck="false" autocapitalize="off" aria-label="Your question" placeholder="from pens&#10;where colour is &quot;red&quot;"></textarea>
+    <div id="bar">
+      <button class="do" id="go" title="Ctrl+Enter">Ask</button>
+      <button class="do sure" id="sure" type="button" hidden></button>
+      <button class="do no" id="no" type="button" hidden>Cancel</button>
+      <span id="said" role="status"></span>
+    </div>
+  </form>
+  <div>
+    <div id="fields"></div>
+    <pre id="wrong" role="alert" hidden></pre>
+  </div>
+  <div id="found" tabindex="0" aria-label="What was found" hidden></div>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+// A reload must still work, and the key does not have to stay in the address.
+let key = location.hash.slice(1);
+try {
+  if (key) sessionStorage.setItem("key", key); else key = sessionStorage.getItem("key") || "";
+} catch {}
+history.replaceState(null, "", "/");
+
+let lists = [], busy = false;
+
+async function call(path, body) {
+  let answer;
+  try {
+    answer = await fetch(path, { method: body ? "POST" : "GET", headers: { Authorization: "Bearer " + key }, body: body && JSON.stringify(body) });
+  } catch {
+    throw new Error("`marteko data` does not run any more. Start it again.");
+  }
+  const said = await answer.json();
+  if (!answer.ok) throw new Error(said.error);
+  return said;
+}
+
+function make(tag, text, className) {
+  const made = document.createElement(tag);
+  if (text !== undefined) made.textContent = text;
+  if (className) made.className = className;
+  return made;
+}
+
+const items = n => n.toLocaleString("en") + (n === 1 ? " item" : " items");
+
+function wrong(e) {
+  $("wrong").textContent = e ? e.message : "";
+  $("wrong").hidden = !e;
+}
+
+// The words are different now, so the yes was for something else.
+function calm() {
+  $("sure").hidden = $("no").hidden = true;
+  $("go").hidden = false;
+}
+
+async function showLists() {
+  const all = await call("/lists");
+  document.title = $("name").textContent = all.name;
+  $("environment").textContent = all.environment;
+  lists = all.lists;
+  $("lists").replaceChildren(...lists.map(list => {
+    const button = make("button");
+    button.type = "button";
+    button.append(make("span", list.name), make("span", list.count === null ? "not there yet" : list.count.toLocaleString("en")));
+    button.onclick = () => { $("ask").value = "from " + list.name; calm(); ask(); };
+    return button;
+  }));
+}
+
+function mark() {
+  const words = $("ask").value.split(/\W+/);
+  const at = lists.findIndex(list => words.includes(list.name));
+  [...$("lists").children].forEach((button, i) => i === at ? button.setAttribute("aria-current", "true") : button.removeAttribute("aria-current"));
+  $("fields").textContent = at < 0 ? "" : ["id", ...lists[at].fields.map(f => f.name + ": " + f.kind)].join(", ");
+}
+
+function show(found) {
+  const head = make("tr"), body = make("tbody");
+  head.append(...found.columns.map(name => make("th", name)));
+  for (const row of found.rows) {
+    const line = make("tr");
+    line.append(...row.map(value => value === null ? make("td", "nothing", "none") : make("td", String(value), typeof value === "number" ? "number" : "")));
+    body.append(line);
+  }
+  const table = make("table"), top = make("thead");
+  top.append(head);
+  table.append(top, body);
+  $("found").replaceChildren(table);
+  $("found").hidden = false;
+  $("said").textContent = (found.more ? "The first " + items(found.rows.length) : found.rows.length === 1 ? "1 row" : found.rows.length.toLocaleString("en") + " rows") + " in " + found.ms + " ms";
+}
+
+async function ask(sure = false) {
+  if (busy) return;
+  busy = $("go").disabled = $("sure").disabled = true;
+  wrong();
+  mark();
+  const words = $("ask").value;
+  try {
+    const said = await call("/ask", { ask: words, sure });
+    if (said.rows) {
+      show(said);
+    } else if (said.change) {
+      const verb = { add: "Add", change: "Change", remove: "Remove" }[said.change];
+      $("said").textContent = said.count ? "This cannot be undone." : "Nothing fits, so nothing would change.";
+      if (said.count && words === $("ask").value) {
+        $("sure").textContent = verb + " " + items(said.count) + ({ add: " to ", change: " in ", remove: " from " }[said.change]) + said.list;
+        $("sure").hidden = $("no").hidden = false;
+        $("go").hidden = true;
+      }
+    } else {
+      calm();
+      $("found").hidden = true;
+      $("said").textContent = { add: "Added ", change: "Changed ", remove: "Removed " }[said.done] + items(said.count) + ".";
+      await showLists();
+      mark();
+    }
+  } catch (e) {
+    calm();
+    $("said").textContent = "";
+    wrong(e);
+  }
+  busy = $("go").disabled = $("sure").disabled = false;
+}
+
+$("form").onsubmit = e => { e.preventDefault(); ask(); };
+$("sure").onclick = () => ask(true);
+$("no").onclick = () => { calm(); $("said").textContent = ""; };
+$("ask").oninput = () => { calm(); $("said").textContent = ""; };
+$("ask").onkeydown = e => {
+  // Never the second click.
+  if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); if (!$("go").hidden) ask(); }
+};
+showLists().then(() => { if (lists.length) $("lists").firstChild.click(); }, wrong);
+</script>
+</body>
+</html>

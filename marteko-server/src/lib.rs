@@ -77,6 +77,8 @@ mod pool;
 #[cfg(feature = "postgres")]
 mod postgres;
 mod rules;
+#[cfg(feature = "screen")]
+mod screen;
 #[cfg(any(feature = "postgres", feature = "mongodb"))]
 mod scram;
 mod settings;
@@ -142,18 +144,25 @@ pub use place::Place;
 pub use own::backup::Backups;
 #[cfg(any(windows, feature = "database"))]
 pub use tool::tool;
+#[cfg(feature = "screen")]
+pub use screen::screen;
 pub use settings::{Secret, Setting, SettingType, Settings};
 #[cfg(any(windows, feature = "database"))]
 pub use link::Row;
-/// MartekoDB as a server.
-#[cfg(feature = "own-server")]
+/// MartekoDB as a server, and what people ask it in words.
+#[cfg(feature = "own")]
 pub mod martekodb {
-    pub use crate::http::{allow_body, listen};
-    pub use crate::clock::When;
-    pub use crate::own::backup::{Backups, Keeper};
-    pub use crate::own::host::{Asked, Home, Host, Seen, Show, Words};
-    pub use crate::own::query::{Query, Term, Want};
+    pub use crate::own::query::{Asked, Query, Seen, Show, Term, Want, Words};
     pub use crate::own::wire::kind_name;
+    #[cfg(feature = "own-server")]
+    pub use server::*;
+    #[cfg(feature = "own-server")]
+    mod server {
+        pub use crate::http::{allow_body, listen};
+        pub use crate::clock::When;
+        pub use crate::own::backup::{Backups, Keeper};
+        pub use crate::own::host::{Home, Host};
+    }
 }
 #[cfg(any(windows, feature = "database"))]
 pub use question::{Column, ColumnKind, Compare, Most, Question, Side, Table, Test, Value, What};

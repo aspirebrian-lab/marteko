@@ -151,6 +151,20 @@ impl Question {
     }
 }
 
+impl Value<'_> {
+    /// The same, without who gave it.
+    #[cfg(feature = "screen")]
+    pub(crate) fn kept(self) -> Value<'static> {
+        match self {
+            Value::Null => Value::Null,
+            Value::Whole(n) => Value::Whole(n),
+            Value::Real(n) => Value::Real(n),
+            Value::Boolean(b) => Value::Boolean(b),
+            Value::Text(text) => Value::Text(text.into_owned().into()),
+        }
+    }
+}
+
 /// Something that goes into the database.
 #[derive(Debug, PartialEq)]
 pub enum Value<'a> {

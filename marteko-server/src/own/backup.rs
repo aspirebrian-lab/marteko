@@ -19,12 +19,14 @@ use super::part::Load;
 use super::query::Look;
 use super::record;
 use super::state::{Change, State};
-use super::{Connection, Log, Store, look, text};
+use super::{Connection, Log, Store, door, look, text};
 use crate::clock::{Moment, When, daily, repeat};
 use crate::log::{self, Level};
 
 const START: &[u8] = b"Marteko backup 1\n";
 const END: &str = "backup";
+/// Of the files that two programs leave for each other.
+const NAME: &str = "backup";
 /// About how much goes into one record.
 const RECORD: usize = 2 << 20;
 /// How much is read or sent at once.
@@ -317,7 +319,9 @@ pub fn of_folder(folder: &Path, to: &Path) -> Result<u64, String> {
         return Err(there_already(to));
     }
     if !file::is_free(folder)? {
-        return ask(folder, to);
+        let to = std::path::absolute(to).map_err(at(to))?;
+        let said = ask(folder, NAME, to.to_str().ok_or("this name has strange letters")?)?;
+        return said.parse().map_err(|_| said);
     }
     let (log, state) = file::Log::open(folder, file::Limits::of_this_computer(None))?;
     // The parts must not go while we read them.
@@ -333,23 +337,27 @@ pub fn there_already(to: &Path) -> String {
 
 /// How someone asks a program that runs: a file in the folder of the database. Whoever can
 /// write there, can do everything with the data already.
-const ASK: &str = "backup.ask";
-const SAID: &str = "backup.said";
-
-fn ask(folder: &Path, to: &Path) -> Result<u64, String> {
+pub(super) fn ask(folder: &Path, name: &str, words: &str) -> Result<String, String> {
     use std::time::Instant;
-    let to = std::path::absolute(to).map_err(at(to))?;
-    let (question, answer) = (folder.join(ASK), folder.join(SAID));
+    let (question, answer) = (folder.join(format!("{name}.ask")), folder.join(format!("{name}.said")));
     let _ = remove_file(&answer);
-    let making = folder.join(format!("{ASK}.new"));
-    std::fs::write(&making, to.to_str().ok_or("this name has strange letters")?).map_err(at(&making))?;
+    let making = folder.join(format!("{name}.ask.new"));
+    let mut file = OpenOptions::new();
+    file.create(true).truncate(true).write(true);
+    // There is a key in it.
+    #[cfg(unix)]
+    if name == door::NAME {
+        let _ = remove_file(&making);
+        std::os::unix::fs::OpenOptionsExt::mode(&mut file, 0o600);
+    }
+    file.open(&making).and_then(|mut f| f.write_all(words.as_bytes())).map_err(at(&making))?;
     rename(&making, &question).map_err(at(&question))?;
     let until = Instant::now() + Duration::from_secs(30);
     loop {
         std::thread::sleep(Duration::from_millis(50));
         if let Ok(said) = std::fs::read_to_string(&answer) {
             let _ = remove_file(&answer);
-            return said.parse().map_err(|_| said);
+            return Ok(said);
         }
         if Instant::now() > until {
             // Nobody took the question, or whoever did is gone.
@@ -357,29 +365,37 @@ fn ask(folder: &Path, to: &Path) -> Result<u64, String> {
                 return Err("a program uses the database, and it does not answer. Is it made with an older version of Marteko?".into());
             }
             if file::is_free(folder)? && !answer.exists() {
-                return Err("the program that uses the database stopped, so there is no backup".into());
+                return Err("the program that uses the database stopped before it answered".into());
             }
         }
     }
 }
 
-/// Once a second: does someone ask for a copy? Another thread makes it.
+/// Once a second: does someone ask for something?
 pub(super) fn listen(folder: &Path, store: &Arc<Store>) {
-    let question = folder.join(ASK);
-    let Ok(to) = std::fs::read_to_string(&question) else { return };
-    if remove_file(&question).is_err() {
-        return;
-    }
-    // Not the store itself: a server can close that meanwhile, for new lists.
-    let (mut snapshot, folder) = (Snapshot::of(store), folder.to_path_buf());
-    let work = move || {
-        let to = PathBuf::from(to);
-        let done = Place::File(to.clone()).write(&mut || snapshot.next()).and_then(|size| size.ok_or_else(|| there_already(&to)));
-        let said = done.map_or_else(|e| e, |size| size.to_string());
-        let making = folder.join(format!("{SAID}.new"));
-        let _ = std::fs::write(&making, said).and_then(|()| rename(&making, folder.join(SAID)));
+    let asked = |name: &str| {
+        let question = folder.join(format!("{name}.ask"));
+        let words = std::fs::read_to_string(&question).ok()?;
+        remove_file(&question).ok().map(|()| words)
     };
-    let _ = std::thread::Builder::new().name("marteko backup".into()).spawn(work);
+    if let Some(key) = asked(door::NAME) {
+        say(folder, door::NAME, &door::open(key, store).unwrap_or_else(|e| e));
+    }
+    if let Some(to) = asked(NAME) {
+        // Not the store itself: a server can close that meanwhile, for new lists.
+        let (mut snapshot, folder) = (Snapshot::of(store), folder.to_path_buf());
+        let work = move || {
+            let to = PathBuf::from(to);
+            let done = Place::File(to.clone()).write(&mut || snapshot.next()).and_then(|size| size.ok_or_else(|| there_already(&to)));
+            say(&folder, NAME, &done.map_or_else(|e| e, |size| size.to_string()));
+        };
+        let _ = std::thread::Builder::new().name("marteko backup".into()).spawn(work);
+    }
+}
+
+fn say(folder: &Path, name: &str, words: &str) {
+    let making = folder.join(format!("{name}.said.new"));
+    let _ = std::fs::write(&making, words).and_then(|()| rename(&making, folder.join(format!("{name}.said"))));
 }
 
 /// What happened when a copy was put back.
@@ -446,14 +462,21 @@ fn free_name(name: &dyn Fn(&str) -> PathBuf) -> PathBuf {
     std::iter::once(name("")).chain(more).find(|path| !path.exists()).expect("there is always a next one")
 }
 
+/// Whoever only looks must not make an empty one.
+#[cfg(feature = "own-azure")]
+pub fn is_in_azure(address: &str, name: &str) -> Result<(), String> {
+    match super::blob::Container::new(address, name)?.names().map_err(super::blob::No::text)?.is_empty() {
+        true => Err("there is no database at this address yet".into()),
+        false => Ok(()),
+    }
+}
+
 /// A copy of the database at this address in Azure.
 #[cfg(feature = "own-azure")]
 pub fn of_azure(address: &str, name: &str) -> Result<Snapshot, String> {
     use super::blob::{Container, No};
+    is_in_azure(address, name)?;
     let container = Container::new(address, name)?;
-    if container.names().map_err(No::text)?.is_empty() {
-        return Err("there is no database at this address yet".into());
-    }
     let (_, state) = super::cloud::Talker::open(container, super::cloud::Log::new(), super::cloud::LIMITS).map_err(No::text)?;
     Ok(Snapshot::new(state))
 }

@@ -36,7 +36,7 @@ fn at_once(list: &'static Table) -> &'static Question {
     Box::leak(Box::new(Question { tests: AFTER, most: Most::Given, ..Question::new(What::Items, list) }))
 }
 
-fn cell(row: &Row, i: usize, kind: ColumnKind) -> Value<'static> {
+pub(crate) fn cell(row: &Row, i: usize, kind: ColumnKind) -> Value<'static> {
     match kind {
         _ if row.is_null(i) => Value::Null,
         ColumnKind::Whole => Value::Whole(row.whole(i)),

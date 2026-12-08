@@ -474,16 +474,18 @@ pub enum Row<'a> {
 }
 
 impl Row<'_> {
-    /// How many cells there are, and each of them.
-    #[cfg(feature = "own-server")]
-    pub(super) fn write(&self, out: &mut Vec<u8>) {
-        let count = match self {
+    pub(super) fn len(&self) -> usize {
+        match self {
             Row::Number(_) => 1,
             Row::Group(cells) => cells.len(),
             Row::Item(_, columns) => 1 + columns.len(),
-        };
-        super::record::number(out, count as u64);
-        (0..count).for_each(|i| super::record::view(out, self.view(i)));
+        }
+    }
+
+    /// How many cells there are, and each of them.
+    #[cfg(feature = "own-server")]
+    pub(super) fn write(&self, out: &mut Vec<u8>) {
+        super::wire::values(out, (0..self.len()).map(|i| self.view(i)));
     }
 
     pub(super) fn view(&self, i: usize) -> View<'_> {

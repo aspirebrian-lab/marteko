@@ -441,6 +441,17 @@ impl Database {
         Ok(Database(Arc::new(Inner { dialect: Dialect::Marteko, from: From::Own(store) })))
     }
 
+    #[cfg(feature = "screen")]
+    pub(crate) fn dialect(&self) -> Dialect {
+        self.0.dialect
+    }
+
+    /// When it is a MartekoDB in this program.
+    #[cfg(feature = "screen")]
+    pub(crate) fn own_store(&self) -> Option<&Arc<own::Store>> {
+        if let From::Own(store) = &self.0.from { Some(store) } else { None }
+    }
+
     /// For one use, or for a unit. Waits when others have all of them.
     pub(crate) fn take(&self, writes: bool) -> Done<Link> {
         match &self.0.from {

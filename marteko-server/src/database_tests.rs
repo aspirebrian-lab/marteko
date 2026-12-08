@@ -1202,3 +1202,133 @@ fn files_that_others_made() {
     // Nothing of what was wrong is in it.
     assert_eq!(texts(&db).len(), 4);
 }
+
+// ----------------------------------------------------------------------
+// `marteko data`
+// ----------------------------------------------------------------------
+
+#[cfg(feature = "screen")]
+mod screen {
+    use super::*;
+    use crate::http::Request;
+    use crate::own::door::Folder;
+    use crate::own::query::{Asked, Query, Seen, Show, Term, Want};
+    use crate::screen::{Screen, Source};
+
+    /// Stands in for the Marteko language: `martekodb` has tests for that.
+    fn words(words: &str, _: &[(String, marteko::json::Json)], lists: &[Seen]) -> Result<Asked, String> {
+        let all: Vec<String> = lists[0].fields.iter().map(|f| f.0.clone()).collect();
+        let fields = |names: &[(&str, usize)]| Show::Fields(names.iter().map(|(n, at)| (n.to_string(), *at)).collect());
+        let compare = |how, field: &str| Want::Compare(how, Term::Field(field.into()), Term::Given);
+        let items = Query { columns: all.clone(), ..Query::new(What::Items, "notes") };
+        let few = compare(Compare::AtMost, "stars");
+        let text = |text: &str| Value::Text(text.to_string().into());
+        let (query, values, show) = match words {
+            "all" => (items, vec![], fields(&[("id", 0), ("text", 1), ("stars", 2)])),
+            "stars" => (Query { columns: vec!["stars".into()], skip: true, ..items }, vec![Value::Whole(1)], Show::One(1)),
+            "few" => (Query { tests: vec![few], sort: Some(("text".into(), true)), most: Most::One, ..items }, vec![Value::Whole(2)], fields(&[("text", 1)])),
+            "not" => (Query { tests: vec![Want::Not(Box::new(compare(Compare::Is, "text")))], ..Query::new(What::Count, "notes") }, vec![text("a")], fields(&[])),
+            "any" => (Query { tests: vec![compare(Compare::Is, "text")], ..Query::new(What::Any, "notes") }, vec![text("b")], fields(&[])),
+            "groups" => (Query { by: "text".into(), sums: vec!["stars".into()], ..Query::new(What::Groups, "notes") }, vec![], fields(&[("text", 0), ("sum", 2), ("count", 1)])),
+            "add" => (Query { columns: all, ..Query::new(What::Add, "notes") }, vec![Value::Null, text("c"), Value::Null], fields(&[])),
+            "change" => (Query { set: vec!["stars".into()], tests: vec![few], ..Query::new(What::UpdateAll, "notes") }, vec![Value::Whole(0), Value::Whole(2)], fields(&[])),
+            "remove" => (Query { tests: vec![compare(Compare::Is, "text")], ..Query::new(What::RemoveAll, "notes") }, vec![text("a")], fields(&[])),
+            _ => return Err("not a question".into()),
+        };
+        Ok(Asked { query, values, show })
+    }
+
+    const KEY: &str = "right";
+
+    fn say(screen: &Screen, key: &str, method: &str, path: &str, body: &str) -> (u16, String) {
+        let mut request = Request::new(method, path, body);
+        request.authorization = format!("Bearer {key}");
+        let r = screen.respond(&request, KEY);
+        (r.status, String::from_utf8(r.body).unwrap())
+    }
+
+    /// Without how long it took.
+    fn ask(screen: &Screen, words: &str, sure: bool) -> String {
+        let (status, said) = say(screen, KEY, "POST", "/ask", &format!("{{\"ask\":\"{words}\",\"sure\":{sure}}}"));
+        assert_eq!(status, 200, "{words}: {said}");
+        said.split(",\"ms\"").next().unwrap().into()
+    }
+
+    fn fill(db: &Database) {
+        for (text, stars) in [("a", Some(1)), ("b", Some(2)), ("a", Some(5)), ("b", None)] {
+            db.add(&ADD, &mut Note { id: 0, text: text.into(), stars });
+        }
+    }
+
+    fn look(screen: &Screen) {
+        assert_eq!(ask(screen, "all", false), r#"{"columns":["id","text","stars"],"rows":[[1,"a",1],[2,"b",2],[3,"a",5],[4,"b",null]],"more":false"#);
+        assert_eq!(ask(screen, "stars", false), r#"{"columns":["value"],"rows":[[2],[5],[null]],"more":false"#);
+        assert_eq!(ask(screen, "few", false), r#"{"columns":["text"],"rows":[["b"]],"more":false"#);
+        assert_eq!(ask(screen, "not", false), r#"{"columns":["count"],"rows":[[2]],"more":false"#);
+        assert_eq!(ask(screen, "any", false), r#"{"columns":["any"],"rows":[[true]],"more":false"#);
+        assert_eq!(ask(screen, "groups", false), r#"{"columns":["text","sum","count"],"rows":[["a",6,2],["b",2,2]],"more":false"#);
+    }
+
+    fn change(screen: &Screen) {
+        assert_eq!(ask(screen, "change", false), r#"{"change":"change","list":"notes","count":2}"#);
+        assert_eq!(ask(screen, "remove", false), r#"{"change":"remove","list":"notes","count":2}"#);
+        assert_eq!(ask(screen, "add", false), r#"{"change":"add","list":"notes","count":1}"#);
+        // Nothing happened yet.
+        look(screen);
+        assert_eq!(ask(screen, "change", true), r#"{"done":"change","list":"notes","count":2}"#);
+        assert_eq!(ask(screen, "remove", true), r#"{"done":"remove","list":"notes","count":2}"#);
+        assert_eq!(ask(screen, "add", true), r#"{"done":"add","list":"notes","count":1}"#);
+        assert_eq!(ask(screen, "all", false), r#"{"columns":["id","text","stars"],"rows":[[2,"b",0],[4,"b",null],[5,"c",null]],"more":false"#);
+        assert!(say(screen, KEY, "GET", "/lists", "").1.ends_with(r#""lists":[{"name":"notes","fields":[{"name":"text","kind":"Text"},{"name":"stars","kind":"optional Whole Number"}],"count":3}]}"#));
+    }
+
+    #[test]
+    fn every_database() {
+        for temp in each() {
+            fill(&temp.open(&NOTES).unwrap());
+            let db = temp.open(&[]).unwrap();
+            let screen = Screen::new("ShopData", &NOTES, words, Source::Database(db));
+            change(&screen);
+            drop(screen);
+            assert_eq!(texts(&temp.open(&NOTES).unwrap()), ["b", "b", "c"]);
+        }
+    }
+
+    #[test]
+    fn while_the_app_runs_and_after_that() {
+        let temp = Temp::own();
+        let Temp::Own(folder) = &temp else { unreachable!() };
+        assert!(Folder::new(folder).is_err());
+        let app = temp.open(&NOTES).unwrap();
+        fill(&app);
+        let screen = Screen::new("ShopData", &NOTES, words, Source::Folder(Folder::new(folder).unwrap()));
+        look(&screen);
+        add(&app, "d");
+        assert!(ask(&screen, "all", false).contains("[5,\"d\",null]"));
+        app.change(&REMOVE, &[Value::Whole(5)]);
+        // The app stops, and starts again.
+        drop(app);
+        while !crate::own::is_free(folder) {
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        look(&screen);
+        let app = temp.open(&NOTES).unwrap();
+        look(&screen);
+        assert_eq!(ask(&screen, "remove", true), r#"{"done":"remove","list":"notes","count":2}"#);
+        assert_eq!(texts(&app), ["b", "b"]);
+    }
+
+    #[test]
+    fn only_who_has_the_key() {
+        let screen = Screen::new("ShopData", &NOTES, words, Source::Database(Database::in_memory(&NOTES)));
+        for key in ["", "wrong", "righ", "rightt"] {
+            assert_eq!(say(&screen, key, "POST", "/ask", "{\"ask\":\"all\"}").0, 401);
+            assert_eq!(say(&screen, key, "GET", "/lists", "").0, 401);
+        }
+        let (status, page) = say(&screen, "", "GET", "/", "");
+        assert!(status == 200 && !page.contains("notes"));
+        for body in ["", "x", "{}", "{\"ask\":5}", "{\"ask\":\"what\"}"] {
+            assert_eq!(say(&screen, KEY, "POST", "/ask", body).0, 400);
+        }
+    }
+}

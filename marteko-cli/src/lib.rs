@@ -11,6 +11,7 @@
 //! marteko restore      put that copy back
 //! marteko export       write every list to a file that others can read
 //! marteko import       put such files in a database, of any kind
+//! marteko data         look at the data in your browser
 //! ```
 //!
 //! Install it once from the Marteko folder: `cargo install --path marteko-cli`.
@@ -42,6 +43,7 @@ Usage:
   marteko test          Run every `test` in this folder (or: marteko test <folder>)
   marteko publish <file>   Make a container image for Linux, without Docker (--arm: for ARM)
   marteko publish <file> to <address>   The same, and send it: shop.azurecr.io/shop:1
+  marteko data          See the data of this program in your browser, and ask it something
   marteko backup to <file>   Copy everything in the MartekoDB of this program, also while it runs
   marteko restore <file>   Put that copy back. The old data stays, under another name
   marteko export to <folder>   Write every list of any database to a JSON file (as csv: to a CSV file)
@@ -54,7 +56,7 @@ Usage:
 `mko` is the same command, with less to type.
 
 Run `marteko dev` and `marteko build` inside an app folder (where Marteko.toml is), and
-`marteko backup`, `restore`, `export` and `import` in the folder of a server. MARTEKO_ENV says which environment.";
+`marteko data`, `backup`, `restore`, `export` and `import` in the folder of a server. MARTEKO_ENV says which environment.";
 
 pub fn main() -> ExitCode {
     if let Some(done) = linux::play() {
@@ -88,7 +90,8 @@ pub fn main() -> ExitCode {
             Err("Write it like `marteko export to shop-data`, or `marteko export to shop-data as csv`".into())
         }
         Some("import") if args.len() != 3 || args[1] != "from" => Err("Write it like `marteko import from shop-data`".into()),
-        Some("backup" | "restore" | "export" | "import") => lang::tool(&args),
+        Some("data") if args.len() != 1 => Err("Write only `marteko data`, in the folder of a server".into()),
+        Some("data" | "backup" | "restore" | "export" | "import") => lang::tool(&args),
         Some("test") => lang::test(args.get(1).map_or(".", String::as_str)),
         Some(cmd @ ("run" | "check" | "rust")) => match args.get(1) {
             Some(file) => match cmd {

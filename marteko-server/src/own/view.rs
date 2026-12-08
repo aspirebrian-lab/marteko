@@ -8,6 +8,12 @@ use super::record::Reader;
 use super::state::{Cell, Item};
 use crate::question::Value;
 
+impl<'a> From<&'a Value<'_>> for View<'a> {
+    fn from(value: &'a Value) -> View<'a> {
+        View::given(value)
+    }
+}
+
 #[derive(Clone, Copy, Debug)]
 pub(super) enum View<'a> {
     Null,
@@ -45,6 +51,16 @@ impl<'a> View<'a> {
             View::Real(n) => Cell::Real(n),
             View::Boolean(b) => Cell::Boolean(b),
             View::Text(text) => Cell::Text(text.into()),
+        }
+    }
+
+    pub fn value(self) -> Value<'static> {
+        match self {
+            View::Null => Value::Null,
+            View::Whole(n) => Value::Whole(n),
+            View::Real(n) => Value::Real(n),
+            View::Boolean(b) => Value::Boolean(b),
+            View::Text(text) => Value::Text(text.to_string().into()),
         }
     }
 

@@ -33,6 +33,8 @@ postgres = ["far", "dep:aws-lc-rs"]
 sqlserver = ["far"]
 mongodb = ["far", "dep:aws-lc-rs"]
 own = ["database"]
+# The page of `marteko data`.
+screen = ["own"]
 # MartekoDB on another computer.
 own-far = ["own", "far", "azure"]
 # Being that other computer.

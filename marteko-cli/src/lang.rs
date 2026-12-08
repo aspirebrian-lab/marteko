@@ -296,6 +296,15 @@ pub fn find_start(path: &Path) -> Result<std::path::PathBuf, String> {
     Ok(start_file(&file, &|p| std::fs::read_to_string(p)))
 }
 
+/// What comes after the name of the program that looks at its own data.
+const DATA: &str = "-data";
+
+/// The page of `marteko data` reads the Marteko language, so it needs more than a server.
+fn with_screen(mut compiled: marteko_lang::compiler::Compiled) -> marteko_lang::compiler::Compiled {
+    compiled.rust = compiled.rust.replacen("    ::marteko_server::tool(", "    ::martekodb::tool(", 1);
+    compiled
+}
+
 /// `marteko backup to shop.backup`: the program in this folder does it itself. It has another
 /// name than in `marteko run`, because that one can run now.
 pub fn tool(words: &[String]) -> Result<(), String> {
@@ -305,7 +314,8 @@ pub fn tool(words: &[String]) -> Result<(), String> {
     if !compiled.database {
         return Err("The program in this folder has no database".into());
     }
-    match build_and_run(&start, "-data", &compiled, words)?.success() {
+    let compiled = with_screen(compiled);
+    match build_and_run(&start, DATA, &compiled, words)?.success() {
         true => Ok(()),
         // It said itself what is wrong.
         false => std::process::exit(1),
@@ -392,7 +402,12 @@ pub fn make_project(
                 ("telemetry", telemetry),
             ];
             let features: Vec<&str> = features.iter().filter(|(_, on)| *on).map(|(f, _)| *f).collect();
-            format!("marteko-server = {{ path = '{}', features = {features:?} }}\n", server.display())
+            let screen = if suffix == DATA {
+                format!("martekodb = {{ path = '{}', default-features = false, features = [\"screen\"] }}\n", framework.with_file_name("martekodb").display())
+            } else {
+                String::new()
+            };
+            format!("marteko-server = {{ path = '{}', features = {features:?} }}\n{screen}", server.display())
         } else {
             String::new()
         };

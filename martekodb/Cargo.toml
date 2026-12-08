@@ -5,7 +5,18 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 
+[[bin]]
+name = "martekodb"
+path = "src/main.rs"
+required-features = ["server"]
+
+[features]
+default = ["server"]
+server = ["marteko-server/own-server"]
+# `marteko data`
+screen = ["marteko-server/screen"]
+
 [dependencies]
 marteko = { path = "../marteko" }
 marteko-lang = { path = "../marteko-lang" }
-marteko-server = { path = "../marteko-server", features = ["own-server"] }
+marteko-server = { path = "../marteko-server", features = ["own"] }

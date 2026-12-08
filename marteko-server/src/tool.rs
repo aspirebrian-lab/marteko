@@ -61,12 +61,18 @@ fn export(name: &str, lists: &'static [Table], place: &Place, folder: &Path, csv
         let db = Database::open_own(&copy.0, &lists_without(lists, &|_| true), None).map_err(|e| e.text)?;
         return moves::export(&db, lists, folder, csv);
     }
+    is_there(name, place)?;
+    // Without lists, nothing there changes.
+    moves::export(&Database::open(name, &[], place), lists, folder, csv)
+}
+
+/// Whoever only looks must not make an empty one.
+pub(crate) fn is_there(name: &str, place: &Place) -> Result<(), String> {
     let file = Path::new(&std::env::var("MARTEKO_DATA").unwrap_or_default()).join(format!("{name}.db"));
     if matches!(place, Place::Sqlite) && !file.exists() {
         return Err(format!("there is no database at {} yet", file.display()));
     }
-    // Without lists, nothing there changes.
-    moves::export(&Database::open(name, &[], place), lists, folder, csv)
+    Ok(())
 }
 
 fn import(name: &str, lists: &'static [Table], place: &Place, folder: &Path) -> Result<String, String> {

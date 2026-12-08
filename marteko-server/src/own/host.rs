@@ -15,8 +15,6 @@ use std::rc::Rc;
 use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use marteko::json::Json;
-
 use crate::database::{ALONE_AFTER, MAX_TRIES};
 use crate::http::{Request, Response};
 use crate::link::{Done, Trouble};
@@ -27,6 +25,7 @@ use crate::question::{ColumnKind, Value, What};
 use super::entra::Entra;
 use super::plan::Plan;
 use super::query::{Look, Query};
+pub use super::query::{Asked, Seen, Show, Words};
 use super::record::{self, Reader, number, text};
 use super::state::{Field, Shape, State};
 use super::users::{self, Rights, User};
@@ -57,33 +56,6 @@ pub enum Home {
     /// The address of a container in Azure Blob Storage.
     Azure(String),
 }
-
-/// What someone asks in words, for the server.
-pub struct Asked {
-    pub query: Query,
-    pub values: Vec<Value<'static>>,
-    pub show: Show,
-}
-
-/// What someone gets to see of each row: the places of some values in it. The id is 0, and then
-/// come the columns. For a group it is what is the same, how many there are, and the sums.
-#[derive(Debug, PartialEq)]
-pub enum Show {
-    /// An object, with these names.
-    Fields(Vec<(String, usize)>),
-    /// Only this value.
-    One(usize),
-}
-
-/// A list, as someone who asks something in words sees it.
-pub struct Seen {
-    pub name: String,
-    /// The name, the kind, and whether it is optional.
-    pub fields: Vec<(String, ColumnKind, bool)>,
-}
-
-/// Turns words into a question. `with`: the values that someone gives with them.
-pub type Words = fn(&str, &[(String, Json)], &[Seen]) -> Result<Asked, String>;
 
 /// Why someone does not get an answer.
 #[derive(Debug)]

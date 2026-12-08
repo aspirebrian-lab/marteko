@@ -519,15 +519,20 @@ pub fn listen(
         println!("Press Ctrl+C to stop.");
     }
 
+    #[cfg(not(windows))]
+    crate::stop::listen().map_err(|e| format!("The server cannot start: {e}"))?;
+    run_on(&listener, Box::new(respond))
+}
+
+/// Answers whoever comes here, forever.
+pub(crate) fn run_on(listener: &TcpListener, respond: Box<Respond>) -> Result<(), String> {
     #[cfg(windows)]
     use crate::shared::run;
     #[cfg(target_os = "linux")]
     use crate::crew::run;
     #[cfg(not(any(windows, target_os = "linux")))]
     use crate::threads::run;
-    #[cfg(not(windows))]
-    crate::stop::listen().map_err(|e| format!("The server cannot start: {e}"))?;
-    run(&listener, Box::new(respond)).map_err(|e| format!("The server cannot start: {e}"))
+    run(listener, respond).map_err(|e| format!("The server cannot start: {e}"))
 }
 
 /// Counts the open connections.

@@ -1,10 +1,9 @@
 //! MartekoDB as a server. See `marteko-server/src/own/host.rs` for what it does.
 
-mod words;
-
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use martekodb::words;
 use marteko_server::martekodb::{Backups, Home, Host, Keeper, When, allow_body, listen};
 
 const HELP: &str = "martekodb          starts the database
