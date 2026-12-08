@@ -9,11 +9,15 @@ marteko build    # makes dist/, with an HTML file for every page
 
 - `pages/`: every page, with its address on the first line
 - `parts/`: the menu with the search field, the top, the foot, and what moves on the front page
-- `public/`: the styles, the icon, the graphs of `benchmarks/`, and `staticwebapp.config.json` for Azure Static Web Apps
+- `public/`: the styles, the icon, and the graphs of `benchmarks/`
 
 A new page also needs a line in `parts/menu.mko`: in the menu, and in the list to search.
 
 ## Live on Azure
+
+`marteko build` writes `dist/staticwebapp.config.json` with the WebAssembly MIME type, security
+headers, and a rewrite to `404.html` if that page exists. Put your own `staticwebapp.config.json`
+in `public/` to replace the defaults.
 
 ```powershell
 winget install Microsoft.AzureCLI

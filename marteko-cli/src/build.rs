@@ -1,9 +1,35 @@
 //! Compiling the app to WebAssembly, and `marteko build`.
 
 use std::io::{BufRead, BufReader, Write};
+use std::path::Path;
 use std::process::{Command, Stdio};
 
 use crate::config::{Config, files_in};
+
+const AZURE_CONFIG: &str = r#"{
+  "trailingSlash": "never",
+{404}  "mimeTypes": { ".wasm": "application/wasm" },
+  "globalHeaders": {
+    "X-Content-Type-Options": "nosniff",
+    "Referrer-Policy": "strict-origin-when-cross-origin",
+    "Content-Security-Policy": "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"
+  }
+}
+"#;
+
+/// Public files are already in dist; an app's own Azure settings take precedence.
+fn azure_config(dist: &Path) -> std::io::Result<()> {
+    let path = dist.join("staticwebapp.config.json");
+    if path.try_exists()? {
+        return Ok(());
+    }
+    let rewrite = if dist.join("404.html").is_file() {
+        "  \"responseOverrides\": { \"404\": { \"rewrite\": \"/404.html\" } },\n"
+    } else {
+        ""
+    };
+    std::fs::write(path, AZURE_CONFIG.replace("{404}", rewrite))
+}
 
 /// Makes sure Rust can compile for the browser. Quick when it already can.
 pub fn ensure_wasm_target() {
@@ -110,6 +136,8 @@ pub fn run() -> Result<(), String> {
         }
     }
 
+    azure_config(&dist).map_err(|e| format!("Cannot write staticwebapp.config.json: {e}"))?;
+
     println!("\n  Done. dist/ contains:");
     for file in files_in(&dist) {
         let size = std::fs::metadata(&file).map(|m| m.len()).unwrap_or(0);
@@ -126,6 +154,34 @@ pub fn run() -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+
+    #[test]
+    fn azure_config_adds_a_404_rewrite_only_when_the_page_exists_and_keeps_custom_settings() {
+        let dist = std::env::temp_dir().join(format!("marteko-azure-config-{}", std::process::id()));
+        std::fs::create_dir(&dist).unwrap();
+        let path = dist.join("staticwebapp.config.json");
+
+        azure_config(&dist).unwrap();
+        let defaults = std::fs::read_to_string(&path).unwrap();
+        assert!(defaults.contains(r#"".wasm": "application/wasm""#));
+        assert!(defaults.contains("Content-Security-Policy"));
+        assert!(!defaults.contains("responseOverrides"));
+
+        std::fs::remove_file(&path).unwrap();
+        std::fs::write(dist.join("404.html"), "<h1>Page not found</h1>").unwrap();
+        azure_config(&dist).unwrap();
+        assert!(std::fs::read_to_string(&path).unwrap().contains(r#""rewrite": "/404.html""#));
+
+        let custom = r#"{ "trailingSlash": "always" }"#;
+        std::fs::write(&path, custom).unwrap();
+        azure_config(&dist).unwrap();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), custom);
+        std::fs::remove_file(&path).unwrap();
+        std::fs::remove_file(dist.join("404.html")).unwrap();
+        std::fs::remove_dir(&dist).unwrap();
+    }
+
     #[test]
     fn strips_colours() {
         assert_eq!(
