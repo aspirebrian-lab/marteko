@@ -23,7 +23,7 @@ fn main() {
         .expect("benchmarks folder")
         .flatten()
         .map(|e| e.path())
-        .filter(|p| p.is_dir() && p.file_name().is_some_and(|n| n != "src" && n != "server"))
+        .filter(|p| p.file_name().is_some_and(|n| p.join(n).with_extension("mko").exists() && n != "server"))
         .filter(|p| only.is_empty() || only.iter().any(|o| p.ends_with(o)))
         .collect();
     tasks.sort();

@@ -130,7 +130,7 @@ fn run() -> Result<(), String> {
             return Err(format!("`{name}` gives different answers: {answers:?}"));
         }
         for s in &servers {
-            load(s.port, &request, 64, if quick() { WARM_UP / 3 } else { WARM_UP }).map_err(|e| format!("{}, `{name}`: {e}", s.name))?;
+            patient(s, name, &request, 64, if quick() { WARM_UP / 3 } else { WARM_UP })?;
         }
     }
 
@@ -151,14 +151,7 @@ fn run() -> Result<(), String> {
             for _ in 0..rounds {
                 for (s, best) in servers.iter().zip(&mut best) {
                     let before = s.worked();
-                    let mut now = load(s.port, &request, visitors, time)
-                        .or_else(|e| {
-                            // Windows sometimes has no room for more connections.
-                            println!("  {}, `{name}`: {e}; once more, in 2 minutes", s.name);
-                            std::thread::sleep(Duration::from_secs(120));
-                            load(s.port, &request, visitors, time)
-                        })
-                        .map_err(|e| format!("{}, `{name}`: {e}", s.name))?;
+                    let mut now = patient(s, name, &request, visitors, time)?;
                     now.work = (s.worked() - before).as_secs_f64() * 1e6 / now.count as f64;
                     if best.as_ref().is_none_or(|b| now.per_second > b.per_second) {
                         *best = Some(now);
@@ -230,7 +223,7 @@ impl Elsewhere {
         if self.kind == "mongodb" {
             let (before, query) = self.address.split_once('?').unwrap_or((&self.address, ""));
             let server = before.rsplit_once('/').filter(|(s, _)| !s.ends_with('/')).map_or(before, |(s, _)| s);
-            return format!("{server}/{database}?{query}");
+            return format!("{server}/{database}{}{query}", if query.is_empty() { "" } else { "?" });
         }
         let parts = self.address.split(';').filter(|p| !p.trim().to_ascii_lowercase().starts_with("database"));
         parts.chain([format!("Database={database}").as_str()]).collect::<Vec<_>>().join(";")
@@ -562,6 +555,19 @@ impl Load {
     fn waits(&self) -> String {
         format!("{} / {} / {}", self.half, self.most, self.longest)
     }
+}
+
+/// Windows sometimes has no room for more connections, and .NET sometimes gives an error while
+/// it warms up. That says so, and tries again: everything takes hours.
+fn patient(s: &Server, name: &str, request: &[u8], visitors: usize, time: Duration) -> Result<Load, String> {
+    for _ in 0..3 {
+        match load(s.port, request, visitors, time) {
+            Ok(load) => return Ok(load),
+            Err(e) => println!("  {}, `{name}`: {}; once more, in 2 minutes", s.name, e.lines().next().unwrap_or_default()),
+        }
+        std::thread::sleep(Duration::from_secs(120));
+    }
+    load(s.port, request, visitors, time).map_err(|e| format!("{}, `{name}`: {e}", s.name))
 }
 
 /// Everyone asks, waits for the answer, and asks again, until the time is up.
