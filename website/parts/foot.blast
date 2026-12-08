@@ -1,7 +1,0 @@
-part Foot
-
-show
-    footer with class "foot"
-        section with class "wide"
-            paragraph "This site is written in BLAST. The compiler checks every example on it."
-            link "Its code" with href "https://github.com/aspirebrian-lab/blast/tree/main/website"

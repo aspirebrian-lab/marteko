@@ -1,0 +1,11 @@
+// What stays when the server stops: a list on every line. Marteko keeps them in the
+// file ChatData.db, next to this one. Remove that file to start again.
+//
+// An action that changes something is stored as a whole. When it fails, nothing of
+// it is stored
+database ChatData
+    // Behind `=` is what is in the list when it is new. Later, and in tests, Marteko
+    // does not look at it
+    List of Channel channels = startChannels
+    List of Message messages
+    List of User users

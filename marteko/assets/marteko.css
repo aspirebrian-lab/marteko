@@ -1,0 +1,448 @@
+/* ==========================================================================
+   Marteko design system
+   --------------------------------------------------------------------------
+   Ink on paper, one acid-yellow spark, and controls with a hard offset shadow
+   that physically "press in" when clicked.
+
+   Everything lives in cascade layers. Any CSS you write outside these layers
+   wins automatically, without !important. To restyle Marteko:
+     1. change tokens:      :root { --mk-spark: hotpink; }
+     2. restyle a component: .mk-button { border-radius: 0; }
+     3. go headless:         skip this file and style the mk-* classes yourself
+   ========================================================================== */
+
+@layer marteko.tokens, marteko.base, marteko.components, marteko.utilities;
+
+/* -------------------------------------------------------------------------- */
+/* Tokens                                                                     */
+/* -------------------------------------------------------------------------- */
+@layer marteko.tokens {
+  :root {
+    color-scheme: light dark;
+
+    /* Type */
+    --mk-font: "Geist", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    --mk-font-mono: "Geist Mono", ui-monospace, "Cascadia Code", "SF Mono", Menlo, monospace;
+    --mk-text-xs: 12px;
+    --mk-text-s: 13px;
+    --mk-text-m: 15px;
+    --mk-text-l: 17px;
+    --mk-text-xl: 22px;
+    --mk-text-2xl: 32px;
+    --mk-text-3xl: 48px;
+
+    /* Colour: ink and paper, both themes from one line each */
+    --mk-paper: light-dark(oklch(0.982 0.008 96), oklch(0.17 0.012 265));
+    --mk-surface: light-dark(oklch(1 0 0), oklch(0.21 0.014 265));
+    --mk-sunken: light-dark(oklch(0.952 0.01 96), oklch(0.145 0.012 265));
+    --mk-ink: light-dark(oklch(0.19 0.022 265), oklch(0.965 0.006 96));
+    --mk-ink-2: light-dark(oklch(0.42 0.02 265), oklch(0.78 0.012 265));
+    --mk-ink-3: light-dark(oklch(0.57 0.016 265), oklch(0.62 0.014 265));
+    --mk-line: color-mix(in oklch, var(--mk-ink) 13%, transparent);
+    --mk-line-2: color-mix(in oklch, var(--mk-ink) 24%, transparent);
+    /* The edge of filled, "physical" components and their hard shadow */
+    --mk-edge: light-dark(oklch(0.19 0.022 265), oklch(0.07 0.01 265));
+
+    /* The spark: Marteko's signature colour, the same in both themes */
+    --mk-spark: oklch(0.9 0.19 104);
+    --mk-spark-ink: oklch(0.21 0.04 105);
+    --mk-spark-soft: color-mix(in oklch, var(--mk-spark) 26%, var(--mk-surface));
+
+    /* Meaning */
+    --mk-fire: light-dark(oklch(0.58 0.22 29), oklch(0.7 0.19 29));
+    --mk-fire-soft: color-mix(in oklch, var(--mk-fire) 14%, var(--mk-surface));
+    --mk-volt: light-dark(oklch(0.52 0.2 266), oklch(0.74 0.14 266));
+    --mk-good: light-dark(oklch(0.56 0.14 152), oklch(0.76 0.15 152));
+
+    /* Shape */
+    --mk-radius-s: 6px;
+    --mk-radius: 10px;
+    --mk-radius-l: 16px;
+    --mk-border: 2px;
+    --mk-lift: 3px;
+    --mk-shadow-hard: var(--mk-lift) var(--mk-lift) 0 var(--mk-edge);
+    --mk-shadow-soft:
+      0 1px 2px color-mix(in oklch, var(--mk-edge) 10%, transparent),
+      0 12px 32px -12px color-mix(in oklch, var(--mk-edge) 30%, transparent);
+
+    /* Space: a 4px grid */
+    --mk-half: 2px;
+    --mk-1: 4px;
+    --mk-2: 8px;
+    --mk-3: 12px;
+    --mk-4: 16px;
+    --mk-5: 20px;
+    --mk-6: 24px;
+    --mk-8: 32px;
+    --mk-10: 40px;
+
+    /* Controls */
+    --mk-control-s: 32px;
+    --mk-control: 40px;
+    --mk-control-l: 48px;
+
+    /* Motion */
+    --mk-ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+    --mk-fast: 110ms;
+    --mk-slow: 220ms;
+
+    /* Focus: a spark ring with an ink edge, visible on any background */
+    --mk-focus: 0 0 0 2px var(--mk-paper), 0 0 0 4px var(--mk-ink), 0 0 0 7px var(--mk-spark);
+  }
+
+  :root[data-theme="light"] { color-scheme: light; }
+  :root[data-theme="dark"] { color-scheme: dark; }
+}
+
+/* -------------------------------------------------------------------------- */
+/* Base                                                                       */
+/* -------------------------------------------------------------------------- */
+@layer marteko.base {
+  *, *::before, *::after { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+  body {
+    margin: 0;
+    background: var(--mk-paper);
+    color: var(--mk-ink);
+    font: 400 var(--mk-text-m) / 1.5 var(--mk-font);
+    font-feature-settings: "ss01", "cv11";
+    -webkit-font-smoothing: antialiased;
+  }
+  h1, h2, h3, h4 { margin: 0; line-height: 1.1; letter-spacing: -0.02em; text-wrap: balance; }
+  p { margin: 0; text-wrap: pretty; }
+  button, input, textarea, select { font: inherit; color: inherit; }
+  a { color: inherit; }
+  ::selection { background: var(--mk-spark); color: var(--mk-spark-ink); }
+  /* Focus rings are outlines: they appear instantly, never fade in with a transition. */
+  :focus-visible { outline: 2px solid var(--mk-ink); outline-offset: 2px; }
+  code, kbd, pre { font-family: var(--mk-font-mono); font-size: 0.92em; }
+  [hidden] { display: none !important; }
+
+  .mk-boot-error {
+    position: fixed; inset: auto 16px 16px; z-index: 1000;
+    padding: var(--mk-3) var(--mk-4);
+    background: var(--mk-fire); color: white;
+    border: var(--mk-border) solid var(--mk-edge); border-radius: var(--mk-radius);
+    box-shadow: var(--mk-shadow-hard);
+    font: 500 var(--mk-text-s) / 1.4 var(--mk-font-mono);
+  }
+}
+
+/* -------------------------------------------------------------------------- */
+/* Components                                                                 */
+/* -------------------------------------------------------------------------- */
+@layer marteko.components {
+
+  /* Icons ------------------------------------------------------------------ */
+  .mk-icon {
+    width: 1.25em; height: 1.25em; flex: none;
+    fill: none; stroke: currentColor; stroke-width: 2;
+    stroke-linecap: round; stroke-linejoin: round;
+  }
+
+  /* Button: a physical key. Lifts on hover, presses in when clicked. ------- */
+  .mk-button {
+    --_bg: var(--mk-surface);
+    --_fg: var(--mk-ink);
+    --_edge: var(--mk-line-2);
+    --_shadow: 0 0 0 transparent;
+    position: relative;
+    display: inline-flex; align-items: center; justify-content: center; gap: var(--mk-2);
+    height: var(--mk-control); padding: 0 var(--mk-4);
+    background: var(--_bg); color: var(--_fg);
+    border: var(--mk-border) solid var(--_edge); border-radius: var(--mk-radius);
+    box-shadow: var(--_shadow);
+    font-weight: 600; font-size: var(--mk-text-m); letter-spacing: -0.01em; line-height: 1;
+    white-space: nowrap; cursor: pointer; user-select: none;
+    transition: transform var(--mk-fast) var(--mk-ease), box-shadow var(--mk-fast) var(--mk-ease),
+      background-color var(--mk-fast) var(--mk-ease), border-color var(--mk-fast) var(--mk-ease);
+  }
+  .mk-button:hover { border-color: var(--mk-ink); }
+
+  .mk-button[data-variant="primary"] {
+    --_bg: var(--mk-spark); --_fg: var(--mk-spark-ink); --_edge: var(--mk-edge);
+    --_shadow: var(--mk-shadow-hard);
+  }
+  .mk-button[data-variant="primary"]:hover { transform: translate(-1px, -1px); --_shadow: calc(var(--mk-lift) + 1px) calc(var(--mk-lift) + 1px) 0 var(--mk-edge); border-color: var(--mk-edge); }
+  .mk-button[data-variant="primary"]:active { transform: translate(var(--mk-lift), var(--mk-lift)); --_shadow: 0 0 0 var(--mk-edge); }
+
+  .mk-button[data-variant="danger"] {
+    --_bg: var(--mk-fire); --_fg: white; --_edge: var(--mk-edge); --_shadow: var(--mk-shadow-hard);
+  }
+  .mk-button[data-variant="danger"]:hover { transform: translate(-1px, -1px); border-color: var(--mk-edge); }
+  .mk-button[data-variant="danger"]:active { transform: translate(var(--mk-lift), var(--mk-lift)); --_shadow: 0 0 0 var(--mk-edge); }
+
+  .mk-button[data-variant="ghost"] { --_bg: transparent; --_edge: transparent; }
+  .mk-button[data-variant="ghost"]:hover { --_bg: var(--mk-sunken); border-color: transparent; }
+  .mk-button:not([data-variant="primary"], [data-variant="danger"]):active { transform: translateY(1px); }
+
+  .mk-button[data-size="s"] { height: var(--mk-control-s); padding: 0 var(--mk-3); font-size: var(--mk-text-s); border-radius: var(--mk-radius-s); }
+  .mk-button[data-size="l"] { height: var(--mk-control-l); padding: 0 var(--mk-6); font-size: var(--mk-text-l); }
+  .mk-button[data-icon-only] { padding: 0; width: var(--mk-control); }
+  .mk-button[data-icon-only][data-size="s"] { width: var(--mk-control-s); }
+  .mk-button[data-icon-only][data-size="l"] { width: var(--mk-control-l); }
+  .mk-button[data-full] { width: 100%; }
+
+  .mk-button:disabled { cursor: not-allowed; opacity: 0.45; transform: none; --_shadow: 0 0 0 transparent; }
+
+  /* Loading: the label stays (so the width does not jump) but turns invisible */
+  .mk-button[aria-busy="true"] { color: transparent; pointer-events: none; }
+  .mk-button[aria-busy="true"]::after {
+    content: ""; position: absolute; inset: 0; margin: auto;
+    width: 16px; height: 16px; border-radius: 50%;
+    border: 2px solid var(--_fg); border-right-color: transparent;
+    animation: mk-spin 0.7s linear infinite;
+  }
+
+  /* Fields ----------------------------------------------------------------- */
+  .mk-field { display: grid; gap: var(--mk-2); min-width: 0; }
+  .mk-field-label { font-size: var(--mk-text-s); font-weight: 600; color: var(--mk-ink); }
+  .mk-field-hint { font-size: var(--mk-text-xs); color: var(--mk-ink-3); }
+  .mk-field-error { font-size: var(--mk-text-xs); font-weight: 600; color: var(--mk-fire); }
+
+  .mk-input, .mk-textarea {
+    width: 100%; min-width: 0;
+    background: var(--mk-surface); color: var(--mk-ink);
+    border: var(--mk-border) solid var(--mk-line-2); border-radius: var(--mk-radius);
+    padding: 0 var(--mk-3);
+    font-size: 16px; /* 16px stops iOS from zooming in on focus */
+    transition: border-color var(--mk-fast) var(--mk-ease), box-shadow var(--mk-fast) var(--mk-ease);
+  }
+  .mk-input { height: var(--mk-control); }
+  .mk-textarea {
+    padding: var(--mk-2) var(--mk-3);
+    line-height: 1.45;
+    resize: none;
+    field-sizing: content;          /* grows with its text, no JavaScript */
+    min-height: var(--mk-control);
+    max-height: 40vh;
+  }
+  .mk-input::placeholder, .mk-textarea::placeholder { color: var(--mk-ink-3); }
+  .mk-input:hover, .mk-textarea:hover { border-color: var(--mk-ink-3); }
+  .mk-input:focus-visible, .mk-textarea:focus-visible { border-color: var(--mk-ink); outline: 2px solid var(--mk-ink); outline-offset: 2px; }
+  .mk-input[aria-invalid="true"], .mk-textarea[aria-invalid="true"] { border-color: var(--mk-fire); }
+  .mk-input[aria-invalid="true"]:focus-visible { outline-color: var(--mk-fire); }
+
+  /* Switch ----------------------------------------------------------------- */
+  .mk-switch { display: inline-flex; align-items: center; gap: var(--mk-3); cursor: pointer; font-weight: 500; }
+  .mk-switch input {
+    appearance: none; margin: 0; flex: none; cursor: pointer;
+    position: relative; width: 44px; height: 26px;
+    background: var(--mk-sunken); border: var(--mk-border) solid var(--mk-line-2); border-radius: 999px;
+    transition: background-color var(--mk-fast) var(--mk-ease), border-color var(--mk-fast) var(--mk-ease);
+  }
+  .mk-switch input::before {
+    content: ""; position: absolute; top: 2px; left: 2px;
+    width: 18px; height: 18px; border-radius: 50%;
+    background: var(--mk-ink-3);
+    transition: translate var(--mk-slow) var(--mk-ease), background-color var(--mk-fast);
+  }
+  .mk-switch input:checked { background: var(--mk-spark); border-color: var(--mk-edge); }
+  .mk-switch input:checked::before { translate: 18px 0; background: var(--mk-spark-ink); }
+
+  /* Segmented control ------------------------------------------------------ */
+  .mk-segmented {
+    display: inline-flex; padding: var(--mk-half); gap: var(--mk-half);
+    background: var(--mk-sunken); border: var(--mk-border) solid var(--mk-line); border-radius: var(--mk-radius);
+  }
+  .mk-segmented button {
+    display: inline-flex; align-items: center; gap: var(--mk-2);
+    height: 30px; padding: 0 var(--mk-3); border: 0; border-radius: 7px;
+    background: transparent; color: var(--mk-ink-2);
+    font-size: var(--mk-text-s); font-weight: 600; cursor: pointer;
+  }
+  .mk-segmented button:hover { color: var(--mk-ink); }
+  .mk-segmented button[aria-checked="true"] { background: var(--mk-surface); color: var(--mk-ink); box-shadow: 0 0 0 1.5px var(--mk-line-2); }
+
+  /* Avatar: colour comes from the name, so the same person keeps it -------- */
+  .mk-avatar {
+    --mk-hue: 260;
+    display: inline-grid; place-items: center; flex: none;
+    width: 36px; height: 36px; border-radius: 11px;
+    background: light-dark(oklch(0.86 0.1 var(--mk-hue)), oklch(0.42 0.11 var(--mk-hue)));
+    color: light-dark(oklch(0.27 0.08 var(--mk-hue)), oklch(0.95 0.04 var(--mk-hue)));
+    border: var(--mk-border) solid var(--mk-edge);
+    font-weight: 700; font-size: 13px; letter-spacing: 0.02em; user-select: none;
+  }
+  .mk-avatar[data-size="s"] { width: 26px; height: 26px; border-radius: 8px; font-size: 10px; }
+  .mk-avatar[data-size="l"] { width: 52px; height: 52px; border-radius: 15px; font-size: 18px; }
+
+  /* Badge ------------------------------------------------------------------ */
+  .mk-badge {
+    display: inline-flex; align-items: center; justify-content: center; gap: var(--mk-1);
+    min-width: 20px; height: 20px; padding: 0 var(--mk-2); border-radius: 999px;
+    background: var(--mk-sunken); color: var(--mk-ink-2);
+    font-size: 11px; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1;
+  }
+  .mk-badge[data-tone="spark"] { background: var(--mk-spark); color: var(--mk-spark-ink); }
+  .mk-badge[data-tone="fire"] { background: var(--mk-fire); color: white; }
+  .mk-badge[data-tone="good"] { background: color-mix(in oklch, var(--mk-good) 18%, var(--mk-surface)); color: var(--mk-good); }
+  .mk-badge[data-tone="ink"] { background: var(--mk-ink); color: var(--mk-paper); }
+
+  /* Card ------------------------------------------------------------------- */
+  .mk-card {
+    background: var(--mk-surface);
+    border: var(--mk-border) solid var(--mk-edge); border-radius: var(--mk-radius-l);
+    box-shadow: var(--mk-shadow-hard);
+    padding: var(--mk-5);
+    display: grid; gap: var(--mk-3); align-content: start;
+  }
+  .mk-card-title { font-size: var(--mk-text-l); font-weight: 700; letter-spacing: -0.01em; }
+
+  /* Dialog: the native <dialog>, animated with @starting-style ------------- */
+  .mk-dialog {
+    width: min(440px, calc(100% - 32px));
+    padding: 0; margin: auto;
+    background: var(--mk-surface); color: var(--mk-ink);
+    border: var(--mk-border) solid var(--mk-edge); border-radius: var(--mk-radius-l);
+    box-shadow: 6px 6px 0 var(--mk-edge);
+    opacity: 0; translate: 0 12px; scale: 0.97;
+    transition: opacity var(--mk-slow) var(--mk-ease), translate var(--mk-slow) var(--mk-ease),
+      scale var(--mk-slow) var(--mk-ease), overlay var(--mk-slow) allow-discrete, display var(--mk-slow) allow-discrete;
+  }
+  .mk-dialog[open] { opacity: 1; translate: 0 0; scale: 1; }
+  @starting-style { .mk-dialog[open] { opacity: 0; translate: 0 12px; scale: 0.97; } }
+  .mk-dialog::backdrop {
+    background: color-mix(in oklch, var(--mk-edge) 40%, transparent);
+    backdrop-filter: blur(3px);
+    opacity: 0;
+    transition: opacity var(--mk-slow) var(--mk-ease), overlay var(--mk-slow) allow-discrete, display var(--mk-slow) allow-discrete;
+  }
+  .mk-dialog[open]::backdrop { opacity: 1; }
+  @starting-style { .mk-dialog[open]::backdrop { opacity: 0; } }
+  .mk-dialog-header { display: flex; align-items: start; gap: var(--mk-3); padding: var(--mk-5) var(--mk-5) 0; }
+  .mk-dialog-title { font-size: var(--mk-text-xl); font-weight: 700; flex: 1; }
+  .mk-dialog-description { color: var(--mk-ink-2); margin-top: var(--mk-2); font-size: var(--mk-text-m); }
+  .mk-dialog-body { padding: var(--mk-4) var(--mk-5); display: grid; gap: var(--mk-4); }
+  .mk-dialog-actions {
+    display: flex; justify-content: flex-end; gap: var(--mk-2); flex-wrap: wrap;
+    padding: var(--mk-4) var(--mk-5); border-top: var(--mk-border) solid var(--mk-line);
+    background: var(--mk-sunken); border-radius: 0 0 calc(var(--mk-radius-l) - 2px) calc(var(--mk-radius-l) - 2px);
+  }
+
+  /* Tabs ------------------------------------------------------------------- */
+  .mk-tabs { display: grid; gap: var(--mk-5); min-width: 0; }
+  .mk-tablist { display: flex; gap: var(--mk-1); border-bottom: var(--mk-border) solid var(--mk-line); overflow-x: auto; scrollbar-width: none; }
+  .mk-tab {
+    position: relative; flex: none;
+    height: 42px; padding: 0 var(--mk-3); border: 0; background: none;
+    color: var(--mk-ink-3); font-weight: 600; cursor: pointer;
+  }
+  .mk-tab:hover { color: var(--mk-ink); }
+  .mk-tab[aria-selected="true"] { color: var(--mk-ink); }
+  .mk-tab[aria-selected="true"]::after {
+    content: ""; position: absolute; left: 6px; right: 6px; bottom: -2px; height: 4px;
+    background: var(--mk-spark); border: 1.5px solid var(--mk-edge); border-radius: 4px 4px 0 0;
+  }
+
+  /* Toasts ----------------------------------------------------------------- */
+  .mk-toaster {
+    position: fixed; z-index: 100;
+    right: max(16px, env(safe-area-inset-right)); bottom: max(16px, env(safe-area-inset-bottom));
+    display: grid; gap: var(--mk-2); justify-items: end;
+    width: min(380px, calc(100% - 32px)); pointer-events: none;
+  }
+  .mk-toast {
+    pointer-events: auto;
+    display: flex; align-items: center; gap: var(--mk-3);
+    width: 100%; padding: var(--mk-3) var(--mk-3) var(--mk-3) var(--mk-4);
+    background: var(--mk-ink); color: var(--mk-paper);
+    border: var(--mk-border) solid var(--mk-edge); border-radius: var(--mk-radius);
+    box-shadow: var(--mk-shadow-soft);
+    font-weight: 500;
+    transition: opacity var(--mk-slow) var(--mk-ease), translate var(--mk-slow) var(--mk-ease);
+  }
+  @starting-style { .mk-toast { opacity: 0; translate: 0 16px; } }
+  .mk-toast .mk-icon { color: var(--mk-spark); }
+  .mk-toast[data-tone="fire"] .mk-icon { color: var(--mk-fire); }
+  .mk-toast-text { flex: 1; min-width: 0; }
+  .mk-toast .mk-button { --_fg: var(--mk-paper); }
+  .mk-toast .mk-button:hover { --_bg: color-mix(in oklch, var(--mk-paper) 14%, transparent); }
+
+  /* Tooltip: pure CSS, appears on hover and keyboard focus ----------------- */
+  [data-tip] { position: relative; }
+  [data-tip]::after {
+    content: attr(data-tip);
+    position: absolute; left: 50%; bottom: calc(100% + 8px); z-index: 50;
+    translate: -50% 4px; opacity: 0; pointer-events: none;
+    padding: var(--mk-1) var(--mk-2); border-radius: var(--mk-radius-s);
+    background: var(--mk-ink); color: var(--mk-paper);
+    font: 600 var(--mk-text-xs) / 1.3 var(--mk-font); white-space: nowrap;
+    transition: opacity var(--mk-fast) var(--mk-ease), translate var(--mk-fast) var(--mk-ease);
+  }
+  [data-tip]:hover::after { opacity: 1; translate: -50% 0; transition-delay: 800ms; }
+  [data-tip]:focus-visible::after { opacity: 1; translate: -50% 0; transition-delay: 0ms; }
+
+  /* Spinner and skeleton --------------------------------------------------- */
+  .mk-spinner {
+    width: 20px; height: 20px; border-radius: 50%;
+    border: 2.5px solid var(--mk-line-2); border-top-color: var(--mk-ink);
+    animation: mk-spin 0.7s linear infinite;
+  }
+  .mk-skeleton {
+    border-radius: var(--mk-radius-s);
+    background: linear-gradient(90deg, var(--mk-sunken) 25%, color-mix(in oklch, var(--mk-ink) 7%, var(--mk-sunken)) 50%, var(--mk-sunken) 75%);
+    background-size: 300% 100%;
+    animation: mk-shimmer 1.4s ease-in-out infinite;
+  }
+
+  /* Empty state ------------------------------------------------------------ */
+  .mk-empty { display: grid; justify-items: center; gap: var(--mk-2); padding: var(--mk-10) var(--mk-6); text-align: center; color: var(--mk-ink-2); }
+  .mk-empty-icon {
+    display: grid; place-items: center; width: 56px; height: 56px; margin-bottom: var(--mk-2);
+    background: var(--mk-spark); color: var(--mk-spark-ink);
+    border: var(--mk-border) solid var(--mk-edge); border-radius: 16px; box-shadow: var(--mk-shadow-hard);
+    font-size: 22px;
+  }
+  .mk-empty-title { color: var(--mk-ink); font-weight: 700; font-size: var(--mk-text-l); }
+
+  /* Code, in colours -------------------------------------------------------- */
+  .mk-code {
+    margin: 0; padding: var(--mk-4); overflow-x: auto; scrollbar-width: thin; tab-size: 4; text-align: start;
+    background: var(--mk-sunken); color: var(--mk-ink);
+    border: 1px solid var(--mk-line); border-radius: var(--mk-radius);
+    font-family: var(--mk-font-mono); font-size: var(--mk-text-s); line-height: 1.65;
+  }
+  .mk-code code { font: inherit; }
+  .mk-code-word { color: var(--mk-code-word, light-dark(oklch(0.48 0.2 290), oklch(0.79 0.12 300))); }
+  .mk-code-type { color: var(--mk-code-type, light-dark(oklch(0.46 0.1 210), oklch(0.82 0.1 200))); }
+  .mk-code-text { color: var(--mk-code-text, light-dark(oklch(0.46 0.12 150), oklch(0.82 0.13 145))); }
+  .mk-code-number { color: var(--mk-code-number, light-dark(oklch(0.52 0.15 45), oklch(0.82 0.11 65))); }
+  .mk-code-note { color: var(--mk-ink-3); font-style: italic; }
+  .mk-code-file { display: grid; margin: 0; min-width: 0; }
+  .mk-code-file > figcaption { padding: 0 var(--mk-1) var(--mk-1); color: var(--mk-ink-3); font-family: var(--mk-font-mono); font-size: var(--mk-text-xs); }
+
+  /* Keyboard key ----------------------------------------------------------- */
+  .mk-kbd {
+    display: inline-block; padding: 0 var(--mk-1); min-width: 20px; text-align: center;
+    border: 1.5px solid var(--mk-line-2); border-bottom-width: 3px; border-radius: 5px;
+    background: var(--mk-surface); font-size: 11px; font-weight: 600; color: var(--mk-ink-2);
+  }
+
+  /* Virtual list: only visible rows exist ---------------------------------- */
+  .mk-virtual { position: relative; overflow-y: auto; overscroll-behavior: contain; contain: strict; }
+  .mk-virtual-spacer { position: relative; width: 100%; }
+  .mk-virtual-row { position: absolute; inset-inline: 0; top: 0; will-change: transform; }
+}
+
+/* -------------------------------------------------------------------------- */
+/* Utilities                                                                  */
+/* -------------------------------------------------------------------------- */
+@layer marteko.utilities {
+  .mk-stack { display: flex; flex-direction: column; gap: var(--mk-gap, var(--mk-3)); min-width: 0; }
+  .mk-row { display: flex; align-items: center; flex-wrap: wrap; gap: var(--mk-gap, var(--mk-3)); min-width: 0; }
+  .mk-spacer { flex: 1; }
+  .mk-muted { color: var(--mk-ink-3); }
+  .mk-truncate { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+  .mk-visually-hidden {
+    position: absolute !important; width: 1px; height: 1px; padding: 0; margin: -1px;
+    overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0;
+  }
+}
+
+@keyframes mk-spin { to { rotate: 1turn; } }
+@keyframes mk-shimmer { from { background-position: 100% 0; } to { background-position: 0 0; } }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 1ms !important; animation-iteration-count: 1 !important; transition-duration: 1ms !important; }
+}

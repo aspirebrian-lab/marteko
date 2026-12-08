@@ -1,0 +1,35 @@
+page Begin at "/begin"
+about "Install Marteko, and make your first program and your first page."
+
+show
+    use Top
+    section with class "wide docs"
+        use Menu
+        article
+            title "Begin here"
+            paragraph "You need Rust, and the Marteko tools. Then you can make a program or a page." with class "lead"
+            heading "Install it"
+            paragraph "First get Rust from rustup.rs. Then get Marteko, and install its command:"
+            pre "git clone https://github.com/aspirebrian-lab/marteko\ncd marteko\ncargo install --path marteko-cli" with class "mk-code", tabindex "0"
+            paragraph "Now the command marteko works in every terminal. mko is the same, with less to type."
+            heading "Your first program"
+            paragraph "Make a file with the name hello.mko:"
+            code with file "hello.mko"
+                Text name = "Ada"
+                print "Hello {name}"
+            paragraph "And run it:"
+            pre "marteko run hello.mko" with class "mk-code", tabindex "0"
+            paragraph "Marteko checks your program, makes Rust of it, and runs that. The first time takes a bit longer."
+            heading "Your first page"
+            pre "marteko new my-app\ncd my-app\nmarteko dev" with class "mk-code", tabindex "0"
+            paragraph "Open localhost:3000. Change app.mko and save: the page in your browser follows by itself. When there is a mistake, you see it there too."
+            heading "Your editor"
+            paragraph "There is an extension for VS Code, with colours, mistakes while you type, and what every name means. Install it with editors\\vscode\\install.cmd, and reload VS Code."
+            heading "Four rules to know"
+            list
+                item "A block is what is indented below a line, with 4 spaces. There are no braces."
+                item "First comes the type, then the name: Text name."
+                item "Types start with a capital letter, names do not."
+                item "Everything behind // is a note for people."
+            link "Next: values and text" to Values with class "next"
+    use Foot

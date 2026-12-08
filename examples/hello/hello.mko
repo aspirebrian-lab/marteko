@@ -1,0 +1,110 @@
+// A tour of Marteko. Run it with: marteko run examples\hello\hello.mko
+
+// ---------- Types ----------
+// A type describes a thing: one field per line, first the type, then the name
+type Channel
+    Id id
+    Text name
+    Text topic
+
+// Make one with `new`, and give every field a value
+Channel channel1 = new Channel with id 1, name "channel1", topic "topic1"
+Channel channel2 = new Channel with id 2, name "channel2", topic "topic2"
+Channel channel3 = new Channel with id 3, name "channel3", topic "topic3"
+
+// ---------- Lists ----------
+// A list says what is in it. This one starts empty, then gets three channels
+List of Channel channels = empty list
+add channel1, channel2, channel3 to channels
+
+// Walk through a list. Read a field with `in channel name` or `name of channel`
+for each Channel channel in channels
+    if in channel name is "channel1"
+        print "hihi"
+    print in channel name
+
+// `find` may find nothing, so you must say what happens then
+Channel found = find in channels where name is "channel2"
+    if nothing
+        print "not found"
+        stop
+// Text between { and } is filled in
+print "Found {name of found}, about {topic of found}"
+
+// ---------- Queries ----------
+// One step per line, like LINQ
+List of Text names =
+    from channels
+    where id is more than 1
+    sort by name, z to a
+    select name
+for each Text name in names
+    print "#{name}"
+
+// Count the items that match, or ask whether all of them do
+Number withTopic = count of channels where topic starts with "topic"
+print "{withTopic} channels have a topic"
+if all in channels where name starts with "channel"
+    print "every name starts with channel"
+
+// ---------- Functions that can fail ----------
+// A function that can fail says so, and the caller must handle it
+function channelNamed
+input: List of Channel options, Text wanted
+returns: Channel
+can fail
+    Channel channel = find in options where name is wanted
+        if nothing
+            fail "there is no channel called {wanted}"
+    return channel
+
+// Handle the failure right under the call
+Channel second = channelNamed with channels, "channel2"
+    if it fails
+        print error
+        stop
+print "Second: {name of second}"
+
+// ---------- Classes ----------
+// A class keeps data and has functions. It lives in its own file: channelbook.mko
+ChannelBook book = new ChannelBook with channels channels, owner "Brian"
+in book open with 4, "random", "anything goes"
+print "The book has {in book size} channels"
+
+// `try` handles every failure in the block in one place
+try
+    Channel random = in book named with "random"
+    print "Opened #{name of random}: {topic of random}"
+    // This one does not exist, so Marteko jumps to `if it fails`
+    Channel secret = in book named with "secret"
+    print "Found {name of secret}"
+if it fails
+    print "Oops: {error}"
+
+// ---------- Any type ----------
+// `of Item` means: this works for any type. `Item` is a name you choose
+type Box of Item
+    Text label
+    Item value
+
+// Here `Item` is a Number, so `value` must be a Number
+Box of Number box = new Box with label "age", value 30
+print value of box
+
+// One function for every kind of number. It compares its items with
+// `is more than`, so Marteko refuses a list of texts
+function largest of Item
+input: List of Item items, Item start
+returns: Item
+    Item best = start
+    for each Item one in items
+        if one is more than best
+            set best to one
+    return best
+
+List of Number numbers = list 3, 9, 2
+print largest with numbers, 0
+
+// The same function, now with decimals
+List of Decimal prices = list 2.5, 1.25
+print largest with prices, 0

@@ -1,7 +1,10 @@
-# BLAST
+# Marteko
+
+<img src="website/public/marteko.svg" alt="Marteko, a little monkey with a yellow scarf" width="160">
 
 A readable language that compiles to Rust, for programs, servers and pages. With a fast
 frontend framework, a component library, a design system and a command line tool.
+A marteko is a little monkey, in the dialect of Ghent.
 
 ```kotlin
 server Shop
@@ -15,56 +18,56 @@ returns: Text
 
 A server has what .NET needs packages for: services, actions and events, live news, a
 database, logging in, settings with secrets from Azure Key Vault, calls to other servers,
-checks on what arrives, documentation, a log with OpenTelemetry, and tests with fakes. `blast publish` makes a small
+checks on what arrives, documentation, a log with OpenTelemetry, and tests with fakes. `marteko publish` makes a small
 container of it for any cloud, without Docker.
 
 It uses little code that others made: `rustls` for HTTPS to other servers, SQLite for the
 database, and `mimalloc` for memory in a container.
 
 [Benchmarks](#benchmarks) | [Install](#install-the-command-line-tool-once) |
-[The language](#the-blast-language) | [Servers](#servers) | [Create an app](#create-an-app) |
+[The language](#the-marteko-language) | [Servers](#servers) | [Create an app](#create-an-app) |
 [To the cloud](#to-the-cloud) | [Known limits](#known-limits-01)
 
 | Folder | What |
 | --- | --- |
-| `blast/` | The framework: reactivity, rendering, components, the browser bridge |
-| `blast-cli/` | The `blast` command: `new`, `dev`, `build`, `run`, `test`, `publish`, `check`, `rust`, `lsp` |
-| `blast-lang/` | The BLAST language: a compiler from `.blast` files to Rust |
-| `blast-server/` | What a server in BLAST runs on: HTTP, checks on what arrives, `/docs` |
-| `benchmarks/` | BLAST against hand-written Rust and C, and its servers against .NET. See `benchmarks/README.md` |
+| `marteko/` | The framework: reactivity, rendering, components, the browser bridge |
+| `marteko-cli/` | The `marteko` command: `new`, `dev`, `build`, `run`, `test`, `publish`, `check`, `rust`, `lsp` |
+| `marteko-lang/` | The Marteko language: a compiler from `.mko` files to Rust |
+| `marteko-server/` | What a server in Marteko runs on: HTTP, checks on what arrives, `/docs` |
+| `benchmarks/` | Marteko against hand-written Rust and C, and its servers against .NET. See `benchmarks/README.md` |
 | `chat-server/` | A chat backend (JSON API + live events). See `chat-server/API.md` |
 | `chat-shared/` | Rust types for that API, usable from an app |
-| `examples/hello/` | A BLAST program: types, lists, queries, `can fail`, a class |
-| `examples/api/` | A BLAST server: the API of a small chat, with services, actions, live news, another server and documentation |
-| `examples/chat/` | A BLAST page app: the chat frontend, live on `examples/api` or on `chat-server` |
-| `website/` | The site of BLAST, in BLAST: explanation of the language, with examples that the compiler checks |
+| `examples/hello/` | A Marteko program: types, lists, queries, `can fail`, a class |
+| `examples/api/` | A Marteko server: the API of a small chat, with services, actions, live news, another server and documentation |
+| `examples/chat/` | A Marteko page app: the chat frontend, live on `examples/api` or on `chat-server` |
+| `website/` | The site of Marteko, in Marteko: explanation of the language, with examples that the compiler checks |
 | `editors/vscode/` | The VS Code extension: colours, errors while you type, hover, go to definition, completion. Install with `install.cmd` |
-| `docs/GUIDE.md` | Everything BLAST can do, with examples |
+| `docs/GUIDE.md` | Everything Marteko can do, with examples |
 
 ```powershell
-blast run examples\hello\hello.blast                        # a program
-blast run examples\api\api.blast                            # an API, on :8080/docs
-cd examples\chat; blast dev                                  # the chat, on :3000
+marteko run examples\hello\hello.mko   # a program
+marteko run examples\api\api.mko       # an API, on :8080/docs
+cd examples\chat; marteko dev          # the chat, on :3000
 ```
 
 ## Benchmarks
 
-The same server twice: in BLAST, and as a .NET 10 minimal API with Entity Framework Core.
+The same server twice: in Marteko, and as a .NET 10 minimal API with Entity Framework Core.
 Measured on 7 December 2026, on Windows 11 with 20 cores.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="benchmarks/graphs/speed-dark.svg">
-  <img alt="Six line graphs with requests per second for 1 to 512 visitors, BLAST and .NET" src="benchmarks/graphs/speed-light.svg">
+  <img alt="Six line graphs with requests per second for 1 to 512 visitors, Marteko and .NET" src="benchmarks/graphs/speed-light.svg">
 </picture>
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="benchmarks/graphs/waiting-dark.svg">
-  <img alt="Three line graphs with waiting time and memory for 1 to 512 visitors, BLAST and .NET" src="benchmarks/graphs/waiting-light.svg">
+  <img alt="Three line graphs with waiting time and memory for 1 to 512 visitors, Marteko and .NET" src="benchmarks/graphs/waiting-light.svg">
 </picture>
 
 Requests per second:
 
-| Task | 1 visitor: BLAST | .NET | 64 visitors: BLAST | .NET | 512 visitors: BLAST | .NET |
+| Task | 1 visitor: Marteko | .NET | 64 visitors: Marteko | .NET | 512 visitors: Marteko | .NET |
 | --- | --- | --- | --- | --- | --- | --- |
 | One word | 39,994 | 22,651 | 326,861 | 283,420 | 259,259 | 267,354 |
 | 100 items as JSON | 24,427 | 16,178 | 224,800 | 174,561 | 210,524 | 169,151 |
@@ -73,18 +76,18 @@ Requests per second:
 | Store in the database | 9,128 | 3,971 | 12,848 | 4,606 | 12,635 | 5,723 |
 | Ask another server | 16,452 | 10,379 | 144,367 | 119,680 | 130,676 | 112,435 |
 
-- **Up to 256 visitors, BLAST is ahead on every task in the graphs.** With 512 and the
+- **Up to 256 visitors, Marteko is ahead on every task in the graphs.** With 512 and the
   smallest answer, .NET is 3% faster.
 - **The database is 2 to 3.5x faster**: SQLite, against Entity Framework Core.
 - **It starts in 34 ms** and .NET in 756 ms. It uses 73 MB with 512 visitors, and .NET 242 MB.
 - The visitors run on the same computer, so they use a large part of it too. These are the
   best of 3 rounds. Linux and HTTPS are not measured.
 - With 512 visitors who ask another server, one of them sometimes waits about a second in
-  BLAST. Why is not known yet.
+  Marteko. Why is not known yet.
 
 Programs, against hand-written Rust and C (Linux, 2 cores, 6 December 2026):
 
-| Task | BLAST | Rust | C |
+| Task | Marteko | Rust | C |
 | --- | --- | --- | --- |
 | 125 million function calls | 85 ms | 86 ms | 53 ms |
 | Filter and sort four million numbers | 27 ms | 28 ms | 167 ms |
@@ -93,19 +96,19 @@ Programs, against hand-written Rust and C (Linux, 2 cores, 6 December 2026):
 
 All numbers are in [`results.csv`](benchmarks/results.csv), and how it was measured is in
 [`benchmarks/README.md`](benchmarks/README.md). To measure it yourself, and make the graphs
-again: `cargo run -p blast-bench --release --bin blast-bench-server`.
+again: `cargo run -p marteko-bench --release --bin marteko-bench-server`.
 
 ## Install the command line tool (once)
 
 You need [Rust](https://rustup.rs). From this folder:
 
 ```powershell
-cargo install --path blast-cli
+cargo install --path marteko-cli
 ```
 
-`blast` is now available in every terminal. Run it again after updating BLAST.
+`marteko` is now available in every terminal. Run it again after updating Marteko.
 
-## The BLAST language
+## The Marteko language
 
 A language that reads like sentences and compiles to Rust.
 
@@ -121,23 +124,23 @@ for each Channel channel in channels
 
 | Command | What it does |
 | --- | --- |
-| `blast run hello.blast` | Check, turn into Rust, and run (with every other `.blast` file in the folder) |
-| `blast test` | Run every `test` in this folder; `blast test examples\api` for another one |
-| `blast publish hello.blast` | Make a container image. See [To the cloud](#to-the-cloud) |
-| `blast check hello.blast` | Only check |
-| `blast rust hello.blast` | Show the Rust code BLAST makes |
-| `blast lsp` | The language server: an editor starts it for errors, hover and go to definition |
+| `marteko run hello.mko` | Check, turn into Rust, and run (with every other `.mko` file in the folder) |
+| `marteko test` | Run every `test` in this folder; `marteko test examples\api` for another one |
+| `marteko publish hello.mko` | Make a container image. See [To the cloud](#to-the-cloud) |
+| `marteko check hello.mko` | Only check |
+| `marteko rust hello.mko` | Show the Rust code Marteko makes |
+| `marteko lsp` | The language server: an editor starts it for errors, hover and go to definition |
 
 The basics: types, functions, `if`, `for each`, lists, `find` with
 `if nothing`, texts with `{ }`, `print`, query blocks (`from`, `where`,
 `sort by`, `take`, `skip`, `select`, `distinct`), `count of ... where`,
 `any in`, `all in`, `next id of` (a new id for a list), `can fail` with `if it fails`, `try` and `fail`, and
-classes with `input:` and `keep:`. A class goes in its own `.blast` file; only
+classes with `input:` and `keep:`. A class goes in its own `.mko` file; only
 the start file has loose code.
 
 Pages for the browser: `page`, `show`, `when`, `load`, `post`,
 `reload`, `listen to` for live events, `optional` fields, `with class "x" when ...`,
-and `+`, `-`, `*` for numbers. See [A page in BLAST](#a-page-in-blast).
+and `+`, `-`, `*` for numbers. See [A page in Marteko](#a-page-in-marteko).
 
 Choice types: `choice Shape` with cases (`Circle` with fields, `Dot` without),
 and `check shape` with an `is Circle` block per case; the compiler refuses a
@@ -153,7 +156,7 @@ that can do that. They become Rust generics (programs only, not yet on pages).
 
 ### Servers
 
-`server Chat` with an `answer` per address; `blast run` starts it.
+`server Chat` with an `answer` per address; `marteko run` starts it.
 
 ```kotlin
 server Shop
@@ -172,24 +175,24 @@ can fail
 ```
 
 - What stands at the top is shared by everyone, and in memory: it is gone when
-  the server stops. BLAST makes sure two visitors do not change it at once.
+  the server stops. Marteko makes sure two visitors do not change it at once.
 - `{channel}` in an address is an input. Other inputs come after the `?`
-  (`answer load`) or are what is sent (`answer post`). BLAST checks them first.
+  (`answer load`) or are what is sent (`answer post`). Marteko checks them first.
 - `fail` sends the text back with status 400, for `if it fails` on a page.
 - `/docs` shows every address, type and comment, and lets you try them.
-  `/openapi.json` is the same for other tools. `BLAST_DOCS=off` hides both.
+  `/openapi.json` is the same for other tools. `MARTEKO_DOCS=off` hides both.
 - It listens on this computer only, on port 8080. Set `PORT` and `HOST` to
   change that. There is no HTTPS yet, so do not put it on the internet
   without a web server in front that has it.
 
-Services: classes that answers use, made by BLAST (dependency injection).
+Services: classes that answers use, made by Marteko (dependency injection).
 
 ```kotlin
-// shop.blast
+// shop.mko
 server Shop
 one for everyone: MemoryOrders as OrderStore with orders empty list
 
-// orders.blast
+// orders.mko
 answer post "/api/orders"
 input: Text order
 uses: OrderStore store
@@ -261,7 +264,7 @@ sends: Text
 
 A database: lists that stay when the server stops (Entity Framework Core). It is
 SQLite at first, so it is one file and there is nothing to install on Windows; other
-systems need the library `sqlite3`. It can also be [BLAST's own database](#blasts-own-database),
+systems need the library `sqlite3`. It can also be [MartekoDB](#martekodb),
 which is faster, or [Postgres, SQL Server, Azure SQL or MongoDB](#where-the-database-is).
 
 ```kotlin
@@ -300,14 +303,14 @@ returns: List of Order
 - There are no migrations. A new field gets an empty value in what was stored
   before; a field you remove stays in the database. A field with another type stops
   the server at the start, with what to do about it.
-- The file is `ShopData.db`, next to your `.blast` files. Without `blast run` it is
-  in the folder where you start the server. `BLAST_DATA` names another folder.
+- The file is `ShopData.db`, next to your `.mko` files. Without `marteko run` it is
+  in the folder where you start the server. `MARTEKO_DATA` names another folder.
 - Every test starts with an empty database in memory.
 - To change something that is stored: `set` a field, and then
   `update order in orders`. It takes the place of the one with the same id, and does
   nothing when that is not there. It works for every list of a `type` with `Id id`.
 - `List of Order orders = firstOrders` says what is in a list when it is new. Later,
-  and in tests, BLAST does not look at it.
+  and in tests, Marteko does not look at it.
 - One server has one database.
 
 #### Where the database is
@@ -326,14 +329,14 @@ database ShopData
 ```
 
 - It can be `sqlite`, `postgres`, `mongodb`, `sql server`, which is also for Azure SQL, or
-  `blast`, which is [below](#blasts-own-database).
+  `marteko`, which is [below](#martekodb).
   Without environments: `database ShopData = sql server secret "shop-database"`.
 - The secret is the address, as a URL (`postgres://me:password@server/shop`) or the way .NET
   and Azure write it (`Server=server,1433;User ID=me;Password=...;Database=shop`). An address without a
   password can be in the file itself. `ShopData__address` from outside goes before both.
 - For your own computer: write only `dev = postgres`, and put `ShopData`, with
   `address = "..."` below it, in `app.local.settings`.
-- BLAST makes the tables and the indexes. The database itself must be there already.
+- Marteko makes the tables and the indexes. The database itself must be there already.
 - The connection is safe (TLS), and the certificate is checked, except on your own computer.
   For Postgres, `sslmode=no-verify` does not check it, and `sslmode=disable` does without TLS.
   For SQL Server that is `TrustServerCertificate=true` and `Encrypt=false`. Then the password
@@ -341,7 +344,7 @@ database ShopData
 - 30 connections are open at most, and 100 for MongoDB; `Maximum Pool Size=50` changes that. A connection that
   breaks is made again. At the start, the server waits 30 seconds for the database.
 - More copies of the server can use one database. Everything is as if one visitor came after
-  the other (`SERIALIZABLE`). When two get in each other's way, BLAST does one of them again.
+  the other (`SERIALIZABLE`). When two get in each other's way, Marteko does one of them again.
   You see nothing of that.
 - A service that changes what it has in memory cannot ask a database on another computer in
   the same function: everyone would wait. The compiler says so.
@@ -358,14 +361,14 @@ is a real list or document there too, so other programs can read it.
   `mongodb+srv://me:password@shop.abc.mongodb.net/shop`. `tls=false` does without TLS.
 - It needs MongoDB 5 or newer, as a replica set. Atlas is one already. For your own computer:
   start `mongod --replSet rs0`, and run `rs.initiate()` once in `mongosh`.
-- An `Id` is still a number, and BLAST gives it.
+- An `Id` is still a number, and Marteko gives it.
 - Answers that look for something and then store something, like "is this name free?", are
   also safe here. In one list they go one after the other: here that was about 1400 each second. Answers
   that only look with `id is ...` do not wait for each other.
 - One thing is less strict than in the others. When an answer finds an item with `id is ...`, and changes
   only something else, that item can change or go in the same moment.
 
-#### BLAST's own database
+#### MartekoDB
 
 It is made for storing and finding very fast. There is nothing to install, and no database server
 to pay for:
@@ -374,20 +377,20 @@ to pay for:
 environments: dev, prd
 
 database ShopData
-    dev = blast
-    prd = blast azure "https://shop.blob.core.windows.net/data"
+    dev = marteko
+    prd = marteko azure "https://shop.blob.core.windows.net/data"
 ```
 
 Everything is in the memory of your server, so to find something, it asks nobody. Every change
 goes to the end of a log. A first, short measurement, with 64 visitors (Windows, 8 December 2026):
 
-| Answers each second | BLAST's own | SQLite in BLAST |
+| Answers each second | MartekoDB | SQLite in Marteko |
 | --- | --- | --- |
 | Find one note | 317,000 | 280,000 |
 | The last 20 of a shelf | 288,000 | 201,000 |
 | Store a note | 218,000 | 12,800 |
 
-With only `blast`, it is the folder `ShopData.data`, in the folder `BLAST_DATA` or where the server
+With only `marteko`, it is the folder `ShopData.data`, in the folder `MARTEKO_DATA` or where the server
 starts:
 
 - When the program stops, however that happens, nothing is lost. A power cut can take about the last
@@ -398,7 +401,7 @@ With `azure`, it is in Azure Blob Storage, and the container needs no disk:
 
 - Give the managed identity of the server the role "Storage Blob Data Contributor". On your own
   computer, `az login` is enough. An address with a key (SAS) also works: put it in the vault, and
-  write `blast azure secret "shop-data"`. The key must be able to read, write, add, remove and list.
+  write `marteko azure secret "shop-data"`. The key must be able to read, write, add, remove and list.
 - A visitor only hears that something is stored when Azure has it. Everyone who waits goes together.
   With an Azure that needs 10 ms, that was 95 each second with 1 visitor, and 5,500 with 64.
 - More copies of the server can use it. They all have everything in memory. When two change
@@ -494,12 +497,12 @@ at most: 5 per minute
 - It counts for each visitor (IP address) and each answer, in memory. It can also be
   `per second`, `per hour` or `per day`.
 - After that, status 429 comes back, with how long to wait.
-- With a web server in front on the same computer, BLAST reads `X-Forwarded-For`. From
+- With a web server in front on the same computer, Marteko reads `X-Forwarded-For`. From
   another computer it does not believe that: then everyone behind it is one visitor. In the
-  cloud, where there is always one in front, set `BLAST_PROXY=on`.
+  cloud, where there is always one in front, set `MARTEKO_PROXY=on`.
 
 Settings (`appsettings.json`, `IOptions` and Key Vault): in the file `app.settings`, next
-to your `.blast` files, with every environment together.
+to your `.mko` files, with every environment together.
 
 ```kotlin
 environments: dev, tst, prd
@@ -526,14 +529,14 @@ In an answer, an action, a class or a test: `uses: Mail mail`, and then `url of 
 - `secret "mail-key"` is the name in the vault. It can be used for every type.
 - A `Secret` cannot be printed, sent or stored. You can only ask whether it `is` a Text,
   like a key that a visitor sends.
-- `blast run` takes the first environment. Anywhere else, `BLAST_ENV=prd` says which one
+- `marteko run` takes the first environment. Anywhere else, `MARTEKO_ENV=prd` says which one
   it is, and without it the server does not start.
 - Secrets for your own computer go in `app.local.settings`, with only names and values:
   `Mail`, and below it `key = "..."`. Keep that file out of git. It only counts for
-  `blast run`, in the first environment.
+  `marteko run`, in the first environment.
 - The environment of the program goes before the file, with the names of .NET:
   `Mail__url`. So what Bicep, Terraform, Pulumi or the Azure portal sets just works.
-  `BLAST_VAULT` gives the address of another vault.
+  `MARTEKO_VAULT` gives the address of another vault.
 - All values of `app.settings` are inside the program: there is no file to bring along,
   and one program works in every environment.
 - Settings and secrets are read once, at the start. After a change, start the server
@@ -563,7 +566,7 @@ returns: Payment
     post wanted to "/payments"
 ```
 
-An answer, an action or a class uses it like a service, and BLAST makes it:
+An answer, an action or a class uses it like a service, and Marteko makes it:
 `uses: Payments payments`, and then `Payment payment = in payments start with wanted`.
 Here `Pay` is in `app.settings`, with `Text url` and `Secret key`.
 
@@ -638,8 +641,8 @@ log error "The bank says no: {error}"
 
 - Every request is in the log by itself, and so is every bug. `log error` alone shows the
   `error` of `if it fails`.
-- `BLAST_LOG=warning` shows only warnings and errors. It can also be `error` or `off`.
-- `BLAST_LOG_FORMAT=json` makes every line JSON, as in a container of `blast publish`. What
+- `MARTEKO_LOG=warning` shows only warnings and errors. It can also be `error` or `off`.
+- `MARTEKO_LOG_FORMAT=json` makes every line JSON, as in a container of `marteko publish`. What
   is between `{` and `}` is then a value of its own, like `"order.id": 42`, so you can search
   for it.
 - A `Password` or `Secret` cannot be in the log: the compiler says so. A `Text` can, also
@@ -707,7 +710,7 @@ uses: OrderStore store
   Also `ran 2 times` and `never ran`. A function that gives nothing back does
   nothing; for another one, say what it `gives`.
 - A test of a page app can use everything except the page file itself.
-- `blast run` skips tests, but checks that they are written well.
+- `marteko run` skips tests, but checks that they are written well.
 
 Calculating: `repeat`, `Decimal`, `/` and `round of`. The compiler borrows and moves
 instead of copying.
@@ -715,8 +718,8 @@ instead of copying.
 ## To the cloud
 
 ```powershell
-blast publish shop.blast                                # makes dist\shop.tar
-blast publish shop.blast to shop.azurecr.io/shop:1      # and sends it
+marteko publish shop.mko                                # makes dist\shop.tar
+marteko publish shop.mko to shop.azurecr.io/shop:1      # and sends it
 ```
 
 This makes a container image for Linux, on Windows, Linux or macOS. You do not need Docker.
@@ -724,9 +727,9 @@ The image has only your program in it, and no Linux around it: the example API i
 
 - The first time takes a few minutes. It gets Rust for Linux, and the C compiler
   [Zig](https://ziglang.org) (at most 100 MB).
-- It can go to any registry: Azure, AWS, Google, GitHub, Docker Hub or your own. BLAST uses
-  the login of `docker login`, `az`, `aws` or `gcloud`, or `BLAST_REGISTRY_USER` and
-  `BLAST_REGISTRY_PASSWORD`.
+- It can go to any registry: Azure, AWS, Google, GitHub, Docker Hub or your own. Marteko uses
+  the login of `docker login`, `az`, `aws` or `gcloud`, or `MARTEKO_REGISTRY_USER` and
+  `MARTEKO_REGISTRY_PASSWORD`.
 - `--arm` makes it for ARM, which is often cheaper.
 - The program is not the administrator in its container, and works with a disk that is read-only.
 - When the cloud stops it, it first finishes the answers it is working on (25 seconds at most).
@@ -736,18 +739,18 @@ In the container, the environment says what is different there:
 
 | Name | What it does |
 | --- | --- |
-| `BLAST_ENV` | Which environment of `app.settings` this is. Needed when there is more than one |
+| `MARTEKO_ENV` | Which environment of `app.settings` this is. Needed when there is more than one |
 | `Mail__url` | Another value for a setting |
-| `BLAST_PROXY=on` | There is always a web server of the cloud in front. Then `at most:` counts every visitor alone. Do not set it when people can reach the container directly |
-| `BLAST_DOCS=on` | Shows `/docs`, which is off in a container |
-| `BLAST_LOG=warning` | Only warnings and errors in the log |
+| `MARTEKO_PROXY=on` | There is always a web server of the cloud in front. Then `at most:` counts every visitor alone. Do not set it when people can reach the container directly |
+| `MARTEKO_DOCS=on` | Shows `/docs`, which is off in a container |
+| `MARTEKO_LOG=warning` | Only warnings and errors in the log |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | Where traces, numbers and the log go |
 | `PORT` | Another port than 8080 |
 | `TZ` | The clock for `every day at 03:00`, like `CET-1CEST,M3.5.0,M10.5.0/3`. Otherwise it is UTC |
 
-With SQLite or only `blast`, the database is in `/data`. Keep that folder on a disk that stays, and
+With SQLite or only `marteko`, the database is in `/data`. Keep that folder on a disk that stays, and
 run one copy of the server. A network disk such as Azure Files does not go well with it. With
-`blast azure` or another database there is nothing to keep, and you can run more copies. Live news only
+`marteko azure` or another database there is nothing to keep, and you can run more copies. Live news only
 reaches the visitors of the same copy, and `every` runs on every copy.
 
 For Azure Container Apps, in Bicep:
@@ -769,8 +772,8 @@ resource shop 'Microsoft.App/containerApps@2024-03-01' = {
         image: 'shop.azurecr.io/shop:1'
         resources: { cpu: json('0.25'), memory: '0.5Gi' }
         env: [
-          { name: 'BLAST_ENV', value: 'prd' }
-          { name: 'BLAST_PROXY', value: 'on' }
+          { name: 'MARTEKO_ENV', value: 'prd' }
+          { name: 'MARTEKO_PROXY', value: 'on' }
           // For secrets from Key Vault.
           { name: 'AZURE_CLIENT_ID', value: identity.properties.clientId }
         ]
@@ -789,33 +792,33 @@ Go to the folder where your projects live, **not** inside this one:
 
 ```powershell
 cd $HOME\projects
-blast new my-app
+marteko new my-app
 cd my-app
-blast dev
+marteko dev
 ```
 
-Open <http://localhost:3000>. Edit `app.blast` and save: the app is rebuilt and
+Open <http://localhost:3000>. Edit `app.mko` and save: the app is rebuilt and
 the page reloads by itself. Errors appear in the browser too.
 
 A new app looks like this:
 
 ```
 my-app/
-  app.blast           your page (more pages can be in folders, like pages/lists.blast)
-  Blast.toml          port, and where /api requests go
+  app.mko             your page (more pages can be in folders, like pages/lists.mko)
+  Marteko.toml        port, and where /api requests go
   public/index.html   the page around the app; everything in public/ is served as is
   public/styles.css
-  .blast/             the Rust that BLAST makes from your files (do not edit)
+  .marteko/           the Rust that Marteko makes from your files (do not edit)
 ```
 
 | Command | What it does |
 | --- | --- |
-| `blast dev` | Build, serve on port 3000, rebuild and reload on every save |
-| `blast build` | Optimised build into `dist/`, with an HTML file for every page, ready for any web server |
+| `marteko dev` | Build, serve on port 3000, rebuild and reload on every save |
+| `marteko build` | Optimised build into `dist/`, with an HTML file for every page, ready for any web server |
 
-Prefer to write the app in Rust? `blast new my-app --rust`.
+Prefer to write the app in Rust? `marteko new my-app --rust`.
 
-### A page in BLAST
+### A page in Marteko
 
 ```kotlin
 page Home
@@ -844,9 +847,9 @@ Every page has its own file and its own address. A part is a component: somethin
 use, with its own values.
 
 ```kotlin
-// lists.blast
+// lists.mko
 page Lists at "/docs/lists"
-about "How lists work in BLAST"
+about "How lists work in Marteko"
 
 show
     use Menu
@@ -856,7 +859,7 @@ show
         List of Text names = empty list
         add "Ann" to names
 
-// question.blast
+// question.mko
 part Question with Text ask, Text answer
 
 Boolean open = false
@@ -868,7 +871,7 @@ show
     if open
         paragraph answer
 
-// menu.blast
+// menu.mko
 part Menu
 
 show
@@ -885,32 +888,32 @@ show
   something yet.
 - `about` is for search engines. The title in the browser is the first `title` of the page, and
   then the `<title>` of `index.html`.
-- `blast build` writes the HTML of every page: `dist/docs/lists/index.html`. So it is there before the
+- `marteko build` writes the HTML of every page: `dist/docs/lists/index.html`. So it is there before the
   app has loaded, and search engines can read it. What comes from `load` is not in it.
 - `code` shows an example in colours. The compiler checks it: it must be a whole program.
-  `code with file "shop.blast"` also shows the name, and files next to each other are one program.
+  `code with file "shop.mko"` also shows the name, and files next to each other are one program.
   For other text there is `pre "..."`.
 - An address with a value in it, like `/pens/3`, does not work yet.
 
-[`website/`](website) is the site of BLAST, and it is made like this.
+[`website/`](website) is the site of Marteko, and it is made like this.
 
 ## Talking to a backend
 
-`blast dev` passes every request to `/api/...` on to your backend
-(`api_proxy` in `Blast.toml`, by default `http://127.0.0.1:8080`). The app and
+`marteko dev` passes every request to `/api/...` on to your backend
+(`api_proxy` in `Marteko.toml`, by default `http://127.0.0.1:8080`). The app and
 the API then share one address, like the proxy in Angular or Vite.
 
 To use the chat API in this folder, in a second terminal:
 
 ```powershell
-blast run examples\api\api.blast
+marteko run examples\api\api.mko
 ```
 
 ## A first taste
 
 ```rust
-use blast::prelude::*;
-use blast::ui::*;
+use marteko::prelude::*;
+use marteko::ui::*;
 
 pub fn app() -> View {
     let count = signal(0);
@@ -923,12 +926,12 @@ pub fn app() -> View {
     .into()
 }
 
-blast::main!(app);
+marteko::main!(app);
 ```
 
 More in `docs/GUIDE.md`.
 
-## How BLAST is fast
+## How Marteko is fast
 
 - **Fine-grained reactivity, no virtual DOM.** A component runs once. Each
   part that can change gets its own small effect, so a change updates exactly
@@ -942,10 +945,10 @@ More in `docs/GUIDE.md`.
 
 ## The design system
 
-Ink on paper, one acid-yellow spark (`--bl-spark`), and controls with a hard
+Ink on paper, one acid-yellow spark (`--mk-spark`), and controls with a hard
 shadow that press in when clicked. Modern CSS: cascade layers, `oklch`,
 `light-dark()`, `field-sizing`, `@starting-style`, the native `<dialog>`.
-Your own CSS always wins over BLAST's, without `!important`.
+Your own CSS always wins over Marteko's, without `!important`.
 
 ## Known limits (0.1)
 
@@ -953,12 +956,12 @@ Your own CSS always wins over BLAST's, without `!important`.
 - A server has no HTTPS of its own: put a web server in front of it.
 - OpenTelemetry goes over HTTP (`http/protobuf`), not over gRPC. On Windows, the last second
   is not sent when the server stops.
-- The database is SQLite, BLAST's own, Postgres, SQL Server or MongoDB. Others, like Cosmos DB and
+- The database is SQLite, MartekoDB, Postgres, SQL Server or MongoDB. Others, like Cosmos DB and
   MySQL, are not there yet. The speed is only measured well with SQLite. The others are tested on
   one computer, not yet in a real cloud.
-- BLAST's own database can be in a folder or in Azure, not in AWS or Google yet.
-- `blast publish` is tested with Docker and its registry, not yet on a real cloud.
+- MartekoDB can be in a folder or in Azure, not in AWS or Google yet.
+- `marteko publish` is tested with Docker and its registry, not yet on a real cloud.
 - Elements are builders (`div().class(...)`), not an HTML-like `view!` macro yet.
 - Web only; desktop and mobile renderers are future work.
-- `blast dev` reloads the page; it does not keep state across reloads.
+- `marteko dev` reloads the page; it does not keep state across reloads.
 - `VirtualList` needs a fixed row height.

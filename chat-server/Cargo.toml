@@ -6,5 +6,5 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
-blast = { path = "../blast" }
+marteko = { path = "../marteko" }
 chat-shared = { path = "../chat-shared" }

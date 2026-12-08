@@ -1,0 +1,511 @@
+//! MartekoDB: `database ShopData = marteko`.
+//!
+//! Everything is in memory, so a question never leaves the program. Every change goes to the
+//! end of a log (`file.rs`), which is read when the program starts.
+//!
+//! Units that change something go one after the other, from the first time that they use the
+//! database. What they change waits until they are done, or until they ask something. So
+//! others can read almost all the time, and never see half a unit. Waiting for the log comes
+//! after that, with everyone together.
+//!
+//! In the cloud (`cloud.rs`) that takes longer, and another server can be first. So there is a
+//! second [`State`] for the units, and the one that others see only has what is stored. Both
+//! have the same items, so that costs little memory.
+
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::mem::transmute;
+use std::path::Path;
+use std::rc::Rc;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError, RwLock, RwLockReadGuard, RwLockWriteGuard, Weak};
+use std::time::Duration;
+
+use crate::database::{ALONE_AFTER, MAX_TRIES};
+use crate::link::Done;
+use crate::question::{Question, Table, Value, What};
+
+#[cfg(feature = "own-azure")]
+mod blob;
+#[cfg(feature = "own-azure")]
+mod cloud;
+#[cfg(all(test, feature = "own-azure"))]
+mod cloud_tests;
+#[cfg(all(test, feature = "own-azure"))]
+pub(crate) mod fake_azure;
+mod file;
+mod record;
+mod state;
+#[cfg(test)]
+mod tests;
+
+pub use state::Row;
+use state::{Before, Cell, Change, Field, Item, Login, Plan, Shape, State};
+
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+fn look<T>(lock: &RwLock<T>) -> RwLockReadGuard<'_, T> {
+    lock.read().unwrap_or_else(PoisonError::into_inner)
+}
+
+pub(crate) struct Store {
+    /// What everyone sees.
+    state: RwLock<State>,
+    /// Whoever changes something has this. In the cloud, there is a newer state in it.
+    turn: Mutex<Option<State>>,
+    log: Log,
+}
+
+enum Log {
+    File(file::Log),
+    #[cfg(feature = "own-azure")]
+    Cloud(Arc<cloud::Log>),
+}
+
+/// A store that is open, and a unit in it. The program puts the first items in the new lists,
+/// and then ends the unit: so a list and its first items are stored together.
+pub(crate) struct Opened<'a> {
+    pub store: Arc<Store>,
+    pub unit: Connection,
+    pub new: Vec<&'a Table>,
+}
+
+impl Store {
+    /// Opens the database in this folder, or makes it.
+    pub fn open<'a>(folder: &Path, tables: &'a [Table]) -> Result<Opened<'a>, String> {
+        Store::open_with(folder, tables, file::LONG)
+    }
+
+    fn open_with<'a>(folder: &Path, tables: &'a [Table], long: u64) -> Result<Opened<'a>, String> {
+        let mut state = State::default();
+        let log = file::Log::open(folder, &mut state, long)?;
+        let opened = Store::start(state, tables, Log::File(log))?;
+        let store = Arc::downgrade(&opened.store);
+        std::thread::Builder::new().name("marteko data".into()).spawn(move || tidy(&store)).map_err(|e| e.to_string())?;
+        Ok(opened)
+    }
+
+    /// Opens the database at this address in Azure, or makes it. `name`: the folder in there.
+    #[cfg(feature = "own-azure")]
+    pub fn open_azure<'a>(address: &str, name: &str, tables: &'a [Table]) -> Done<Opened<'a>> {
+        Store::open_azure_with(address, name, tables, cloud::LIMITS)
+    }
+
+    #[cfg(feature = "own-azure")]
+    fn open_azure_with<'a>(address: &str, name: &str, tables: &'a [Table], limits: cloud::Limits) -> Done<Opened<'a>> {
+        let log = cloud::Log::new();
+        let (talker, state) = cloud::Talker::open(blob::Container::new(address, name)?, log.clone(), limits)
+            .map_err(|no| crate::link::Trouble { again: !matches!(no, blob::No::Never(_)), text: no.text(), waited: false })?;
+        let opened = Store::start(state, tables, Log::Cloud(log))?;
+        let store = Arc::downgrade(&opened.store);
+        std::thread::Builder::new().name("marteko data".into()).spawn(move || talker.run(&store)).map_err(|e| e.to_string())?;
+        Ok(opened)
+    }
+
+    fn start(mut state: State, tables: &[Table], log: Log) -> Result<Opened<'_>, String> {
+        let (shapes, new) = fit(&state, tables)?;
+        let shapes = (shapes != state.shapes()).then_some(Change::Shapes(shapes));
+        if let Some(shapes) = &shapes {
+            state.change(shapes, None);
+        }
+        state.search_by(tables);
+        let newest = match log {
+            Log::File(_) => None,
+            #[cfg(feature = "own-azure")]
+            Log::Cloud(_) => Some(state.clone()),
+        };
+        let store = Arc::new(Store { state: RwLock::new(state), turn: Mutex::new(newest), log });
+        let mut unit = Connection::new(&store);
+        unit.begin(false).map_err(|e| e.text)?;
+        unit.first = shapes;
+        Ok(Opened { store, unit, new })
+    }
+
+    /// Once a second, for a folder.
+    fn tidy(&self) -> Result<(), String> {
+        match &self.log {
+            Log::File(log) => log.tidy(&self.state),
+            #[cfg(feature = "own-azure")]
+            Log::Cloud(_) => Ok(()),
+        }
+    }
+}
+
+#[cfg(feature = "own-azure")]
+impl Drop for Store {
+    fn drop(&mut self) {
+        if let Log::Cloud(log) = &self.log {
+            log.stop();
+        }
+    }
+}
+
+/// Runs until nobody uses the store any more.
+fn tidy(store: &Weak<Store>) {
+    let mut told = String::new();
+    loop {
+        std::thread::sleep(Duration::from_secs(1));
+        let Some(store) = store.upgrade() else { return };
+        match store.tidy() {
+            Ok(()) => told.clear(),
+            Err(e) if e == told => {}
+            Err(e) => {
+                eprintln!("error: the database cannot go to the disk: {e}");
+                told = e;
+            }
+        }
+    }
+}
+
+/// What the lists will look like, and which ones are new. Nothing that was stored goes: a
+/// field or a list that the program does not have any more stays.
+fn fit<'a>(state: &State, tables: &'a [Table]) -> Result<(Vec<Shape>, Vec<&'a Table>), String> {
+    let (mut shapes, mut new) = (Vec::new(), Vec::new());
+    for table in tables {
+        let list = table.name;
+        let fields = table.columns.iter().map(|c| Field { name: c.name.into(), kind: c.kind, optional: c.optional, gone: false });
+        let mut fields: Vec<Field> = fields.collect();
+        let Some(old) = state.lists.iter().find(|l| l.shape.name == list) else {
+            new.push(table);
+            shapes.push(Shape { name: list.into(), fields });
+            continue;
+        };
+        let some = !old.items.is_empty();
+        for field in &fields {
+            let (name, before) = (&field.name, old.shape.position(&field.name));
+            if some && before.is_some_and(|at| old.shape.fields[at].kind != field.kind) {
+                return Err(format!("`{name}` in `{list}` was stored as another type; give the field a new name, or remove the folder to start again"));
+            }
+            if field.optional || state::empty(field.kind).is_some() {
+                continue;
+            }
+            if some && before.is_none() {
+                return Err(format!("`{name}` is new, and what is in `{list}` already has no value for it; make it `optional`"));
+            }
+            if before.is_some_and(|at| old.items.values().any(|item| item.cells[at] == Cell::Null)) {
+                return Err(format!("`{name}` is not optional any more, and something in `{list}` has no value for it"));
+            }
+        }
+        // New items have no value for these.
+        let gone = old.shape.fields.iter().filter(|f| table.columns.iter().all(|c| c.name != f.name));
+        fields.extend(gone.map(|f| Field { optional: true, gone: true, ..f.clone() }));
+        shapes.push(Shape { name: list.into(), fields });
+    }
+    let gone = state.lists.iter().filter(|l| tables.iter().all(|t| t.name != l.shape.name));
+    shapes.extend(gone.map(|l| l.shape.clone()));
+    Ok((shapes, new))
+}
+
+thread_local! {
+    /// How to answer every question, by the number of a state and its place in the program.
+    static PLANS: RefCell<HashMap<(u64, usize), Rc<Plan>>> = RefCell::default();
+}
+
+fn plan(state: &State, q: &'static Question) -> Rc<Plan> {
+    let key = (state.number, std::ptr::from_ref(q) as usize);
+    PLANS.with_borrow_mut(|plans| plans.entry(key).or_insert_with(|| Rc::new(Plan::new(state, q))).clone())
+}
+
+/// Something that a unit holds.
+struct Held<T>(T);
+
+// SAFETY: a unit stays on its thread. Only a connection without a unit goes to another one,
+// and that holds nothing.
+unsafe impl<T> Send for Held<T> {}
+
+/// The changes of a unit.
+#[derive(Default)]
+struct Work {
+    changes: Vec<Change>,
+    /// For every change that is made in memory already: how many `before` there were.
+    made: Vec<usize>,
+    before: Vec<Before>,
+    /// How many changes there were when each of the units inside this one started.
+    saves: Vec<usize>,
+    /// The last id of the lists that got something new.
+    last: Vec<(usize, i64)>,
+}
+
+pub(crate) struct Connection {
+    /// Nobody can read now: some changes are made, and can still be undone. This one and
+    /// the next are gone before `store` is.
+    state: Option<Held<RwLockWriteGuard<'static, State>>>,
+    turn: Option<Held<MutexGuard<'static, Option<State>>>>,
+    /// No other server can change anything.
+    #[cfg(feature = "own-azure")]
+    alone: Option<cloud::Alone>,
+    work: Work,
+    /// Made already, and it comes first in the record.
+    first: Option<Change>,
+    store: Arc<Store>,
+}
+
+impl Connection {
+    pub fn new(store: &Arc<Store>) -> Connection {
+        Connection {
+            state: None,
+            turn: None,
+            #[cfg(feature = "own-azure")]
+            alone: None,
+            work: Work::default(),
+            first: None,
+            store: store.clone(),
+        }
+    }
+
+    fn with_state<T>(&self, work: impl FnOnce(&State) -> T) -> T {
+        if let Some(newest) = self.turn.as_ref().and_then(|turn| turn.0.as_ref()) {
+            return work(newest);
+        }
+        match &self.state {
+            Some(state) => work(&state.0),
+            None => work(&look(&self.store.state)),
+        }
+    }
+
+    /// In a unit nobody else changes how the lists look, so this stays right until its end.
+    fn plan(&self, q: &'static Question) -> Rc<Plan> {
+        self.with_state(|state| plan(state, q))
+    }
+
+    /// Makes what was waiting in memory. `forever`: nobody is going to undo it.
+    fn make(&mut self, forever: bool) {
+        let work = &mut self.work;
+        if work.made.len() == work.changes.len() {
+            return;
+        }
+        let store = &self.store;
+        let newest = self.turn.as_mut().and_then(|turn| turn.0.as_mut());
+        let state = newest.unwrap_or_else(|| {
+            &mut self.state.get_or_insert_with(|| {
+                let guard = store.state.write().unwrap_or_else(PoisonError::into_inner);
+                // SAFETY: this only changes how long it may live. The store lives as long as
+                // we do, and the guard is dropped first.
+                Held(unsafe { transmute::<RwLockWriteGuard<'_, State>, RwLockWriteGuard<'static, State>>(guard) })
+            }).0
+        });
+        for change in &work.changes[work.made.len()..] {
+            if forever {
+                state.change(change, None);
+            } else {
+                work.made.push(work.before.len());
+                state.change(change, Some(&mut work.before));
+            }
+        }
+    }
+
+    pub fn begin(&mut self, _alone: bool) -> Done<()> {
+        match &self.store.log {
+            Log::File(log) => log.ready().map_err(not_stored)?,
+            #[cfg(feature = "own-azure")]
+            Log::Cloud(log) => {
+                log.ready().map_err(not_stored)?;
+                if _alone {
+                    self.alone = Some(log.alone()?);
+                }
+            }
+        }
+        let guard = lock(&self.store.turn);
+        // SAFETY: as in `make`.
+        self.turn = Some(Held(unsafe { transmute::<MutexGuard<'_, Option<State>>, MutexGuard<'static, Option<State>>>(guard) }));
+        Ok(())
+    }
+
+    pub fn commit(&mut self) -> Done<()> {
+        if self.work.changes.is_empty() && self.first.is_none() {
+            #[cfg(feature = "own-azure")]
+            if let (Log::Cloud(log), true) = (&self.store.log, self.turn.is_some()) {
+                let wait = log.add(Vec::new(), Vec::new(), Vec::new(), false);
+                self.rollback()?;
+                return wait.map_or(Ok(()), cloud::Wait::wait);
+            }
+            return self.rollback();
+        }
+        let mut bytes = Vec::with_capacity(256);
+        let fits = record::write(&mut bytes, self.first.iter().chain(&self.work.changes)).is_some();
+        #[cfg(feature = "own-azure")]
+        let fits = fits && !(matches!(self.store.log, Log::Cloud(_)) && cloud::Log::too_much(&bytes));
+        if !fits {
+            self.rollback()?;
+            return Err("this is too much to store at once".to_string().into());
+        }
+        let _first = self.first.take().is_some();
+        self.make(matches!(self.store.log, Log::File(_)));
+        match &self.store.log {
+            Log::File(log) => {
+                self.state = None;
+                let end = log.add(&bytes);
+                self.turn = None;
+                self.work = Work::default();
+                log.store(end).map_err(|e| not_stored(e).into())
+            }
+            #[cfg(feature = "own-azure")]
+            Log::Cloud(log) => {
+                let work = std::mem::take(&mut self.work);
+                let wait = log.add(bytes, work.changes, work.before, _first);
+                self.turn = None;
+                let done = wait.map_or(Ok(()), cloud::Wait::wait);
+                self.alone = None;
+                done
+            }
+        }
+    }
+
+    pub fn rollback(&mut self) -> Done<()> {
+        self.back_to(0);
+        self.work = Work::default();
+        (self.state, self.turn) = (None, None);
+        #[cfg(feature = "own-azure")]
+        {
+            self.alone = None;
+        }
+        Ok(())
+    }
+
+    /// Undoes every change after the first ones.
+    fn back_to(&mut self, count: usize) {
+        let work = &mut self.work;
+        let newest = self.turn.as_mut().and_then(|turn| turn.0.as_mut());
+        let state = newest.or_else(|| self.state.as_mut().map(|state| &mut *state.0));
+        if let (Some(state), Some(&from)) = (state, work.made.get(count)) {
+            work.before.drain(from..).rev().for_each(|b| state.undo(b));
+            work.made.truncate(count);
+        }
+        work.changes.truncate(count);
+        work.last.clear();
+    }
+
+    pub fn save(&mut self, _depth: usize) -> Done<()> {
+        self.work.saves.push(self.work.changes.len());
+        Ok(())
+    }
+
+    pub fn release(&mut self, _depth: usize) -> Done<()> {
+        self.work.saves.pop();
+        Ok(())
+    }
+
+    pub fn undo(&mut self, _depth: usize) -> Done<()> {
+        if let Some(count) = self.work.saves.pop() {
+            self.back_to(count);
+        }
+        Ok(())
+    }
+
+    pub fn finish(&mut self) -> Done<()> {
+        Ok(())
+    }
+
+    #[cfg(feature = "far")]
+    pub fn begin_setup(&mut self) -> Done<()> {
+        self.begin(true)
+    }
+
+    /// It is never lost: it is in this program.
+    #[cfg(feature = "far")]
+    pub fn is_good(&self) -> bool {
+        true
+    }
+
+    #[cfg(feature = "far")]
+    pub fn is_open(&self) -> bool {
+        true
+    }
+
+    /// A change outside a unit is one itself.
+    fn in_unit<T>(&mut self, work: impl Fn(&mut Connection) -> Done<T>) -> Done<T> {
+        if self.turn.is_some() {
+            return work(self);
+        }
+        // Another server can be first. Once we are alone, that cannot happen.
+        let mut tries = 0;
+        loop {
+            self.begin(tries >= ALONE_AFTER)?;
+            let done = work(self);
+            let ended = if done.is_ok() { self.commit() } else { self.rollback() };
+            match ended {
+                Err(trouble) if trouble.again && tries < MAX_TRIES => tries += 1,
+                ended => return ended.and(done),
+            }
+        }
+    }
+
+    pub fn ask(&mut self, q: &'static Question, values: &[Value], mut row: impl FnMut(&Row)) -> Done<()> {
+        self.make(false);
+        self.with_state(|state| plan(state, q).run(state, values, &mut |r| row(&r)));
+        Ok(())
+    }
+
+    pub fn add(&mut self, q: &'static Question, values: &[Value]) -> Done<i64> {
+        self.in_unit(|c| {
+            let plan = c.plan(q);
+            let id = match values[0] {
+                Value::Whole(id) => {
+                    c.make(false);
+                    if c.with_state(|state| state.lists[plan.list].items.contains_key(&id)) {
+                        return Err(format!("something in `{}` has the id {id} already", q.table.name).into());
+                    }
+                    id
+                }
+                _ => c.last(plan.list).checked_add(1).ok_or_else(|| format!("`{}` has no ids left", q.table.name))?,
+            };
+            let last = c.last(plan.list).max(id);
+            c.work.last.retain(|(list, _)| *list != plan.list);
+            c.work.last.push((plan.list, last));
+            let cells = plan.cells(&values[1..], None);
+            c.work.changes.push(Change::Put(plan.list, Arc::new(Item { id, cells })));
+            Ok(id)
+        })
+    }
+
+    /// The last id that something in this list has or had.
+    fn last(&self, list: usize) -> i64 {
+        let known = self.work.last.iter().find(|(l, _)| *l == list);
+        known.map_or_else(
+            || {
+                let waits = self.work.changes[self.work.made.len()..].iter().filter_map(|change| match change {
+                    Change::Put(l, item) if *l == list => Some(item.id),
+                    _ => None,
+                });
+                waits.fold(self.with_state(|state| state.lists[list].last), i64::max)
+            },
+            |(_, last)| *last,
+        )
+    }
+
+    pub fn change(&mut self, q: &'static Question, values: &[Value]) -> Done<()> {
+        self.in_unit(|c| {
+            let change = match (q.what, values) {
+                (What::Update, [Value::Whole(id), new @ ..]) => {
+                    c.make(false);
+                    let plan = c.plan(q);
+                    let Some(old) = c.with_state(|state| state.lists[plan.list].items.get(id).cloned()) else {
+                        return Ok(());
+                    };
+                    Change::Put(plan.list, Arc::new(Item { id: *id, cells: plan.cells(new, Some(&old)) }))
+                }
+                (What::Remove, [Value::Whole(id)]) => Change::Remove(c.plan(q).list, *id),
+                (What::LogIn, [Value::Text(token), Value::Text(list), Value::Whole(user), Value::Whole(until)]) => {
+                    Change::LogIn((&**token).into(), Login { list: (&**list).into(), user: *user, until: *until })
+                }
+                (What::LogOut, [Value::Text(token)]) => Change::LogOut((&**token).into()),
+                (What::CleanLogins, [Value::Whole(until)]) => Change::CleanLogins(*until),
+                _ => unreachable!("the compiler makes no other ones"),
+            };
+            c.work.changes.push(change);
+            Ok(())
+        })
+    }
+}
+
+fn not_stored(e: String) -> String {
+    format!("it cannot be stored: {e}")
+}
+
+impl Drop for Connection {
+    /// When something went wrong halfway.
+    fn drop(&mut self) {
+        let _ = self.rollback();
+    }
+}

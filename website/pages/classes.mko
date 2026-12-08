@@ -1,0 +1,64 @@
+page Classes at "/docs/classes"
+about "Keep data and functions together in a class, and promise functions with a contract."
+
+show
+    use Top
+    section with class "wide docs"
+        use Menu
+        article
+            title "Classes and contracts"
+            paragraph "A class keeps something, and has functions that work with it. It has its own file." with class "lead"
+            section with class "files"
+                code with file "shop.mko"
+                    Basket basket = new Basket with owner "Ada", items empty list
+                    in basket put with "a red pen"
+                    print "{in basket size} in the basket"
+                code with file "basket.mko"
+                    class Basket
+                    input: Text owner, List of Text items
+                    keep: readonly owner, items
+
+                    function put
+                    input: Text item
+                        add item to items
+
+                    function size
+                    returns: Number
+                        return count of items
+            paragraph "What is behind keep stays in the class. With readonly, it never changes."
+            heading "Contracts"
+            paragraph "A contract is a promise: these functions are there. On a server, you ask for the contract, and one line says which class gives it. In a test you can use a fake one."
+            section with class "files"
+                code with file "shop.mko"
+                    server Shop
+                    one for everyone: MemoryOrders as Orders with all empty list
+
+                    answer post "/api/orders"
+                    input: Text order
+                    uses: Orders orders
+                    returns: Number
+                        in orders save with order
+                        return in orders size
+                code with file "orders.mko"
+                    contract Orders
+
+                    function save
+                    input: Text order
+
+                    function size
+                    returns: Number
+                code with file "memoryorders.mko"
+                    class MemoryOrders
+                    acts as: Orders
+                    input: List of Text all
+                    keep: all
+
+                    function save
+                    input: Text order
+                        add order to all
+
+                    function size
+                    returns: Number
+                        return count of all
+            link "Next: pages and parts" to PagesAndParts with class "next"
+    use Foot

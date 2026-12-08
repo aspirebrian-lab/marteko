@@ -1,0 +1,8 @@
+part Foot
+
+show
+    footer with class "foot"
+        section with class "wide"
+            paragraph "This site is written in Marteko. The compiler checks every example on it."
+            paragraph "A marteko is a little monkey, in the dialect of Ghent."
+            link "Its code" with href "https://github.com/aspirebrian-lab/marteko/tree/main/website"

@@ -2,10 +2,10 @@
 resolver = "3"
 members = [
     "benchmarks",
-    "blast",
-    "blast-cli",
-    "blast-lang",
-    "blast-server",
+    "marteko",
+    "marteko-cli",
+    "marteko-lang",
+    "marteko-server",
     "chat-shared",
     "chat-server",
 ]

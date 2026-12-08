@@ -1,0 +1,71 @@
+page Home at "/"
+about "Marteko is one readable language for programs, servers and pages. It compiles to Rust."
+
+show
+    use Top
+    section with class "wide hero"
+        section with class "say"
+            title "Code that reads like sentences"
+            paragraph "One language for programs, servers and pages. It compiles to Rust." with class "lead"
+            row
+                link "Begin here" to Begin with class "go"
+                link "See the language" to Values with class "quiet"
+        section with class "live"
+            image "/marteko.svg" with class "monkey", alt "Marteko, a little monkey with a yellow scarf", width "220", height "232"
+            code
+                page Pens
+
+                Number clicks = 0
+
+                show
+                    subheading "Pens"
+                    button "Add a pen" with style primary
+                        when clicked
+                            set clicks to clicks + 1
+                    if clicks is more than 0
+                        paragraph "You have {clicks}."
+            use Counter
+    section with class "wide band"
+        heading "Learn it once, use it everywhere"
+        use Kinds
+    section with class "wide band split"
+        section
+            heading "It finds the mistake before your visitor does"
+            paragraph "Here nobody said what to do when there is no blue pen. Marteko does not run it, and says how to fix it."
+        pre "error: `find` can find nothing, and that is not handled\n --> shop.mko:7:12\n  |\n7 | Pen blue = find in pens where colour is \"blue\"\n  |            ^^^^\n  = help: add an `if nothing` block below this line,\n    indented, saying what to do then" with class "mk-code", tabindex "0"
+    section with class "wide band split"
+        section
+            heading "Fast, because it is Rust underneath"
+            paragraph "The same server, also made in .NET 10 with Entity Framework Core. Requests each second, with 64 visitors, on Windows 11 with 20 cores (7 December 2026)."
+            link "See the graphs" to Speed
+        table
+            thead
+                tr
+                    th "" with scope "col"
+                    th "Marteko" with scope "col"
+                    th ".NET" with scope "col"
+            tbody
+                tr
+                    th "One word" with scope "row"
+                    td "326,861"
+                    td "283,420"
+                tr
+                    th "100 items as JSON" with scope "row"
+                    td "224,800"
+                    td "174,561"
+                tr
+                    th "Read from SQLite" with scope "row"
+                    td "279,590"
+                    td "81,077"
+                tr
+                    th "Store in SQLite" with scope "row"
+                    td "12,848"
+                    td "4,606"
+                tr
+                    th "Time to start" with scope "row"
+                    td "34 ms"
+                    td "756 ms"
+    section with class "wide band last"
+        heading "Your first page in five minutes"
+        link "Begin here" to Begin with class "go"
+    use Foot

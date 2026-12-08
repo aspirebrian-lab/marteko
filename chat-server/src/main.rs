@@ -1,6 +1,6 @@
 //! The chat backend: a JSON API and live events. Nothing else.
 //!
-//! It knows nothing about the frontend. Your BLAST app talks to it over
+//! It knows nothing about the frontend. Your Marteko app talks to it over
 //! HTTP, just like an Angular or React app would. See `API.md` for every
 //! endpoint.
 //!
@@ -74,7 +74,7 @@ fn route(req: &Request, state: &State) -> Response {
         ("GET", [""]) => Response::new(
             200,
             "text/plain; charset=utf-8",
-            "BLAST chat API. Everything lives under /api. See chat-server/API.md.",
+            "Marteko chat API. Everything lives under /api. See chat-server/API.md.",
         ),
         ("GET", ["api", "health"]) => Response::json(200, r#"{"ok":true}"#),
 
@@ -105,7 +105,7 @@ fn route(req: &Request, state: &State) -> Response {
 }
 
 fn create_channel(req: &Request, state: &State) -> Response {
-    let Ok(body) = blast::json::parse(&req.body) else {
+    let Ok(body) = marteko::json::parse(&req.body) else {
         return Response::error(400, "Invalid JSON");
     };
     let name = match validate_channel_name(body.get("name").as_str().unwrap_or("")) {
@@ -137,7 +137,7 @@ fn create_message(req: &Request, id: &str, state: &State) -> Response {
     let Ok(channel_id) = id.parse::<u64>() else {
         return Response::error(400, "Bad channel id");
     };
-    let Ok(body) = blast::json::parse(&req.body) else {
+    let Ok(body) = marteko::json::parse(&req.body) else {
         return Response::error(400, "Invalid JSON");
     };
     let author = match validate_author(body.get("author").as_str().unwrap_or("")) {

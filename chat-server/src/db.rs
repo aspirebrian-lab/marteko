@@ -4,7 +4,7 @@
 use std::path::PathBuf;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use blast::json::{Json, parse};
+use marteko::json::{Json, parse};
 use chat_shared::{Channel, InitialData, JsonValue, Message, MessagePage, PAGE_SIZE};
 
 pub struct Db {
@@ -160,9 +160,9 @@ impl Db {
                 "Ownership, borrowing and other mysteries".into(),
             )
             .id;
-        let blast = self
+        let marteko = self
             .add_channel(
-                "blast".into(),
+                "marteko".into(),
                 "Building the fastest framework in town".into(),
             )
             .id;
@@ -204,17 +204,17 @@ impl Db {
                 "And a generation counter catches use after free. No unsafe needed for that.",
             ),
             (
-                blast,
+                marteko,
                 "Mira",
                 "Idea: one WebAssembly call per event instead of one per DOM change.",
             ),
-            (blast, "Tomas", "That's the command buffer. It's in."),
+            (marteko, "Tomas", "That's the command buffer. It's in."),
             (
-                blast,
+                marteko,
                 "Mira",
                 "Next: a CLI, so anyone can start a new app with one command.",
             ),
-            (blast, "Tomas", "blast new my-app. Then blast dev. Done."),
+            (marteko, "Tomas", "marteko new my-app. Then marteko dev. Done."),
         ];
         for (i, (channel, author, text)) in script.iter().enumerate() {
             self.add_message(

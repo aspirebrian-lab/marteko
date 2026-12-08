@@ -1,0 +1,101 @@
+page Tests at "/docs/tests"
+about "Test your code with arrange, act and assert, and with fakes."
+
+show
+    use Top
+    section with class "wide docs"
+        use Menu
+        article
+            title "Tests"
+            paragraph "A test says what you need, what you do, and what must be true then." with class "lead"
+            code
+                function total
+                input: List of Number prices
+                returns: Number
+                    Number sum = 0
+                    for each Number price in prices
+                        set sum to sum + price
+                    return sum
+
+                test "it adds everything"
+                    arrange
+                        List of Number prices = list 2, 3
+                    act
+                        Number sum = total with prices
+                    assert
+                        sum is 5
+            paragraph "Run all of them with marteko test. When one fails, you see the line and what the value was."
+            heading "With a server"
+            paragraph "Every test starts with a new server and an empty database. So tests never get in each other's way."
+            code
+                server Shop
+
+                type Pen
+                    Id id
+                    Text colour
+
+                database ShopData
+                    List of Pen pens
+
+                action AddPen
+                input: Text colour
+                uses: ShopData
+                can fail
+                    if colour is empty
+                        fail "which colour?"
+                    add new Pen with colour colour to pens
+
+                answer post "/api/pens"
+                input: Text colour
+                can fail
+                    run AddPen with colour
+
+                test "a pen is stored"
+                uses: ShopData
+                    act
+                        run AddPen with "red"
+                    assert
+                        count of pens is 1
+
+                test "a pen has a colour"
+                    act
+                        run AddPen with ""
+                    assert
+                        it fails with "which colour?"
+            heading "Fakes"
+            paragraph "A fake stands in for a contract, everywhere in that test. So no real mail is sent."
+            section with class "files"
+                code with file "shop.mko"
+                    server Shop
+                    one for everyone: RealMail as Mail
+
+                    action Thank
+                    input: Text who
+                    uses: Mail mail
+                        in mail send with who
+
+                    answer post "/api/thanks"
+                    input: Text who
+                        run Thank with who
+
+                    test "the buyer gets a mail"
+                        arrange
+                            fake Mail mail
+                        act
+                            run Thank with "ada@shop.example"
+                        assert
+                            send of mail ran with "ada@shop.example"
+                code with file "mail.mko"
+                    contract Mail
+
+                    function send
+                    input: Text who
+
+                    class RealMail
+                    acts as: Mail
+
+                    function send
+                    input: Text who
+                        log "A mail for {who}"
+            link "Next: to the cloud" to Cloud with class "next"
+    use Foot

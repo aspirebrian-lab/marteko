@@ -1,0 +1,13 @@
+[package]
+name = "marteko"
+description = "Marteko: a fast, readable frontend framework for Rust."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+# No dependencies on purpose: Marteko talks to the browser through its own
+# tiny bridge (see `src/platform/wasm.rs` and `assets/marteko.js`).
+[dependencies]
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(marteko_check_wasm)'] }

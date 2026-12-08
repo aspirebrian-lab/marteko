@@ -1,5 +1,5 @@
-//! `cargo run -p blast-bench --release --bin blast-bench-server`: measures a
-//! server in BLAST against the same one in .NET.
+//! `cargo run -p marteko-bench --release --bin marteko-bench-server`: measures a
+//! server in Marteko against the same one in .NET.
 //!
 //! Both are built with full optimisation and get the same requests, over
 //! connections that stay open. First it checks that they answer the same.
@@ -8,8 +8,8 @@
 //! see whether something helps. On Linux, `CORES=2` gives each server only so many processors,
 //! like a small container in the cloud.
 //! `DATABASE=postgres`, `"sql server"` or `mongodb`, with an `ADDRESS` as .NET writes it, measures
-//! the database tasks there. It makes the databases `bench_blast` and `bench_dotnet` again.
-//! `DATABASE=blast` measures BLAST's own database, against SQLite in .NET.
+//! the database tasks there. It makes the databases `bench_marteko` and `bench_dotnet` again.
+//! `DATABASE=marteko` measures MartekoDB, against SQLite in .NET.
 
 mod graphs;
 
@@ -52,13 +52,13 @@ fn main() {
 
 fn run() -> Result<(), String> {
     let here = Path::new(env!("CARGO_MANIFEST_DIR"));
-    // With names after it, only those: `blast-bench-server db one`.
+    // With names after it, only those: `marteko-bench-server db one`.
     let wanted: Vec<String> = std::env::args().skip(1).collect();
     let mut wanted = wanted.join(" ");
-    let own = std::env::var("DATABASE").is_ok_and(|kind| kind == "blast");
+    let own = std::env::var("DATABASE").is_ok_and(|kind| kind == "marteko");
     let place = if own { None } else { Elsewhere::find()? };
     let system = if cfg!(windows) { "" } else { "-linux" };
-    let kind = if own { Some("blast") } else { place.as_ref().map(|p| p.kind.as_str()) };
+    let kind = if own { Some("marteko") } else { place.as_ref().map(|p| p.kind.as_str()) };
     let of = kind.map(|k| format!("-{}", k.replace(' ', "-"))).unwrap_or_default();
     let (results, pictures) = (here.join(format!("results{system}{of}.csv")), here.join("graphs"));
     if wanted == "graphs" {
@@ -71,15 +71,15 @@ fn run() -> Result<(), String> {
     everyone_gets_a_turn();
     let out = here.parent().unwrap().join("target/bench/server");
     println!("\n  Building both servers...");
-    let blast = build_blast(here, &out.join("blast"), kind)?;
+    let marteko = build_marteko(here, &out.join("marteko"), kind)?;
     let dotnet = build_dotnet(here, &out.join("dotnet"), place.as_ref())?;
     // A new database every time.
     let data = out.join("data");
     let _ = std::fs::remove_dir_all(&data);
     std::fs::create_dir_all(&data).map_err(|e| e.to_string())?;
-    let mut first = Command::new(&blast);
-    let mut other = Command::new(blast);
-    first.env("PORT", "8191").env("BLAST_LOG", "warning").env("BLAST_LOG_FORMAT", "json");
+    let mut first = Command::new(&marteko);
+    let mut other = Command::new(marteko);
+    first.env("PORT", "8191").env("MARTEKO_LOG", "warning").env("MARTEKO_LOG_FORMAT", "json");
     let mut second = Command::new(&dotnet);
     second.args(["--urls", "http://127.0.0.1:8192"]).env("DOTNET_ENVIRONMENT", "Production");
     if let Some(place) = &place {
@@ -97,12 +97,12 @@ fn run() -> Result<(), String> {
     std::fs::create_dir_all(&far).map_err(|e| e.to_string())?;
     let _far = Server::start(
         "far",
-        other.env("PORT", "8193").env("BLAST_LOG", "warning").env_remove("BLAST_DATA").current_dir(&far),
+        other.env("PORT", "8193").env("MARTEKO_LOG", "warning").env_remove("MARTEKO_DATA").current_dir(&far),
         8193,
     )?;
     slow_server().map_err(|e| format!("port 8194: {e}"))?;
     let servers = [
-        Server::start("BLAST", first.env_remove("BLAST_DATA").current_dir(&data), 8191)?,
+        Server::start("Marteko", first.env_remove("MARTEKO_DATA").current_dir(&data), 8191)?,
         Server::start(".NET", second.current_dir(&data), 8192)?,
     ];
     for s in &servers {
@@ -142,7 +142,7 @@ fn run() -> Result<(), String> {
         println!("\n  {visitors} at the same time");
         println!(
             "  {:<10} {:>12} {:>12} {:>8}   {:>22}   {:>22}   {:>12}",
-            "task", "BLAST /s", ".NET /s", "BLAST", "BLAST 50% / 99% / max", ".NET 50% / 99% / max", "work"
+            "task", "Marteko /s", ".NET /s", "Marteko", "Marteko 50% / 99% / max", ".NET 50% / 99% / max", "work"
         );
         for (name, method, path, body) in tasks() {
             let request = request(method, path, body);
@@ -165,20 +165,20 @@ fn run() -> Result<(), String> {
                     }
                 }
             }
-            let [Some(blast), Some(dotnet)] = best else {
+            let [Some(marteko), Some(dotnet)] = best else {
                 return Err("nothing was measured".into());
             };
             println!(
                 "  {name:<10} {:>12.0} {:>12.0} {:>7.2}x   {:>22}   {:>22}   {:>5.0} / {:.0}",
-                blast.per_second,
+                marteko.per_second,
                 dotnet.per_second,
-                blast.per_second / dotnet.per_second,
-                blast.waits(),
+                marteko.per_second / dotnet.per_second,
+                marteko.waits(),
                 dotnet.waits(),
-                blast.work,
+                marteko.work,
                 dotnet.work
             );
-            for (server, l) in [("BLAST", blast), (".NET", dotnet)] {
+            for (server, l) in [("Marteko", marteko), (".NET", dotnet)] {
                 rows.push(graphs::Row {
                     task: name.into(),
                     visitors,
@@ -200,12 +200,12 @@ fn run() -> Result<(), String> {
         graphs::save(&results, &rows).map_err(|e| e.to_string())?;
         graphs::draw(here, &pictures)?;
     }
-    println!("\n  The best of {rounds} rounds. The waiting time is in microseconds, and so is\n  the work: the processor time of BLAST / .NET for one request.\n");
+    println!("\n  The best of {rounds} rounds. The waiting time is in microseconds, and so is\n  the work: the processor time of Marteko / .NET for one request.\n");
     Ok(())
 }
 
-/// For BLAST and for .NET.
-const DATABASES: [&str; 2] = ["bench_blast", "bench_dotnet"];
+/// For Marteko and for .NET.
+const DATABASES: [&str; 2] = ["bench_marteko", "bench_dotnet"];
 
 /// Another database than SQLite.
 struct Elsewhere {
@@ -243,7 +243,7 @@ impl Elsewhere {
 }
 
 /// Windows lets a thread that just woke up go first, so a few visitors would do
-/// all the asking while others wait. See the same function in `blast-server`.
+/// all the asking while others wait. See the same function in `marteko-server`.
 fn everyone_gets_a_turn() {
     #[cfg(windows)]
     {
@@ -303,27 +303,27 @@ fn build(command: &mut Command) -> Result<(), String> {
     Err(String::from_utf8_lossy(&text).into_owned())
 }
 
-fn build_blast(here: &Path, dir: &Path, kind: Option<&str>) -> Result<std::path::PathBuf, String> {
+fn build_marteko(here: &Path, dir: &Path, kind: Option<&str>) -> Result<std::path::PathBuf, String> {
     let read = |name: &str| {
         let text = std::fs::read_to_string(here.join("server").join(name));
         text.map(|t| (name.to_string(), t)).map_err(|e| format!("{name}: {e}"))
     };
-    let mut files = vec![read("server.blast")?, read("items.blast")?, read("shop.blast")?];
+    let mut files = vec![read("server.mko")?, read("items.mko")?, read("shop.mko")?];
     let mut more = "";
     if let Some(kind) = kind {
         files.push(("app.settings".into(), format!("database BenchData = {kind}\n")));
         more = match kind {
-            "blast" => ", \"own\"",
+            "marteko" => ", \"own\"",
             "postgres" => ", \"postgres\"",
             "mongodb" => ", \"mongodb\"",
             _ => ", \"sqlserver\"",
         };
     }
-    let rust = blast_lang::compile_files(&files).map_err(|e| format!("{e:?}"))?;
+    let rust = marteko_lang::compile_files(&files).map_err(|e| format!("{e:?}"))?;
     let root = here.parent().unwrap().display();
     let manifest = format!(
         "[package]\nname = \"bench-server\"\nversion = \"0.1.0\"\nedition = \"2024\"\n[workspace]\n\
-         [dependencies]\nblast = {{ path = '{root}/blast' }}\nblast-server = {{ path = '{root}/blast-server', features = [\"database\", \"outside\"{more}] }}\n\
+         [dependencies]\nmarteko = {{ path = '{root}/marteko' }}\nmarteko-server = {{ path = '{root}/marteko-server', features = [\"database\", \"outside\"{more}] }}\n\
          [profile.release]\nopt-level = 3\nlto = true\ncodegen-units = 1\n"
     );
     let write = |path: &str, text: String| std::fs::write(dir.join(path), text).map_err(|e| e.to_string());

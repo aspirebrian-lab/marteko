@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Makes images with `blast publish`, and uses them with Docker.
+# Makes images with `marteko publish`, and uses them with Docker.
 set -euo pipefail
 
 step() { echo; echo "== $*"; }
@@ -18,7 +18,7 @@ at=http://localhost:8080
 check_api() {
     docker rm -f shop >/dev/null 2>&1 || true
     docker volume rm shop >/dev/null 2>&1 || true
-    docker run -d --name shop -p 8080:8080 -v shop:/data -e BLAST_ENV=prd "$@"
+    docker run -d --name shop -p 8080:8080 -v shop:/data -e MARTEKO_ENV=prd "$@"
     ready $at/api/channels
     curl -fs $at/api/channels; echo
     [ "$(status $at/docs)" = 404 ] || fail "the documentation is open"
@@ -52,15 +52,15 @@ docker run --rm --entrypoint htpasswd httpd:2 -Bbn bo 'se"cret' > auth/htpasswd
 docker run -d --name registry -p 5000:5000 -v "$PWD/auth:/auth" -e REGISTRY_AUTH=htpasswd \
     -e REGISTRY_AUTH_HTPASSWD_REALM=here -e REGISTRY_AUTH_HTPASSWD_PATH=/auth/htpasswd registry:2
 for _ in $(seq 100); do [ "$(status localhost:5000/v2/)" = 401 ] && break; sleep 0.1; done
-if blast publish examples/api to localhost:5000/team/shop:1; then fail "anyone can send"; fi
+if marteko publish examples/api to localhost:5000/team/shop:1; then fail "anyone can send"; fi
 echo 'se"cret' | docker login localhost:5000 -u bo --password-stdin
-blast publish examples/api to localhost:5000/team/shop:1
+marteko publish examples/api to localhost:5000/team/shop:1
 docker pull localhost:5000/team/shop:1
 check_api localhost:5000/team/shop:1
 
 step "an answer is finished before the server stops"
 mkdir -p small
-cat > small/small.blast <<'BLAST'
+cat > small/small.mko <<'Marteko'
 server Small
 
 // Asks a slow server
@@ -76,7 +76,7 @@ can fail
 answer load "/hello"
 returns: Text
     return "hello"
-BLAST
+Marteko
 cat > slow.py <<'PYTHON'
 import http.server, time
 class Slow(http.server.BaseHTTPRequestHandler):
@@ -90,7 +90,7 @@ class Slow(http.server.BaseHTTPRequestHandler):
 http.server.ThreadingHTTPServer(("127.0.0.1", 9000), Slow).serve_forever()
 PYTHON
 python3 slow.py & slow=$!
-blast publish small/small.blast
+marteko publish small/small.mko
 docker load -i small/dist/small.tar
 docker run -d --name shop --network host --read-only small:latest
 ready $at/hello
@@ -105,7 +105,7 @@ kill $slow
 
 step "for ARM"
 docker run --privileged --rm tonistiigi/binfmt --install arm64
-blast publish small/small.blast --arm
+marteko publish small/small.mko --arm
 docker load -i small/dist/small.tar
 docker run -d --name shop --platform linux/arm64 -p 8080:8080 small:latest
 ready $at/hello
@@ -113,7 +113,7 @@ curl -fs $at/hello; echo
 docker rm -f shop
 
 step "a program that is not a server"
-blast publish examples/hello/hello.blast
+marteko publish examples/hello/hello.mko
 docker load -i examples/hello/dist/hello.tar
 docker run --rm hello:latest | head -5
 docker images | head

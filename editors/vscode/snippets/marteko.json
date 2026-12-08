@@ -1,0 +1,162 @@
+{
+  "type": {
+    "prefix": "type",
+    "description": "Your own data, with fields",
+    "body": ["type ${1:Name}", "    ${2:Text} ${3:name}", "$0"]
+  },
+  "type of": {
+    "prefix": "typeof",
+    "description": "Your own data that can hold any type",
+    "body": ["type ${1:Box} of ${2:Item}", "    ${2:Item} ${3:value}", "$0"]
+  },
+  "function of": {
+    "prefix": "functionof",
+    "description": "A function that works with any type",
+    "body": ["function ${1:name} of ${2:Item}", "input: List of ${2:Item} ${3:items}", "returns: ${4:Number}", "    ${0:return count of items}"]
+  },
+  "choice": {
+    "prefix": "choice",
+    "description": "A value that is exactly one of a few cases",
+    "body": ["choice ${1:Shape}", "    ${2:Circle}", "        ${3:Decimal} ${4:radius}", "    ${5:Dot}", "$0"]
+  },
+  "check": {
+    "prefix": "check",
+    "description": "Handle every case of a choice",
+    "body": ["check ${1:shape}", "    is ${2:Circle}", "        ${3}", "    is ${4:Dot}", "        ${5}", "$0"]
+  },
+  "function": {
+    "prefix": "function",
+    "description": "A function with inputs and a result",
+    "body": ["function ${1:name}", "input: ${2:Text} ${3:value}", "returns: ${4:Text}", "    ${0:return value}"]
+  },
+  "class": {
+    "prefix": "class",
+    "description": "Data plus behaviour, in its own file",
+    "body": ["class ${1:Name}", "input: ${2:Text} ${3:value}", "keep: ${3:value}", "", "function ${4:name}", "    $0"]
+  },
+  "for each": {
+    "prefix": "for each",
+    "description": "Do something for every item of a list",
+    "body": ["for each ${1:Channel} ${2:channel} in ${3:channels}", "    $0"]
+  },
+  "if": {
+    "prefix": "if",
+    "description": "Do something when a condition holds",
+    "body": ["if ${1:count} is ${2:0}", "    $0"]
+  },
+  "if else": {
+    "prefix": "ifelse",
+    "description": "if with else",
+    "body": ["if ${1:count} is ${2:0}", "    ${3}", "else", "    $0"]
+  },
+  "find": {
+    "prefix": "find",
+    "description": "Find an item, and say what happens when there is none",
+    "body": ["${1:Channel} ${2:found} = find in ${3:channels} where ${4:name} is ${5:\"general\"}", "    if nothing", "        ${6:stop}", "$0"]
+  },
+  "query": {
+    "prefix": "from",
+    "description": "A query block, one step per line",
+    "body": ["List of ${1:Text} ${2:names} =", "    from ${3:channels}", "    where ${4:id} is more than ${5:1}", "    sort by ${6:name}, a to z", "    select ${7:name}", "$0"]
+  },
+  "at the same time": {
+    "prefix": "at the same time",
+    "description": "Lines that do not wait for each other",
+    "body": ["at the same time", "    ${1:Weather} ${2:weather} = ${3:load \"https://...\"}", "    ${4:News} ${5:news} = ${6:load \"https://...\"}", "$0"]
+  },
+  "try": {
+    "prefix": "try",
+    "description": "Calls that can fail, handled together",
+    "body": ["try", "    $1", "if it fails", "    print \"Oops: {error}\"", "$0"]
+  },
+  "repeat": {
+    "prefix": "repeat",
+    "description": "Repeat a block, with a counter from 1",
+    "body": ["repeat ${1:10} times with Number ${2:round}", "    $0"]
+  },
+  "page": {
+    "prefix": "page",
+    "description": "A page for the browser",
+    "body": ["page ${1:Home}", "", "Text ${2:name} = \"\"", "", "show", "    heading \"${3:Hello}\"", "    $0"]
+  },
+  "page with an address": {
+    "prefix": "pageat",
+    "description": "A page with its own address",
+    "body": ["page ${1:Lists} at \"/${2:lists}\"", "about \"${3:What it is about}\"", "", "show", "    title \"${4:Lists}\"", "    $0"]
+  },
+  "part": {
+    "prefix": "part",
+    "description": "Something that pages can use",
+    "body": ["part ${1:Question} with ${2:Text} ${3:ask}", "", "show", "    ${0:paragraph ${3:ask}}"]
+  },
+  "server": {
+    "prefix": "server",
+    "description": "An API: start it with `marteko run`, and open /docs",
+    "body": ["server ${1:Shop}", "", "// ${2:Says hello}", "answer load \"/api/${3:hello}\"", "returns: ${4:Text}", "    return ${5:\"Hello\"}", "$0"]
+  },
+  "settings": {
+    "prefix": "settings",
+    "description": "In app.settings: what is different in every environment",
+    "body": ["settings ${1:Mail}", "    ${2:Text} ${3:url} = ${4:\"http://localhost\"}", "        ${5:prd} = ${6:\"https://\"}", "$0"]
+  },
+  "contract": {
+    "prefix": "contract",
+    "description": "What a class must be able to do, like an interface",
+    "body": ["contract ${1:ItemStore}", "", "function ${2:save}", "input: ${3:Item} ${4:item}", "$0"]
+  },
+  "api": {
+    "prefix": "api",
+    "description": "Another server, and what you can ask it",
+    "body": ["api ${1:Shop}", "address: ${2:\"https://api.example.com\"}", "", "function ${3:find}", "input: Id ${4:id}", "returns: ${5:Item}", "    load \"/items/{${4:id}}\"", "$0"]
+  },
+  "database": {
+    "prefix": "database",
+    "description": "Lists that stay when the server stops",
+    "body": ["database ${1:ShopData}", "    List of ${2:Item} ${3:items}", "$0"]
+  },
+  "service class": {
+    "prefix": "acts as",
+    "description": "A class that does what a contract says",
+    "body": ["class ${1:MemoryItems}", "acts as: ${2:ItemStore}", "input: List of ${3:Item} ${4:items}", "keep: ${4:items}", "", "$0"]
+  },
+  "answer load": {
+    "prefix": "answer load",
+    "description": "Sends data back",
+    "body": ["answer load \"/api/${1:items}/{${2:item}}\"", "input: ${3:Id} ${2:item}", "returns: ${4:Item}", "    $0"]
+  },
+  "answer post": {
+    "prefix": "answer post",
+    "description": "Receives data",
+    "body": ["answer post \"/api/${1:items}\"", "input: ${2:NewItem} ${3:sent}", "returns: ${4:Item}", "can fail", "    $0"]
+  },
+  "answer listen": {
+    "prefix": "answer listen",
+    "description": "Sends live news to who listens",
+    "body": ["answer listen \"/api/${1:items}/live\"", "sends: ${2:Item}", "    when announced ${3:ItemAdded} news", "        send ${4:item} of news", "$0"]
+  },
+  "action": {
+    "prefix": "action",
+    "description": "Something your app can do; start it with run",
+    "body": ["action ${1:AddItem}", "input: ${2:NewItem} ${3:sent}", "returns: ${4:Item}", "can fail", "    $0"]
+  },
+  "event": {
+    "prefix": "event",
+    "description": "Something that happened",
+    "body": ["event ${1:ItemAdded}", "    ${2:Item} ${3:item}", "$0"]
+  },
+  "when announced": {
+    "prefix": "when announced",
+    "description": "Runs every time this event is announced",
+    "body": ["when announced ${1:ItemAdded} news", "    $0"]
+  },
+  "fake": {
+    "prefix": "fake",
+    "description": "Stands in for a contract in this test",
+    "body": ["fake ${1:ItemStore} ${2:items}", "    ${3:size} gives ${4:3}", "$0"]
+  },
+  "test": {
+    "prefix": "test",
+    "description": "Something that must be true; marteko test runs it",
+    "body": ["test \"${1:a new item gets an id}\"", "    arrange", "        ${2:Number one = 1}", "    act", "        ${3:Number two = one + 1}", "    assert", "        ${4:two is 2}", "$0"]
+  }
+}

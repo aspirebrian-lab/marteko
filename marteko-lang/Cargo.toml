@@ -1,0 +1,8 @@
+[package]
+name = "marteko-lang"
+description = "The Marteko language: a compiler from .mko files to Rust."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]

@@ -2,6 +2,6 @@
 *.png binary
 *.wasm binary
 *.cmd text eol=crlf
-# GitHub does not know BLAST. The colours of Kotlin fit best, but it must not count as Kotlin.
-*.blast linguist-language=Kotlin linguist-detectable=false
+# GitHub does not know Marteko. The colours of Kotlin fit best, but it must not count as Kotlin.
+*.mko linguist-language=Kotlin linguist-detectable=false
 *.settings linguist-language=Kotlin linguist-detectable=false

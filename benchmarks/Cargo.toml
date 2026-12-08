@@ -1,17 +1,17 @@
 [package]
-name = "blast-bench"
-default-run = "blast-bench"
+name = "marteko-bench"
+default-run = "marteko-bench"
 version = "0.1.0"
 edition = "2024"
-description = "Measures BLAST against Rust and C, and its servers against .NET"
+description = "Measures Marteko against Rust and C, and its servers against .NET"
 
 [[bin]]
-name = "blast-bench"
+name = "marteko-bench"
 path = "src/main.rs"
 
 [[bin]]
-name = "blast-bench-server"
+name = "marteko-bench-server"
 path = "src/server.rs"
 
 [dependencies]
-blast-lang = { path = "../blast-lang" }
+marteko-lang = { path = "../marteko-lang" }

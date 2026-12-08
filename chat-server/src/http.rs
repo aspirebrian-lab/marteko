@@ -86,7 +86,7 @@ impl Response {
 
     pub fn error(status: u16, message: &str) -> Response {
         let body =
-            blast::json::Json::object([("error", blast::json::Json::from(message))]).to_string();
+            marteko::json::Json::object([("error", marteko::json::Json::from(message))]).to_string();
         Response::json(status, body)
     }
 

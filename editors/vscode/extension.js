@@ -1,10 +1,10 @@
-// The BLAST extension for VS Code.
+// The Marteko extension for VS Code.
 //
-// - Errors, hover and go to definition: `blast lsp`, the language server in
-//   the `blast` command. It is the real compiler, and it sees your unsaved text.
-// - Completion: BLAST words, plus the types, cases, functions and names
-//   written in the .blast files of the folder.
-// - Commands: "BLAST: Run this program" and "BLAST: Check this file".
+// - Errors, hover and go to definition: `marteko lsp`, the language server in
+//   the `marteko` command. It is the real compiler, and it sees your unsaved text.
+// - Completion: Marteko words, plus the types, cases, functions and names
+//   written in the .mko files of the folder.
+// - Commands: "Marteko: Run this program" and "Marteko: Check this file".
 //
 // Plain JavaScript with no dependencies, so there is nothing to build.
 
@@ -38,7 +38,7 @@ let diagnostics;
 let server;
 
 function activate(context) {
-  diagnostics = vscode.languages.createDiagnosticCollection("blast");
+  diagnostics = vscode.languages.createDiagnosticCollection("marteko");
   server = new Server();
   context.subscriptions.push(
     diagnostics,
@@ -49,41 +49,41 @@ function activate(context) {
     vscode.workspace.onDidChangeTextDocument((e) => {
       if (setting("checkOnType")) server.syncSoon(e.document);
     }),
-    vscode.languages.registerHoverProvider("blast", { provideHover: hover }),
-    vscode.languages.registerDefinitionProvider("blast", { provideDefinition: definition }),
-    vscode.languages.registerCompletionItemProvider("blast", { provideCompletionItems: complete }, " "),
-    vscode.commands.registerCommand("blast.check", checkNow),
-    vscode.commands.registerCommand("blast.run", () => inTerminal((file) => `run "${file}"`, ".blast")),
-    vscode.commands.registerCommand("blast.test", () => inTerminal((file) => `test "${path.dirname(file)}"`)),
+    vscode.languages.registerHoverProvider("marteko", { provideHover: hover }),
+    vscode.languages.registerDefinitionProvider("marteko", { provideDefinition: definition }),
+    vscode.languages.registerCompletionItemProvider("marteko", { provideCompletionItems: complete }, " "),
+    vscode.commands.registerCommand("marteko.check", checkNow),
+    vscode.commands.registerCommand("marteko.run", () => inTerminal((file) => `run "${file}"`, ".mko")),
+    vscode.commands.registerCommand("marteko.test", () => inTerminal((file) => `test "${path.dirname(file)}"`)),
   );
   vscode.workspace.textDocuments.forEach((doc) => server.open(doc));
 }
 
 function setting(name) {
-  return vscode.workspace.getConfiguration("blast").get(name);
+  return vscode.workspace.getConfiguration("marteko").get(name);
 }
 
-/// The `blast` command: the setting, or where `cargo install` puts it when
+/// The `marteko` command: the setting, or where `cargo install` puts it when
 /// VS Code's PATH does not have that folder (yet).
-function blastCommand() {
+function martekoCommand() {
   const configured = setting("path");
-  if (configured !== "blast") return configured;
-  const exe = process.platform === "win32" ? "blast.exe" : "blast";
+  if (configured !== "marteko") return configured;
+  const exe = process.platform === "win32" ? "marteko.exe" : "marteko";
   const cargo = path.join(process.env.CARGO_HOME || path.join(os.homedir(), ".cargo"), "bin", exe);
-  return fs.existsSync(cargo) ? cargo : "blast";
+  return fs.existsSync(cargo) ? cargo : "marteko";
 }
 
 // ---------------------------------------------------------------- language server
 
 /// Windows does not let `cargo install` replace a program that is running, so
-/// the server runs from a copy of `blast`.
+/// the server runs from a copy of `marteko`.
 function serverCommand() {
-  const blast = blastCommand();
-  if (process.platform !== "win32" || !path.isAbsolute(blast)) return blast;
+  const marteko = martekoCommand();
+  if (process.platform !== "win32" || !path.isAbsolute(marteko)) return marteko;
   try {
-    const { mtimeMs, size } = fs.statSync(blast);
-    const dir = path.join(os.tmpdir(), "blast-lsp");
-    const copy = path.join(dir, `blast-${Math.round(mtimeMs)}-${size}.exe`);
+    const { mtimeMs, size } = fs.statSync(marteko);
+    const dir = path.join(os.tmpdir(), "marteko-lsp");
+    const copy = path.join(dir, `marteko-${Math.round(mtimeMs)}-${size}.exe`);
     fs.mkdirSync(dir, { recursive: true });
     for (const old of fs.readdirSync(dir)) {
       try {
@@ -92,15 +92,15 @@ function serverCommand() {
         // Another window still uses it.
       }
     }
-    if (!fs.existsSync(copy)) fs.copyFileSync(blast, copy);
+    if (!fs.existsSync(copy)) fs.copyFileSync(marteko, copy);
     return copy;
   } catch (e) {
-    log(`Could not copy ${blast}: ${e.message}`);
-    return blast;
+    log(`Could not copy ${marteko}: ${e.message}`);
+    return marteko;
   }
 }
 
-/// Talks to `blast lsp` with the Language Server Protocol: only the few
+/// Talks to `marteko lsp` with the Language Server Protocol: only the few
 /// messages it knows, so the extension needs no packages.
 class Server {
   constructor() {
@@ -117,16 +117,16 @@ class Server {
     const child = cp.spawn(serverCommand(), ["lsp"], { windowsHide: true });
     this.child = child;
     child.on("error", (e) => {
-      log(`Could not start \`blast lsp\`: ${e.message}`);
+      log(`Could not start \`marteko lsp\`: ${e.message}`);
       this.gone(child);
       vscode.window.showWarningMessage(
-        "BLAST: the `blast` command was not found. Run `cargo install --path blast-cli` in the BLAST repo, or set `blast.path`. Then reload the window.",
+        "Marteko: the `marteko` command was not found. Run `cargo install --path marteko-cli` in the Marteko repo, or set `marteko.path`. Then reload the window.",
       );
     });
     child.on("exit", (code) => {
       if (this.child !== child) return;
       this.gone(child);
-      log(`\`blast lsp\` stopped (${code}). An old \`blast\`? Run \`cargo install --path blast-cli\`.`);
+      log(`\`marteko lsp\` stopped (${code}). An old \`marteko\`? Run \`cargo install --path marteko-cli\`.`);
       if (this.restarts++ < 5) {
         // With the text that stopped it, it would stop again: wait for the
         // next change, see `open` and `sync`.
@@ -191,19 +191,19 @@ class Server {
   }
 
   open(doc) {
-    if (doc.languageId !== "blast" || doc.uri.scheme !== "file") return;
+    if (doc.languageId !== "marteko" || doc.uri.scheme !== "file") return;
     if (!this.child) return;
     const uri = doc.uri.toString();
     this.sent.set(uri, doc.version);
     this.send({
       method: "textDocument/didOpen",
-      params: { textDocument: { uri, languageId: "blast", version: doc.version, text: doc.getText() } },
+      params: { textDocument: { uri, languageId: "marteko", version: doc.version, text: doc.getText() } },
     });
   }
 
   /// Makes sure the server has the text as it is now.
   sync(doc) {
-    if (doc.languageId !== "blast" || doc.uri.scheme !== "file") return;
+    if (doc.languageId !== "marteko" || doc.uri.scheme !== "file") return;
     const uri = doc.uri.toString();
     clearTimeout(this.timers.get(uri));
     if (this.stopped) {
@@ -223,7 +223,7 @@ class Server {
 
   /// A short moment after you stop typing, so a half word is not an error.
   syncSoon(doc) {
-    if (doc.languageId !== "blast") return;
+    if (doc.languageId !== "marteko") return;
     const uri = doc.uri.toString();
     clearTimeout(this.timers.get(uri));
     this.timers.set(uri, setTimeout(() => this.sync(doc), 400));
@@ -272,14 +272,14 @@ async function definition(doc, position) {
   return new vscode.Location(vscode.Uri.parse(answer.uri), rangeOf(answer.range));
 }
 
-/// "BLAST: Check this file": says it when there is nothing wrong.
+/// "Marteko: Check this file": says it when there is nothing wrong.
 async function checkNow() {
   const doc = vscode.window.activeTextEditor?.document;
-  if (!doc || doc.languageId !== "blast") return;
+  if (!doc || doc.languageId !== "marteko") return;
   // Errors are sent before the answer to a later question.
   await server.ask("textDocument/hover", doc, new vscode.Position(0, 0));
   if (!server.child) {
-    vscode.window.showWarningMessage("BLAST: `blast lsp` is not running. See the BLAST output.");
+    vscode.window.showWarningMessage("Marteko: `marteko lsp` is not running. See the Marteko output.");
     return;
   }
   const dir = path.dirname(doc.uri.fsPath);
@@ -288,27 +288,27 @@ async function checkNow() {
     if (list.length && path.dirname(uri.fsPath) === dir) wrong = true;
   });
   if (wrong) vscode.commands.executeCommand("workbench.actions.view.problems");
-  else vscode.window.showInformationMessage("BLAST: no problems found.");
+  else vscode.window.showInformationMessage("Marteko: no problems found.");
 }
 
-/// The names of the .blast files in `dir` (not the generated `.blast` folder), and the
+/// The names of the .mko files in `dir` (not the generated `.marteko` folder), and the
 /// settings.
-function blastFiles(dir) {
+function martekoFiles(dir) {
   return fs
     .readdirSync(dir, { withFileTypes: true })
-    .filter((e) => e.isFile() && (e.name.endsWith(".blast") || e.name === "app.settings"))
+    .filter((e) => e.isFile() && (e.name.endsWith(".mko") || e.name === "app.settings"))
     .map((e) => e.name);
 }
 
 let output;
 function log(line) {
-  output = output || vscode.window.createOutputChannel("BLAST");
+  output = output || vscode.window.createOutputChannel("Marteko");
   output.appendLine(line);
 }
 
 // ---------------------------------------------------------------- completion
 
-/// BLAST words, plus what the files of this folder describe.
+/// Marteko words, plus what the files of this folder describe.
 function complete(doc) {
   const items = [];
   const seen = new Set();
@@ -363,7 +363,7 @@ function folderTexts(doc) {
   if (doc.uri.scheme !== "file") return texts;
   const dir = path.dirname(doc.uri.fsPath);
   try {
-    for (const name of blastFiles(dir)) {
+    for (const name of martekoFiles(dir)) {
       const full = path.join(dir, name);
       if (full === doc.uri.fsPath) continue;
       const open = vscode.workspace.textDocuments.find((d) => d.uri.fsPath === full);
@@ -380,18 +380,18 @@ function folderTexts(doc) {
 /// `end`: only for a file that ends with this. Settings cannot run.
 async function inTerminal(args, end = "") {
   const doc = vscode.window.activeTextEditor?.document;
-  if (!doc || doc.languageId !== "blast" || !doc.uri.fsPath.endsWith(end)) {
-    vscode.window.showWarningMessage("BLAST: open a .blast file first.");
+  if (!doc || doc.languageId !== "marteko" || !doc.uri.fsPath.endsWith(end)) {
+    vscode.window.showWarningMessage("Marteko: open a .mko file first.");
     return;
   }
   await doc.save();
   const terminal =
-    vscode.window.terminals.find((t) => t.name === "BLAST") ||
-    vscode.window.createTerminal("BLAST");
+    vscode.window.terminals.find((t) => t.name === "Marteko") ||
+    vscode.window.createTerminal("Marteko");
   terminal.show();
-  const blast = blastCommand();
+  const marteko = martekoCommand();
   // A path with spaces needs PowerShell's `&`; the plain command works in every shell.
-  const command = /\s/.test(blast) ? `& "${blast}"` : blast;
+  const command = /\s/.test(marteko) ? `& "${marteko}"` : marteko;
   terminal.sendText(`${command} ${args(doc.uri.fsPath)}`);
 }
 

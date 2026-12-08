@@ -1,0 +1,47 @@
+page Values at "/docs/values"
+about "Texts, numbers, yes or no, and how to choose and repeat in Marteko."
+
+show
+    use Top
+    section with class "wide docs"
+        use Menu
+        article
+            title "Values and text"
+            paragraph "A value has a type, a name, and what is in it. Change it with set." with class "lead"
+            code
+                Text name = "Ada"
+                Number age = 36
+                Decimal price = 2.5
+                Boolean member = true
+
+                set age to age + 1
+                print age
+            heading "Put a value in a text"
+            paragraph "Write it between braces. You can also put a small calculation there."
+            code
+                Text name = "Ada"
+                Number pens = 3
+                print "{name} has {pens} pens, and {pens * 2} shoes"
+            heading "Choose"
+            code
+                Number age = 17
+                if age is at least 18
+                    print "Come in"
+                else if age is 17
+                    print "One more year"
+                else
+                    print "Not yet"
+            paragraph "You can ask: is, is not, is more than, is less than, is at least, is at most, is empty, contains, starts with and ends with. Join questions with and, or and not."
+            heading "Repeat"
+            code
+                repeat 3 times with Number n
+                    print "Round {n}"
+            heading "Calculate"
+            paragraph "Number is a whole number. Decimal has a point. With a slash, the answer is always a Decimal."
+            code
+                Decimal each = 10 / 4
+                print each
+                print round of each
+                print round down of each
+            link "Next: lists and queries" to Lists with class "next"
+    use Foot

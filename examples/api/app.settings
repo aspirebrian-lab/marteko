@@ -1,14 +1,14 @@
-// What is different on every computer. `blast run` takes the first environment. On a
-// server, BLAST_ENV says which one it is: BLAST_ENV=prd
+// What is different on every computer. `marteko run` takes the first environment. On a
+// server, MARTEKO_ENV says which one it is: MARTEKO_ENV=prd
 environments: dev, prd
 
 settings History
-    // How many messages stay after the night. See cleanup.blast
+    // How many messages stay after the night. See cleanup.mko
     Number keep = 10000
         prd = 1000000
 
 settings WeatherSite
-    // See weather.blast
+    // See weather.mko
     Text url = "https://api.open-meteo.com"
 
 // A password is never in this file. Here is only its name in Azure Key Vault:

@@ -3,11 +3,11 @@
 //! Both sides are Rust, so they use the very same structs and the same
 //! JSON conversion. A field renamed here is renamed everywhere.
 
-use blast::json::{Json, parse};
+use marteko::json::{Json, parse};
 
-/// The JSON trait comes from BLAST, so `net::load` and friends understand
+/// The JSON trait comes from Marteko, so `net::load` and friends understand
 /// these types.
-pub use blast::json::JsonValue;
+pub use marteko::json::JsonValue;
 
 /// How many messages one page holds.
 pub const PAGE_SIZE: usize = 50;

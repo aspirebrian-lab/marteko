@@ -1,5 +1,5 @@
 // The notes of Program.cs in MongoDB, with its own client: what most people use there.
-// BLAST gives every note a number, so this does too.
+// Marteko gives every note a number, so this does too.
 using MongoDB.Bson.Serialization.Attributes;
 using MongoDB.Driver;
 

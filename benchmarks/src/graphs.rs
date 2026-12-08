@@ -50,7 +50,7 @@ struct Look {
     text: &'static str,
     quiet: &'static str,
     grid: &'static str,
-    /// BLAST and .NET.
+    /// Marteko and .NET.
     lines: [&'static str; 2],
 }
 
@@ -59,7 +59,7 @@ const LOOKS: [Look; 2] = [
     Look { name: "dark", back: "#191919", text: "#efefef", quiet: "#9c9c9c", grid: "#333333", lines: ["#338ced", "#e76624"] },
 ];
 
-const SERVERS: [&str; 2] = ["BLAST", ".NET"];
+const SERVERS: [&str; 2] = ["Marteko", ".NET"];
 const WIDTH: f64 = 960.0;
 const ACROSS: usize = 3;
 const PANEL: (f64, f64) = (WIDTH / ACROSS as f64, 250.0);

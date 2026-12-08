@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 220 232" stroke-linecap="round" stroke-linejoin="round">
+  <!-- Marteko: a little monkey that sits on an edge, with its tail below it. The edge is at y = 186. -->
+  <g fill="none">
+    <path d="M140 168C178 172 188 196 176 212C166 226 146 222 148 208C149 200 158 198 162 203" stroke="#15171d" stroke-width="17"/>
+    <path d="M140 168C178 172 188 196 176 212C166 226 146 222 148 208C149 200 158 198 162 203" stroke="#a8623a" stroke-width="9"/>
+  </g>
+  <g stroke="#15171d" stroke-width="4">
+    <path d="M128 112C150 106 172 108 196 94C194 106 200 112 208 116C186 128 156 130 130 126Z" fill="#f5e30f"/>
+    <path d="M74 122C64 142 64 186 84 186H136C156 186 156 142 146 122Z" fill="#a8623a"/>
+    <path d="M110 134C92 134 88 152 90 168C91 178 98 184 110 184C122 184 129 178 130 168C132 152 128 134 110 134Z" fill="#f7d9b0" stroke="none"/>
+    <path d="M78 128C60 138 54 158 66 172C74 180 84 174 82 164" fill="#a8623a"/>
+    <path d="M142 128C160 138 166 158 154 172C146 180 136 174 138 164" fill="#a8623a"/>
+    <ellipse cx="84" cy="184" rx="19" ry="11" fill="#f7d9b0"/>
+    <ellipse cx="136" cy="184" rx="19" ry="11" fill="#f7d9b0"/>
+    <path d="M72 112C92 126 128 126 148 112L150 124C128 140 92 140 70 124Z" fill="#f5e30f"/>
+    <circle cx="48" cy="68" r="22" fill="#a8623a"/>
+    <circle cx="172" cy="68" r="22" fill="#a8623a"/>
+    <circle cx="48" cy="69" r="11" fill="#f2a88c" stroke="none"/>
+    <circle cx="172" cy="69" r="11" fill="#f2a88c" stroke="none"/>
+    <path d="M98 22C94 12 100 6 108 8C106 2 120 0 122 10C130 8 130 18 124 23C150 27 166 46 166 72C166 102 142 120 110 120C78 120 54 102 54 72C54 46 70 27 98 22Z" fill="#a8623a"/>
+  </g>
+  <path d="M110 52C102 40 70 40 68 66C67 76 70 82 74 86C72 104 90 114 110 114C130 114 148 104 146 86C150 82 153 76 152 66C150 40 118 40 110 52Z" fill="#f7d9b0"/>
+  <g fill="#15171d">
+    <circle cx="90" cy="69" r="9"/>
+    <circle cx="130" cy="69" r="9"/>
+    <ellipse cx="110" cy="85" rx="5" ry="3.4"/>
+  </g>
+  <g fill="#fff"><circle cx="93" cy="65.5" r="3.2"/><circle cx="133" cy="65.5" r="3.2"/></g>
+  <g fill="#f2a88c"><circle cx="79" cy="86" r="6"/><circle cx="141" cy="86" r="6"/></g>
+  <path d="M96 94C102 104 118 104 124 94" fill="none" stroke="#15171d" stroke-width="4"/>
+</svg>

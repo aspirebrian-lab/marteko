@@ -38,43 +38,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3ded4057c258ba199e2d26386d3af3780957ecaee6c4ef4041c6b4b8b97c0b06"
 
 [[package]]
-name = "blast"
-version = "0.1.0"
-
-[[package]]
-name = "blast-bench"
-version = "0.1.0"
-dependencies = [
- "blast-lang",
-]
-
-[[package]]
-name = "blast-cli"
-version = "0.1.0"
-dependencies = [
- "blast",
- "blast-lang",
- "flate2",
-]
-
-[[package]]
-name = "blast-lang"
-version = "0.1.0"
-
-[[package]]
-name = "blast-server"
-version = "0.1.0"
-dependencies = [
- "aws-lc-rs",
- "blast",
- "libsqlite3-sys",
- "mimalloc",
- "rustls",
- "rustls-platform-verifier",
- "webpki-roots",
-]
-
-[[package]]
 name = "bytes"
 version = "1.12.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -102,15 +65,15 @@ checksum = "4e7648175b45a9a48536d676f68d918270699102aa8dab5496df06904c914600"
 name = "chat-server"
 version = "0.1.0"
 dependencies = [
- "blast",
  "chat-shared",
+ "marteko",
 ]
 
 [[package]]
 name = "chat-shared"
 version = "0.1.0"
 dependencies = [
- "blast",
+ "marteko",
 ]
 
 [[package]]
@@ -298,6 +261,43 @@ name = "log"
 version = "0.4.35"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
+
+[[package]]
+name = "marteko"
+version = "0.1.0"
+
+[[package]]
+name = "marteko-bench"
+version = "0.1.0"
+dependencies = [
+ "marteko-lang",
+]
+
+[[package]]
+name = "marteko-cli"
+version = "0.1.0"
+dependencies = [
+ "flate2",
+ "marteko",
+ "marteko-lang",
+]
+
+[[package]]
+name = "marteko-lang"
+version = "0.1.0"
+
+[[package]]
+name = "marteko-server"
+version = "0.1.0"
+dependencies = [
+ "aws-lc-rs",
+ "libsqlite3-sys",
+ "marteko",
+ "mimalloc",
+ "rustls",
+ "rustls-platform-verifier",
+ "webpki-roots",
+]
 
 [[package]]
 name = "memchr"

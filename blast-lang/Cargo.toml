@@ -1,8 +1,0 @@
-[package]
-name = "blast-lang"
-description = "The BLAST language: a compiler from .blast files to Rust."
-version.workspace = true
-edition.workspace = true
-license.workspace = true
-
-[dependencies]

@@ -1,10 +1,10 @@
-# The BLAST guide
+# The Marteko guide
 
-Everything BLAST can do, one building block at a time. Every example uses
+Everything Marteko can do, one building block at a time. Every example uses
 
 ```rust
-use blast::prelude::*;
-use blast::ui::*;
+use marteko::prelude::*;
+use marteko::ui::*;
 ```
 
 ## 1. Components and elements
@@ -142,8 +142,8 @@ on_cleanup(move || println!("bye"));
 ## 8. Talking to a server
 
 ```rust
-use blast::net;
-use blast::json::{Json, parse};
+use marteko::net;
+use marteko::json::{Json, parse};
 
 net::get("/api/items", move |res| {
     if res.ok() {
@@ -162,14 +162,14 @@ net::subscribe("/api/events", move |data| { /* one message */ });
 ```
 
 `res.status == 0` means the server could not be reached.
-With `blast dev`, `/api/...` goes to the backend in `Blast.toml`.
+With `marteko dev`, `/api/...` goes to the backend in `Marteko.toml`.
 
 ## 9. Routing
 
 The part of the URL after `#` is the route: `http://localhost:3000/#/settings`.
 
 ```rust
-use blast::router;
+use marteko::router;
 
 switch(router::path, |path| match path.as_str() {
     "/settings" => settings_page(),
@@ -183,7 +183,7 @@ router::navigate("/settings");
 ## 10. Browser services
 
 ```rust
-use blast::browser;
+use marteko::browser;
 
 browser::storage_set("theme", "dark");          // localStorage
 let theme = browser::storage_get("theme");      // Option<String>
@@ -192,7 +192,7 @@ browser::log("hello");                          // the browser console
 browser::now_ms();                              // the time
 ```
 
-## 11. Components (`blast::ui`)
+## 11. Components (`marteko::ui`)
 
 ```rust
 Button::new("Save").primary().icon(Icon::Check).loading(move || busy.get()).on_click(...)
@@ -225,22 +225,22 @@ icon(Icon::Send)  spinner()  skeleton("120px", "14px")  keycap("Enter")  tooltip
 
 ## 12. Styling
 
-`public/styles.css` is yours. BLAST's styles live in CSS layers, so yours win.
+`public/styles.css` is yours. Marteko's styles live in CSS layers, so yours win.
 
 ```css
-:root { --bl-spark: oklch(0.8 0.2 330); --bl-radius: 4px; }  /* change tokens */
-.bl-button { text-transform: uppercase; }                    /* override a component */
+:root { --mk-spark: oklch(0.8 0.2 330); --mk-radius: 4px; }  /* change tokens */
+.mk-button { text-transform: uppercase; }                    /* override a component */
 ```
 
-All tokens start with `--bl-` (colours, spacing `--bl-1` to `--bl-10`, radius,
-type sizes). See `blast/assets/blast.css`.
+All tokens start with `--mk-` (colours, spacing `--mk-1` to `--mk-10`, radius,
+type sizes). See `marteko/assets/marteko.css`.
 
 ## 13. Testing
 
 Tests run without a browser, in `tests/`, with `cargo test`:
 
 ```rust
-use blast::testing::{self, mount_test};
+use marteko::testing::{self, mount_test};
 
 #[test]
 fn saving_works() {

@@ -1,0 +1,14 @@
+[package]
+name = "marteko-cli"
+description = "The Marteko command line: create, run and build apps."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+# Only for the browser files (marteko.js, marteko.css) it serves.
+marteko = { path = "../marteko" }
+# The Marteko language compiler, for `marteko run`.
+marteko-lang = { path = "../marteko-lang" }
+# Makes the layers of an image smaller, for `marteko publish`.
+flate2 = "1"

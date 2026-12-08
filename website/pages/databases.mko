@@ -1,0 +1,92 @@
+page Databases at "/docs/databases"
+about "Lists that stay, in SQLite, Postgres, SQL Server, MongoDB or MartekoDB."
+
+show
+    use Top
+    section with class "wide docs"
+        use Menu
+        article
+            title "Databases"
+            paragraph "A database is a list that stays when the server stops. You use it like any other list." with class "lead"
+            code
+                server Shop
+
+                type Pen
+                    Id id
+                    Text colour
+
+                database ShopData
+                    List of Pen pens
+
+                answer post "/api/pens"
+                input: Pen pen
+                uses: ShopData
+                returns: Pen
+                    add pen to pens
+                    return pen
+
+                answer load "/api/pens/{wanted}"
+                input: Text wanted
+                uses: ShopData
+                returns: List of Pen
+                    List of Pen found =
+                        from pens
+                        where colour is wanted
+                        sort by id, newest first
+                        take 20
+                    return found
+            list
+                item "Marteko makes the tables and the indexes. There are no migrations to write."
+                item "An answer stores everything, or nothing when it fails."
+                item "Every test starts with an empty database."
+            heading "Change something"
+            code
+                server Shop
+
+                type Pen
+                    Id id
+                    Text colour
+
+                database ShopData
+                    List of Pen pens
+
+                answer post "/api/pens/{number}/paint"
+                input: Id number, Text wanted
+                uses: ShopData
+                can fail
+                    Pen pen = find in pens where id is number
+                        if nothing
+                            fail "there is no pen {number}"
+                    set colour of pen to wanted
+                    update pen in pens
+            heading "Where it is"
+            paragraph "At first it is SQLite, in a file next to your program. In app.settings you choose another one, for every environment. Your code stays the same."
+            section with class "files"
+                code with file "shop.mko"
+                    server Shop
+
+                    type Pen
+                        Id id
+                        Text colour
+
+                    database ShopData
+                        List of Pen pens
+
+                    answer load "/api/pens"
+                    uses: ShopData
+                    returns: Number
+                        return count of pens
+                code with file "app.settings"
+                    environments: dev, prd
+
+                    secrets
+                        prd = azure "https://shop.vault.azure.net"
+
+                    database ShopData
+                        dev = sqlite
+                        prd = postgres secret "shop-database"
+            paragraph "You can use sqlite, postgres, sql server, mongodb and marteko. Azure SQL is sql server."
+            heading "MartekoDB"
+            paragraph "With marteko, everything is in the memory of your server, and every change goes to a log: a folder, or Azure Blob Storage. It is made for storing and finding very fast. It is new, and everything must fit in memory. Use it for small and fast things, not yet for what you cannot lose."
+            link "Next: settings and secrets" to Settings with class "next"
+    use Foot

@@ -37,7 +37,7 @@
   overflow-y: auto;
 }
 
-/* A channel is a quiet row, not BLAST's key-style button. */
+/* A channel is a quiet row, not Marteko's key-style button. */
 .rail .channel {
   display: flex;
   justify-content: flex-start;
@@ -84,7 +84,7 @@
   font-weight: 500;
 }
 
-.rail .bl-input {
+.rail .mk-input {
   height: 40px;
   padding: 0 var(--space-sm);
   background: var(--color-paper-3);
@@ -180,7 +180,7 @@
   padding: 0 var(--space-xl) var(--space-lg);
 }
 
-.composer .bl-input {
+.composer .mk-input {
   flex: 1;
   height: 44px;
   padding: 0 var(--space-md);
@@ -192,25 +192,25 @@
   font: 400 var(--text-md) / 1 var(--font-body);
 }
 
-.rail .bl-input::placeholder,
-.composer .bl-input::placeholder {
+.rail .mk-input::placeholder,
+.composer .mk-input::placeholder {
   color: var(--color-muted);
 }
 
-.rail .bl-input:hover,
-.composer .bl-input:hover {
+.rail .mk-input:hover,
+.composer .mk-input:hover {
   border-color: var(--color-muted);
 }
 
-.rail .bl-input:focus-visible,
-.composer .bl-input:focus-visible {
+.rail .mk-input:focus-visible,
+.composer .mk-input:focus-visible {
   border-color: var(--color-focus);
   outline: 2px solid var(--color-focus);
   outline-offset: -1px;
   box-shadow: none;
 }
 
-.composer .bl-button {
+.composer .mk-button {
   height: 44px;
   padding: 0 var(--space-lg);
   background: var(--color-ink);
@@ -224,23 +224,23 @@
   transition: opacity var(--dur-micro) ease-out;
 }
 
-.composer .bl-button:hover {
+.composer .mk-button:hover {
   opacity: 0.85;
   transform: none;
 }
 
-.composer .bl-button:active {
+.composer .mk-button:active {
   opacity: 0.7;
   transform: none;
 }
 
-.composer .bl-button:focus-visible {
+.composer .mk-button:focus-visible {
   outline: 2px solid var(--color-focus);
   outline-offset: 2px;
   box-shadow: none;
 }
 
-.composer .bl-button:disabled {
+.composer .mk-button:disabled {
   opacity: 0.35;
   cursor: not-allowed;
 }

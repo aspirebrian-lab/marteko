@@ -1,0 +1,34 @@
+page Lists at "/docs/lists"
+about "How lists work"
+
+Number clicks = 100
+
+function again
+    set clicks to clicks + 10
+
+show
+    use Menu
+    section
+        title "Lists"
+    text "{clicks}" with id "own"
+    button "More"
+        when clicked
+            again
+    code
+        // An example, as it is.
+        List of Text names = list "Ann", "Bob"
+
+        for each Text name in names
+            print "Hi {name}!"
+    section
+        code with file "shop.mko"
+            server Shop
+
+            answer load "/api/hello"
+            returns: Text
+            uses: Hello hello
+                return word of hello
+        code with file "app.settings"
+            settings Hello
+                Text word = "hi"
+    link "Back" to Home with class "back"

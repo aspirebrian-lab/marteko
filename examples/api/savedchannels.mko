@@ -1,0 +1,27 @@
+// Keeps the channels in the database.
+// `acts as:` promises every function of the contract; Marteko checks that
+class SavedChannels
+acts as: ChannelStore
+// Now `channels` is a name you can use here. It works like any other list
+uses: ChatData
+
+function everything
+returns: List of Channel
+    return channels
+
+function exists
+input: Id channel
+returns: Boolean
+    return any in channels where id is channel
+
+function changeTopic
+input: Id wanted, Text topic
+returns: Channel
+can fail
+    Channel channel = find in channels where id is wanted
+        if nothing
+            fail "there is no channel {wanted}"
+    // `channel` is a copy. `update` stores it in the place of the one with the same id
+    set topic of channel to topic
+    update channel in channels
+    return channel

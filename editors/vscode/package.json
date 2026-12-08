@@ -1,69 +1,69 @@
 {
-  "name": "blast-lang",
-  "displayName": "BLAST",
-  "description": "The BLAST language: colours, errors while you type, hover, go to definition, completion and snippets.",
+  "name": "marteko-lang",
+  "displayName": "Marteko",
+  "description": "The Marteko language: colours, errors while you type, hover, go to definition, completion and snippets.",
   "version": "0.1.0",
-  "publisher": "blast",
+  "publisher": "marteko",
   "license": "MIT",
   "engines": {
     "vscode": "^1.80.0"
   },
   "categories": ["Programming Languages", "Snippets", "Linters", "Themes"],
   "main": "./extension.js",
-  "activationEvents": ["onLanguage:blast"],
+  "activationEvents": ["onLanguage:marteko"],
   "contributes": {
     "languages": [
       {
-        "id": "blast",
-        "aliases": ["BLAST", "blast"],
-        "extensions": [".blast"],
+        "id": "marteko",
+        "aliases": ["Marteko", "marteko"],
+        "extensions": [".mko"],
         "filenames": ["app.settings", "app.local.settings"],
         "icon": {
-          "light": "./icons/blast-light.svg",
-          "dark": "./icons/blast-dark.svg"
+          "light": "./icons/marteko-light.svg",
+          "dark": "./icons/marteko-dark.svg"
         },
         "configuration": "./language-configuration.json"
       }
     ],
     "grammars": [
       {
-        "language": "blast",
-        "scopeName": "source.blast",
-        "path": "./syntaxes/blast.tmLanguage.json"
+        "language": "marteko",
+        "scopeName": "source.marteko",
+        "path": "./syntaxes/marteko.tmLanguage.json"
       }
     ],
     "themes": [
       {
-        "label": "BLAST Dark",
+        "label": "Marteko Dark",
         "uiTheme": "vs-dark",
-        "path": "./themes/blast-dark.json"
+        "path": "./themes/marteko-dark.json"
       }
     ],
     "snippets": [
       {
-        "language": "blast",
-        "path": "./snippets/blast.json"
+        "language": "marteko",
+        "path": "./snippets/marteko.json"
       }
     ],
     "commands": [
       {
-        "command": "blast.run",
-        "title": "BLAST: Run this program"
+        "command": "marteko.run",
+        "title": "Marteko: Run this program"
       },
       {
-        "command": "blast.test",
-        "title": "BLAST: Run the tests"
+        "command": "marteko.test",
+        "title": "Marteko: Run the tests"
       },
       {
-        "command": "blast.check",
-        "title": "BLAST: Check this file"
+        "command": "marteko.check",
+        "title": "Marteko: Check this file"
       }
     ],
     "configurationDefaults": {
       "files.exclude": {
-        "**/.blast": true
+        "**/.marteko": true
       },
-      "[blast]": {
+      "[marteko]": {
         "editor.inlineSuggest.enabled": false,
         "editor.quickSuggestions": {
           "other": "on",
@@ -76,14 +76,14 @@
       }
     },
     "configuration": {
-      "title": "BLAST",
+      "title": "Marteko",
       "properties": {
-        "blast.path": {
+        "marteko.path": {
           "type": "string",
-          "default": "blast",
-          "description": "The `blast` command. Leave it as `blast` after `cargo install --path blast-cli`."
+          "default": "marteko",
+          "description": "The `marteko` command. Leave it as `marteko` after `cargo install --path marteko-cli`."
         },
-        "blast.checkOnType": {
+        "marteko.checkOnType": {
           "type": "boolean",
           "default": true,
           "description": "Check while you type (a short moment after you stop), not only when you save."

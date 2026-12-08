@@ -1,11 +1,11 @@
-//! `cargo run -p blast-bench --release`: measures BLAST against Rust and C.
+//! `cargo run -p marteko-bench --release`: measures Marteko against Rust and C.
 //!
 //! Every folder in `benchmarks/` is one task, written three times:
-//! `<name>.blast`, `<name>.rs` and `<name>.c`. This program builds all three
+//! `<name>.mko`, `<name>.rs` and `<name>.c`. This program builds all three
 //! with full optimisation, checks that they print exactly the same, runs each
 //! a few times and prints the fastest time of each.
 //!
-//! Give names to run only some: `cargo run -p blast-bench --release -- fib`.
+//! Give names to run only some: `cargo run -p marteko-bench --release -- fib`.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -30,8 +30,8 @@ fn main() {
 
     println!();
     println!(
-        "  {:<10} {:>10} {:>10} {:>10}   BLAST vs Rust",
-        "task", "BLAST", "Rust", "C"
+        "  {:<10} {:>10} {:>10} {:>10}   Marteko vs Rust",
+        "task", "Marteko", "Rust", "C"
     );
     println!("  {}", "-".repeat(64));
     let mut failed = false;
@@ -40,7 +40,7 @@ fn main() {
         let dir = out.join(&name);
         std::fs::create_dir_all(&dir).unwrap();
         let result = (|| -> Result<(), String> {
-            let blast = build_blast(task, &name, &dir)?;
+            let marteko = build_marteko(task, &name, &dir)?;
             let rust = build_rust(&task.join(format!("{name}.rs")), &dir.join(exe("rust")))?;
             let c = match &c_compiler {
                 Some(cc) => Some(build_c(
@@ -50,11 +50,11 @@ fn main() {
                 )?),
                 None => None,
             };
-            let (blast_time, expected) = measure(&blast)?;
+            let (marteko_time, expected) = measure(&marteko)?;
             let (rust_time, rust_out) = measure(&rust)?;
             if rust_out != expected {
                 return Err(format!(
-                    "Rust prints something else than BLAST:\n{rust_out}\nvs\n{expected}"
+                    "Rust prints something else than Marteko:\n{rust_out}\nvs\n{expected}"
                 ));
             }
             let c_time = match &c {
@@ -62,14 +62,14 @@ fn main() {
                     let (t, c_out) = measure(c)?;
                     if c_out != expected {
                         return Err(format!(
-                            "C prints something else than BLAST:\n{c_out}\nvs\n{expected}"
+                            "C prints something else than Marteko:\n{c_out}\nvs\n{expected}"
                         ));
                     }
                     format!("{:>8.1}ms", ms(t))
                 }
                 None => format!("{:>10}", "no C"),
             };
-            let ratio = ms(blast_time) / ms(rust_time).max(0.001);
+            let ratio = ms(marteko_time) / ms(rust_time).max(0.001);
             let verdict = if ratio < 1.15 {
                 "as fast".to_string()
             } else {
@@ -77,7 +77,7 @@ fn main() {
             };
             println!(
                 "  {name:<10} {:>8.1}ms {:>8.1}ms {c_time}   {verdict}",
-                ms(blast_time),
+                ms(marteko_time),
                 ms(rust_time)
             );
             Ok(())
@@ -106,25 +106,25 @@ fn ms(d: Duration) -> f64 {
     d.as_secs_f64() * 1000.0
 }
 
-/// BLAST: every `.blast` file in the task folder, compiled to Rust, then by rustc.
-fn build_blast(task: &Path, name: &str, dir: &Path) -> Result<PathBuf, String> {
-    let start = task.join(format!("{name}.blast"));
+/// Marteko: every `.mko` file in the task folder, compiled to Rust, then by rustc.
+fn build_marteko(task: &Path, name: &str, dir: &Path) -> Result<PathBuf, String> {
+    let start = task.join(format!("{name}.mko"));
     let mut files = vec![(
-        format!("{name}.blast"),
+        format!("{name}.mko"),
         std::fs::read_to_string(&start).map_err(|e| format!("{}: {e}", start.display()))?,
     )];
     let mut others: Vec<PathBuf> = std::fs::read_dir(task)
         .unwrap()
         .flatten()
         .map(|e| e.path())
-        .filter(|p| p.extension().is_some_and(|x| x == "blast") && *p != start)
+        .filter(|p| p.extension().is_some_and(|x| x == "mko") && *p != start)
         .collect();
     others.sort();
     for p in others {
         let file = p.file_name().unwrap().to_string_lossy().to_string();
         files.push((file, std::fs::read_to_string(&p).unwrap()));
     }
-    let rust = blast_lang::compile_files(&files).map_err(|e| {
+    let rust = marteko_lang::compile_files(&files).map_err(|e| {
         let file = e.file.clone().unwrap_or_default();
         let source = files
             .iter()
@@ -133,9 +133,9 @@ fn build_blast(task: &Path, name: &str, dir: &Path) -> Result<PathBuf, String> {
             .unwrap_or("");
         e.render(&file, source)
     })?;
-    let source = dir.join("blast.rs");
+    let source = dir.join("marteko.rs");
     std::fs::write(&source, rust).unwrap();
-    build_rust(&source, &dir.join(exe("blast")))
+    build_rust(&source, &dir.join(exe("marteko")))
 }
 
 fn build_rust(source: &Path, binary: &Path) -> Result<PathBuf, String> {

@@ -1,7 +1,7 @@
 target/
 chat-server/data/
 *.wasm
-.blast/
+.marteko/
 *.db
 *.db-wal
 *.db-shm

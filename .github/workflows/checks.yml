@@ -19,10 +19,10 @@ jobs:
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - run: |
           for features in "" database outside secrets telemetry database,outside,secrets,telemetry; do
-            cargo clippy -p blast-server --all-targets --features "$features" -- -D warnings
+            cargo clippy -p marteko-server --all-targets --features "$features" -- -D warnings
           done
       - run: cargo test --workspace --no-fail-fast
-      - run: cargo test -p blast-server --features database,outside,secrets,telemetry
+      - run: cargo test -p marteko-server --features database,outside,secrets,telemetry
 
   # An image that is made on Windows must run on Linux.
   windows:
@@ -31,8 +31,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: rustup update stable --no-self-update; rustup default stable
-      - run: cargo install --path blast-cli
-      - run: blast publish examples/api
+      - run: cargo install --path marteko-cli
+      - run: marteko publish examples/api
       - uses: actions/upload-artifact@v4
         with:
           name: from-windows
@@ -50,5 +50,5 @@ jobs:
           name: from-windows
           path: from-windows
       - run: rustup update stable --no-self-update && rustup default stable
-      - run: cargo install --path blast-cli
+      - run: cargo install --path marteko-cli
       - run: bash .github/images.sh

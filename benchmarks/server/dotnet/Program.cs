@@ -1,4 +1,4 @@
-// The same API as ../server.blast, as a minimal API with everything that makes
+// The same API as ../server.mko, as a minimal API with everything that makes
 // .NET fast here: the slim builder, generated JSON code and no request logging.
 using System.Text.Json.Serialization;
 using Microsoft.EntityFrameworkCore;
@@ -164,7 +164,7 @@ class BenchData(DbContextOptions<BenchData> options) : DbContext(options)
         model.Entity<Note>().HasIndex(n => n.Shelf);
 }
 
-// Like BLAST: after a power cut the last changes can be gone. Connections are used
+// Like Marteko: after a power cut the last changes can be gone. Connections are used
 // again, so each one hears this only the first time.
 class Sync : Microsoft.EntityFrameworkCore.Diagnostics.DbConnectionInterceptor
 {

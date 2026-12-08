@@ -1,5 +1,5 @@
-// Makes themes/blast-dark.json from the BLAST design tokens (blast/assets/blast.css).
-// Run: node themes/make.js themes/blast-dark.json
+// Makes themes/marteko-dark.json from the Marteko design tokens (marteko/assets/marteko.css).
+// Run: node themes/make.js themes/marteko-dark.json
 function hex(L, C, h) {
   const a = C * Math.cos(h * Math.PI / 180), b = C * Math.sin(h * Math.PI / 180);
   const l = (L + 0.3963377774 * a + 0.2158037573 * b) ** 3;
@@ -26,7 +26,7 @@ const c = {
 const rule = (scope, foreground, fontStyle) => ({ scope, settings: fontStyle ? { foreground, fontStyle } : { foreground } });
 const theme = {
   $schema: "vscode://schemas/color-theme",
-  name: "BLAST Dark",
+  name: "Marteko Dark",
   type: "dark",
   semanticHighlighting: true,
   colors: {
