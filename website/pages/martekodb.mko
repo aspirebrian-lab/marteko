@@ -123,9 +123,9 @@ show
             paragraph "There is no database server to pay for. In Azure you pay for every write, about 5 euro for a million in December 2026, and for the memory of every copy of your server. There, a million short notes take about 200 MB."
             heading "What is not sure yet"
             list
-                item "It is new. It did not run in the real Azure yet, only with an Azure that we made ourselves, which often fails on purpose."
+                item "On Azure Container Apps in North Europe, MartekoDB signed in with Microsoft Entra managed identity and read and wrote test records. A user with read-only access could not make a backup."
                 item "It is tested by stopping it at any moment."
-                item "Putting a backup back is tested with a folder and with that Azure of our own."
+                item "MartekoDB made a scheduled backup in Azure Blob Storage. After restoring it locally, both test records were readable."
                 item "AWS and Google are not there yet."
             link "Next: settings and secrets" to Settings with class "next"
     use Foot
