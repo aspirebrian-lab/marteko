@@ -500,10 +500,12 @@ impl Compiler {
         &mut self,
         items: &[Expr],
         list: &Expr,
+        tok: &Token,
         pad: &str,
     ) -> Option<Result<String, Error>> {
         let (list, item) = self.stored_list(list)?;
         let ty = Type::Named(item.clone(), Vec::new());
+        let add = if self.is_last_add(tok) { "add_last" } else { "add" };
         let q = self.question("Add", &list, "");
         let mut out = String::new();
         for new in items {
@@ -512,14 +514,22 @@ impl Compiler {
                 Err(e) => return Some(Err(e)),
             };
             let line = match self.own_name(new, &ty) {
-                Some(path) => format!("self.{DATA}.add({q}, &mut {path});"),
+                Some(path) => format!("self.{DATA}.{add}({q}, &mut {path});"),
                 None => format!(
-                    "{{ let mut __new: {item} = {code}; self.{DATA}.add({q}, &mut __new); }}"
+                    "{{ let mut __new: {item} = {code}; self.{DATA}.{add}({q}, &mut __new); }}"
                 ),
             };
             writeln!(out, "{pad}{line}").unwrap();
         }
         Some(Ok(out))
+    }
+
+    /// After it, the answer does not need the database, and nothing can go wrong.
+    fn is_last_add(&self, tok: &Token) -> bool {
+        self.last_add.as_ref().is_some_and(|last| {
+            let returns = last.returns.as_ref();
+            last.at == (tok.line, tok.col) && returns.is_none_or(|n| self.lookup(n).is_some_and(|v| !v.table))
+        })
     }
 
     /// A name for exactly this type: then no copy is needed.

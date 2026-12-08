@@ -568,3 +568,36 @@ impl Compiler {
         format!("    let {DATA} = ::blast_server::Database::{open};\n")
     }
 }
+
+/// See `Compiler::last_add`.
+pub(super) struct LastAdd {
+    pub at: (usize, usize),
+    /// The name that comes after `return`.
+    pub returns: Option<String>,
+}
+
+pub(super) fn last_add(f: &Function) -> Option<LastAdd> {
+    // Only an answer: around an action there can be more.
+    if !f.name.starts_with("__answer") {
+        return None;
+    }
+    let (add, returns) = match &f.body[..] {
+        [.., add, Stmt::Return { value: None, .. }] => (add, None),
+        [.., add, Stmt::Return { value: Some(value), .. }] => {
+            let mut value = value;
+            while let ExprKind::Field(of, _) = &value.kind {
+                value = of;
+            }
+            let ExprKind::Name(name) = &value.kind else {
+                return None;
+            };
+            (add, Some(name.clone()))
+        }
+        [.., add] => (add, None),
+        [] => return None,
+    };
+    match add {
+        Stmt::Add { items, tok, .. } if items.len() == 1 => Some(LastAdd { at: (tok.line, tok.col), returns }),
+        _ => None,
+    }
+}

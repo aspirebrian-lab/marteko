@@ -68,8 +68,18 @@ const TOP: f64 = 84.0;
 type Panel<'a> = (&'a str, &'a str, &'a dyn Fn(&Row) -> f64);
 
 /// Makes the pictures again.
-pub fn draw(results: &Path, into: &Path) -> Result<(), String> {
-    let rows = read(results).ok_or_else(|| format!("{} cannot be read", results.display()))?;
+pub fn draw(from: &Path, into: &Path) -> Result<(), String> {
+    for (system, of) in [("Windows", ""), ("Linux", "-linux")] {
+        let results = from.join(format!("results{of}.csv"));
+        if results.exists() {
+            let rows = read(&results).ok_or_else(|| format!("{} cannot be read", results.display()))?;
+            pictures(&rows, into, system, of)?;
+        }
+    }
+    Ok(())
+}
+
+fn pictures(rows: &[Row], into: &Path, system: &str, of: &str) -> Result<(), String> {
     std::fs::create_dir_all(into).map_err(|e| e.to_string())?;
     let speed = |r: &Row| r.per_second;
     let most = |r: &Row| f64::from(r.waits[1]) / 1000.0;
@@ -89,11 +99,11 @@ pub fn draw(results: &Path, into: &Path) -> Result<(), String> {
     ];
     for look in &LOOKS {
         for (name, title, panels) in [
-            ("speed", "Requests per second. Higher is better", &speeds[..]),
-            ("waiting", "Waiting time and memory. Lower is better", &waits[..]),
+            ("speed", format!("{system}: requests per second. Higher is better"), &speeds[..]),
+            ("waiting", format!("{system}: waiting time and memory. Lower is better"), &waits[..]),
         ] {
-            let file = into.join(format!("{name}-{}.svg", look.name));
-            std::fs::write(&file, picture(&rows, title, panels, look)).map_err(|e| e.to_string())?;
+            let file = into.join(format!("{name}{of}-{}.svg", look.name));
+            std::fs::write(&file, picture(rows, &title, panels, look)).map_err(|e| e.to_string())?;
         }
     }
     Ok(())

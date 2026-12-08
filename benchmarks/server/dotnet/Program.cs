@@ -2,15 +2,43 @@
 // .NET fast here: the slim builder, generated JSON code and no request logging.
 using System.Text.Json.Serialization;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Storage;
+
+// Where the database is. Without this it is SQLite.
+var kind = Environment.GetEnvironmentVariable("BENCH_DATABASE");
+var address = Environment.GetEnvironmentVariable("BENCH_ADDRESS");
+void Choose(DbContextOptionsBuilder o) => _ = kind switch
+{
+    "postgres" => o.UseNpgsql(address),
+    "sql server" => o.UseSqlServer(address),
+    _ => o.UseSqlite("Data Source=dotnet.db").AddInterceptors(new Sync()),
+};
+
+// `Bench empty`: only makes an empty database. `Bench count`: the database looks at what
+// is in it, so it chooses the right index. It does that by itself too, but minutes later.
+if (args is ["empty" or "count"])
+{
+    var options = new DbContextOptionsBuilder<BenchData>();
+    Choose(options);
+    using var old = new BenchData(options.Options);
+    if (args is ["count"])
+    {
+        old.Database.ExecuteSqlRaw(kind == "postgres" ? "ANALYZE" : "EXEC sp_updatestats");
+        return;
+    }
+    old.Database.EnsureDeleted();
+    old.GetService<IRelationalDatabaseCreator>().Create();
+    return;
+}
 
 var builder = WebApplication.CreateSlimBuilder(args);
-builder.Logging.ClearProviders().SetMinimumLevel(LogLevel.Error).AddConsole(o => o.LogToStandardErrorThreshold = LogLevel.Error);
+builder.Logging.ClearProviders().SetMinimumLevel(LogLevel.Warning).AddJsonConsole();
 builder.Services.ConfigureHttpJsonOptions(o =>
     o.SerializerOptions.TypeInfoResolverChain.Insert(0, BenchJson.Default));
 // The fast way to use Entity Framework Core: contexts that are used again, queries
 // that are read once, and nothing that keeps track of what was found.
-builder.Services.AddDbContextPool<BenchData>(o =>
-    o.UseSqlite("Data Source=dotnet.db").AddInterceptors(new Sync()));
+builder.Services.AddDbContextPool<BenchData>(Choose);
 // One client with its own connections for everyone: the fast way.
 builder.Services.AddSingleton(new HttpClient());
 var app = builder.Build();
@@ -18,7 +46,8 @@ using (var scope = app.Services.CreateScope())
 {
     var db = scope.ServiceProvider.GetRequiredService<BenchData>().Database;
     db.EnsureCreated();
-    db.ExecuteSqlRaw("PRAGMA journal_mode = WAL");
+    if (kind is null)
+        db.ExecuteSqlRaw("PRAGMA journal_mode = WAL");
 }
 
 var items = Enumerable.Range(1, 100)
@@ -27,6 +56,12 @@ var items = Enumerable.Range(1, 100)
 var sent = 0L;
 
 app.MapGet("/hello", () => TypedResults.Json("hello", BenchJson.Default.String));
+
+app.MapGet("/log/{left}", (long left, ILogger<BenchData> log) =>
+{
+    Lines.Left(log, left);
+    return TypedResults.Json("hello", BenchJson.Default.String);
+});
 
 app.MapGet("/items/{wanted}", IResult (ulong wanted) =>
     items.Find(i => i.Id == wanted) is { } found
@@ -81,6 +116,13 @@ app.MapGet("/slow", async (HttpClient http) =>
     TypedResults.Ok(await http.GetFromJsonAsync("http://127.0.0.1:8194/item", BenchJson.Default.Item)));
 
 app.Run();
+
+// The fast way to write to the log.
+static partial class Lines
+{
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Only {Left} pens left")]
+    public static partial void Left(ILogger log, long left);
+}
 
 class Note
 {

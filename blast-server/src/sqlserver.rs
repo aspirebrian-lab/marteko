@@ -65,6 +65,9 @@ enum Turn {
     /// Together with other units.
     Shared,
     Alone,
+    /// One new item is a unit by itself. When it waits for another unit, it stops first, so
+    /// that one never has to start again for this.
+    Single,
 }
 
 struct Known {
@@ -373,12 +376,19 @@ impl Connection {
                 // Who reads something in a unit mostly changes it later. Without this, two of
                 // them wait for each other.
                 let table = format!("FROM {}", Dialect::SqlServer.quoted(q.table.name));
-                words.text = words.text.replacen(&table, &format!("{table} WITH (UPDLOCK)"), 1);
+                let hint = format!("{table} WITH (");
+                words.text = if words.text.contains(&hint) {
+                    words.text.replacen(&hint, &format!("{hint}UPDLOCK, "), 1)
+                } else {
+                    words.text.replacen(&table, &format!("{hint}UPDLOCK)"), 1)
+                };
             }
-            if self.turn == Turn::Shared {
+            if matches!(self.turn, Turn::Shared | Turn::Single) {
                 words.text.insert_str(0, &format!("SET LOCK_TIMEOUT {MAX_WAIT}; "));
             }
-            words.text.insert_str(0, IN_UNIT);
+            if self.turn != Turn::Single {
+                words.text.insert_str(0, IN_UNIT);
+            }
         } else if reads && self.snapshot {
             words.text.insert_str(0, "SET TRANSACTION ISOLATION LEVEL SNAPSHOT; ");
         }
@@ -595,6 +605,28 @@ impl Connection {
         // It can still think that every new item has an id.
         self.odd |= own_id && added.is_err();
         added.map(|()| id)
+    }
+
+    /// See `Link::add_last`.
+    pub fn add_last(&mut self, q: &'static Question, values: &[Value]) -> Done<i64> {
+        let own_id = !matches!(values[0], Value::Null);
+        // Only its begin is there, and that was not sent.
+        let single = self.owed == 1 && self.unit == [0; 8] && self.turn == Turn::Shared && !own_id;
+        if single {
+            self.out.clear();
+            self.owed = 0;
+            self.turn = Turn::Single;
+        }
+        self.add_question(q, own_id, values)?;
+        if !single {
+            self.add_sql(&format!("{IN_UNIT}COMMIT"));
+        }
+        self.turn = Turn::None;
+        let mut id = 0;
+        let added = self.settle(|row| id = row.whole(0));
+        self.odd |= own_id && added.is_err();
+        // See `commit`.
+        added.map(|()| id).map_err(|t| Trouble { again: t.again && !self.broken, ..t })
     }
 
     /// See `Link::change`.

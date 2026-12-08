@@ -33,6 +33,8 @@ mod azure;
 #[cfg(feature = "client")]
 mod client;
 mod clock;
+#[cfg(target_os = "linux")]
+mod crew;
 #[cfg(any(windows, feature = "database"))]
 mod database;
 #[cfg(all(test, any(windows, feature = "database")))]
@@ -77,7 +79,7 @@ mod stop;
 mod tables;
 #[cfg(test)]
 mod tests;
-#[cfg(any(not(windows), test))]
+#[cfg(any(not(any(windows, target_os = "linux")), test))]
 mod threads;
 mod together;
 mod trace;

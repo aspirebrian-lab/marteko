@@ -19,6 +19,13 @@ answer load "/hello"
 returns: Text
     return "hello"
 
+// The same, with a line in the log
+answer load "/log/{left}"
+input: Number left
+returns: Text
+    log warning "Only {left} pens left"
+    return "hello"
+
 // Finds one of the 100 items
 answer load "/items/{wanted}"
 input: Id wanted

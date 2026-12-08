@@ -357,8 +357,14 @@ mod connections {
     const WAYS: &[Run] = &[
         #[cfg(windows)]
         crate::shared::run,
+        #[cfg(target_os = "linux")]
+        crate::crew::run,
         crate::threads::run,
     ];
+
+    /// The one that servers use.
+    #[cfg(any(windows, target_os = "linux"))]
+    const BEST: Run = WAYS[0];
 
     struct Server {
         port: u16,
@@ -383,7 +389,7 @@ mod connections {
     }
 
     /// More visitors than threads wait for another server, and one does not.
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "linux"))]
     #[test]
     fn waiting_for_another_server() {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
@@ -393,12 +399,15 @@ mod connections {
             let respond = |r: &Request| {
                 if r.path == "/slow" {
                     while !GO.load(std::sync::atomic::Ordering::Relaxed) {
+                        #[cfg(windows)]
                         crate::fibers::sleep(Duration::from_millis(20));
+                        #[cfg(not(windows))]
+                        std::thread::sleep(Duration::from_millis(20));
                     }
                 }
                 Response::json(200, "1".into())
             };
-            crate::shared::run(&listener, Box::new(respond))
+            BEST(&listener, Box::new(respond))
         });
         let mut slow: Vec<Visitor> = (0..3000).map(|_| server.visit()).collect();
         slow.iter_mut().for_each(|v| v.write("GET /slow HTTP/1.1
@@ -583,6 +592,68 @@ Host: x
         }
     }
 
+    /// Long enough for Linux to take their thread away, also halfway a request.
+    #[test]
+    fn quiet_for_a_while() {
+        for run in WAYS {
+            let server = start(*run);
+            let mut all: Vec<Visitor> = (0..20).map(|_| server.visit()).collect();
+            for (i, v) in all.iter_mut().enumerate() {
+                v.write(if i % 2 == 0 { ASK } else { &ASK[..9] });
+            }
+
+            std::thread::sleep(Duration::from_millis(1500));
+
+            for (i, v) in all.iter_mut().enumerate() {
+                v.write(if i % 2 == 0 { ASK } else { &ASK[9..] });
+                assert_eq!(v.read(), "200 5");
+                if i % 2 == 0 {
+                    assert_eq!(v.read(), "200 5");
+                }
+            }
+        }
+    }
+
+    /// Who does not read their news does not hold up the others, and is sent away.
+    #[cfg(any(windows, target_os = "linux"))]
+    #[test]
+    fn news_for_someone_who_does_not_read() {
+        let server = start(BEST);
+        let mut all = [server.visit(), server.visit()];
+        for v in &mut all {
+            v.write("GET /live/1 HTTP/1.1\r\n\r\n");
+            while !v.line().is_empty() {}
+            assert_eq!((v.line(), v.line()), ("data: 1".into(), String::new()));
+        }
+        server.wait_for_listeners(2);
+        let [mut reads, mut sleeps] = all;
+        let news = "x".repeat(100_000);
+
+        for _ in 0..400 {
+            server.lines.each(|_, line| line.send(&news));
+            assert_eq!(reads.line().len(), news.len() + 8);
+            reads.line();
+        }
+
+        // They still get what was on its way.
+        while !sleeps.closed() {}
+        server.wait_for_listeners(1);
+    }
+
+    /// They all come at the same moment, before the server looks.
+    #[cfg(not(windows))]
+    #[test]
+    fn a_crowd_at_the_door() {
+        let listener = crate::http::open("127.0.0.1", 0).unwrap();
+        let address = listener.local_addr().unwrap();
+
+        let begin = Instant::now();
+        let all: Vec<TcpStream> = (0..500).map(|_| TcpStream::connect(address).unwrap()).collect();
+
+        assert!(begin.elapsed() < Duration::from_millis(900), "{:?}", begin.elapsed());
+        drop(all);
+    }
+
     /// They all come at the same moment, before the server looks.
     #[cfg(windows)]
     #[test]
@@ -600,12 +671,12 @@ Host: x
         }
     }
 
-    /// Only with shared threads: a thread for everyone has a lower limit, and
-    /// hears later that someone left.
-    #[cfg(windows)]
+    /// Not with a thread for everyone: that has a lower limit, and hears later that
+    /// someone left.
+    #[cfg(any(windows, target_os = "linux"))]
     #[test]
     fn thousands_of_connections() {
-        let server = start(crate::shared::run);
+        let server = start(BEST);
         let mut all: Vec<Visitor> = (0..3000).map(|_| server.visit()).collect();
         for v in &mut all {
             v.write("GET /live/1 HTTP/1.1\r\n\r\n");

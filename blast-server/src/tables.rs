@@ -279,6 +279,10 @@ fn fit_indexes(c: &mut Link, table: &Table) -> Done<()> {
                 _ => d.quoted(field),
             });
         }
+        // So the newest of one kind are next to each other. The others do this by themselves.
+        if d == Dialect::Postgres {
+            columns.push(d.quoted("id"));
+        }
         c.run_once(&format!("CREATE INDEX {} ON {name} ({})", d.quoted(index), columns.join(", ")), |_| {})?;
     }
     Ok(())

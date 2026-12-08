@@ -1,4 +1,4 @@
-//! Connections on other systems than Windows: one thread for each.
+//! Connections on other systems than Windows and Linux: one thread for each.
 
 use std::io::{self, Read, Write};
 use std::net::{TcpListener, TcpStream};

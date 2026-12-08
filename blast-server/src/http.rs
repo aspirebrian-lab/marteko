@@ -1,5 +1,5 @@
 //! HTTP/1.1: reads requests and writes answers. A connection stays open for the
-//! next request. `shared.rs` and `threads.rs` move the bytes. No TLS: put it
+//! next request. `shared.rs`, `crew.rs` and `threads.rs` move the bytes. No TLS: put it
 //! behind a web server that has it before you open it to the internet.
 
 use std::io;
@@ -276,6 +276,14 @@ impl Arriving {
         self.filled += count;
     }
 
+    /// Nothing comes for a while: a quiet connection needs no memory for it.
+    #[cfg(target_os = "linux")]
+    pub fn rest(&mut self) {
+        if self.filled == 0 {
+            self.bytes = Vec::new();
+        }
+    }
+
     pub fn next(&mut self) -> Step {
         if self.head.is_none() {
             let now = &self.bytes[..self.filled];
@@ -441,9 +449,21 @@ fn open(host: &str, port: u16) -> io::Result<TcpListener> {
     Err(problem)
 }
 
+/// More visitors can come at the same moment than Rust lets wait at the door. The others
+/// would try again after a second.
 #[cfg(not(windows))]
-fn open(host: &str, port: u16) -> io::Result<TcpListener> {
-    TcpListener::bind((host, port))
+pub(crate) fn open(host: &str, port: u16) -> io::Result<TcpListener> {
+    use std::os::fd::AsRawFd;
+    const WAITING: std::ffi::c_int = 4096;
+    unsafe extern "C" {
+        fn listen(socket: std::ffi::c_int, waiting: std::ffi::c_int) -> std::ffi::c_int;
+    }
+    let listener = TcpListener::bind((host, port))?;
+    // SAFETY: the socket is open and listens already: this only makes the row longer.
+    match unsafe { listen(listener.as_raw_fd(), WAITING) } {
+        0 => Ok(listener),
+        _ => Err(io::Error::last_os_error()),
+    }
 }
 
 /// Answers every request, forever. Gives a message when it cannot start.
@@ -481,7 +501,9 @@ pub fn listen(
 
     #[cfg(windows)]
     use crate::shared::run;
-    #[cfg(not(windows))]
+    #[cfg(target_os = "linux")]
+    use crate::crew::run;
+    #[cfg(not(any(windows, target_os = "linux")))]
     use crate::threads::run;
     #[cfg(not(windows))]
     crate::stop::listen().map_err(|e| format!("The server cannot start: {e}"))?;

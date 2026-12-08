@@ -183,7 +183,9 @@ impl Writer<'_> {
             Most::Given => Some(self.given(ColumnKind::Whole)),
         };
         let skip = q.skip.then(|| self.given(ColumnKind::Whole));
-        let rest = format!("FROM {table}{tests} ORDER BY {order}");
+        // It thinks that this is slow with a small list, and then reads all of it.
+        let seek = if self.dialect == SqlServer && self.in_one_index(q) { " WITH (FORCESEEK)" } else { "" };
+        let rest = format!("FROM {table}{seek}{tests} ORDER BY {order}");
         match self.dialect {
             SqlServer => match (take, skip) {
                 (None, None) => format!("SELECT {columns} {rest}"),
@@ -207,6 +209,15 @@ impl Writer<'_> {
                 out
             }
         }
+    }
+
+    /// The first items of one kind, in the order of their ids: an index on that kind has them
+    /// next to each other, so nothing can be faster.
+    fn in_one_index(&self, q: &Question) -> bool {
+        let [Test::Compare(Compare::Is, Side::Field(field), Side::Given, _) | Test::Compare(Compare::Is, Side::Given, Side::Field(field), _)] = q.tests else {
+            return false;
+        };
+        q.most != Most::All && q.sort.is_none_or(|(name, _)| name == "id") && self.table.indexes.contains(&&[*field][..])
     }
 
     fn order(&self, name: &str, down: bool) -> String {

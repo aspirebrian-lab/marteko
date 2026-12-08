@@ -295,13 +295,19 @@ fn the_same_id_twice_is_refused() {
 fn many_threads_read_and_write() {
     for temp in each() {
         let db = temp.open(&NOTES).unwrap();
-        // A unit that can start again, and one that cannot.
+        // A unit that can start again, and one that cannot. Some store at once.
         let db = &db;
-        let count = &|can: bool| {
+        let count = &|can: bool, at_once: bool| {
             let work = || {
                 let unit = db.begin();
                 let count = texts(db).len();
-                add(db, &count.to_string());
+                if at_once {
+                    let mut note = Note { id: 0, text: count.to_string(), stars: None };
+                    db.add_last(&ADD, &mut note);
+                    assert_ne!(note.id, 0);
+                } else {
+                    add(db, &count.to_string());
+                }
                 unit.end(true);
                 count
             };
@@ -311,7 +317,7 @@ fn many_threads_read_and_write() {
             for i in 0..8 {
                 s.spawn(move || {
                     for _ in 0..25 {
-                        let before = count(i % 4 != 0);
+                        let before = count(i % 4 != 0, i % 2 == 0);
                         assert!(texts(db).len() > before);
                     }
                 });
@@ -321,6 +327,49 @@ fn many_threads_read_and_write() {
         found.sort_by_key(|t| t.parse::<usize>().unwrap());
         let wanted: Vec<String> = (0..200).map(|n| n.to_string()).collect();
         assert_eq!(found, wanted);
+    }
+}
+
+#[test]
+fn the_last_thing_of_a_unit() {
+    const FIRST: Question = Question {
+        tests: &[Test::Compare(Compare::Is, Side::Field("text"), Side::Given, ColumnKind::Text)],
+        most: Most::One,
+        ..Question::new(What::Items, &NOTES[0])
+    };
+    let note = |id, text: &str| Note { id, text: text.into(), stars: None };
+    for temp in each() {
+        let db = temp.open(&NOTES).unwrap();
+
+        // Alone, after something else, with its own id, and inside another unit.
+        let mut all = [note(0, "a"), note(0, "b"), note(9, "c"), note(0, "d")];
+        for (i, new) in all.iter_mut().enumerate() {
+            let unit = db.begin();
+            if i == 1 {
+                assert_eq!(db.find::<Note>(&FIRST, &["a".to_string().value()]).map(|n| n.id), Some(1));
+                add(&db, "before");
+            }
+            if i == 3 {
+                let inside = db.begin();
+                db.add_last(&ADD, new);
+                inside.end(true);
+                unit.end(false);
+            } else {
+                db.add_last(&ADD, new);
+                unit.end(true);
+            }
+        }
+        // It is refused, and the next one can go on.
+        let twice = catch_unwind(AssertUnwindSafe(|| {
+            let unit = db.begin();
+            db.add_last(&ADD, &mut note(9, "e"));
+            unit.end(true);
+        }));
+
+        assert!(twice.is_err());
+        assert_eq!(texts(&db), ["a", "before", "b", "c"]);
+        assert_eq!(all[..3].iter().map(|n| n.id).collect::<Vec<_>>(), [1, 3, 9]);
+        assert_eq!(db.find::<Note>(&FIRST, &["c".to_string().value()]), Some(note(9, "c")));
     }
 }
 

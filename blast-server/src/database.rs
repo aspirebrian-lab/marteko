@@ -260,13 +260,18 @@ fn open_file(file: &str) -> Done<Link> {
     Ok(Link::File(connection))
 }
 
-/// Stores a new item, and gives back its id.
-fn insert<T: Stored>(c: &mut Link, q: &'static Question, item: &T) -> Done<i64> {
+/// What to store for a new item. Without an id, the database makes one.
+fn new_values<T: Stored>(item: &T) -> Vec<Value<'_>> {
     let mut values = item.values();
     if let Value::Whole(0) = values[0] {
         values[0] = Value::Null;
     }
-    c.add(q, &values)
+    values
+}
+
+/// Stores a new item, and gives back its id.
+fn insert<T: Stored>(c: &mut Link, q: &'static Question, item: &T) -> Done<i64> {
+    c.add(q, &new_values(item))
 }
 
 /// A database that gets its first items.
@@ -541,6 +546,22 @@ impl Database {
         let _span = trace::database(self.0.dialect, q);
         let id = self.with(true, |c| insert(c, q, item));
         *item.id() = id as u64;
+    }
+
+    /// The same, when the answer does nothing after it that can go wrong or that needs the
+    /// database. So it can be stored at once.
+    pub fn add_last<T: Stored>(&self, q: &'static Question, item: &mut T) {
+        #[cfg(feature = "far")]
+        if self.is_far() && NOW.with_borrow(|now| now.as_ref().is_some_and(|now| now.depth == 0)) {
+            let _span = trace::database(self.0.dialect, q);
+            let values = new_values(item);
+            let added = with_now(|now| self.begun(now).and_then(|link| link.add_last(q, &values)));
+            drop(values);
+            *item.id() = added.unwrap_or_else(|trouble| self.give_up(trouble)) as u64;
+            // `Unit::end` has nothing left to store.
+            return self.release();
+        }
+        self.add(q, item);
     }
 
     /// `update message in messages`. When its id is not there, nothing changes.

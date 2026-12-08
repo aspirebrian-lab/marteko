@@ -66,6 +66,23 @@ fn texts_are_the_same_when_their_letters_are() {
 }
 
 #[test]
+fn the_newest_of_one_kind() {
+    static TABLE: Table = Table { name: "notes", columns: &[CHANNEL], indexes: &[&["channel"]], start: None };
+    const NEWEST: Question = Question {
+        tests: &[Test::Compare(Compare::Is, Side::Field("channel"), Side::Given, ColumnKind::Whole)],
+        sort: Some(("id", true)),
+        most: Most::Given,
+        ..Question::new(What::Items, &TABLE)
+    };
+
+    let newest = all(&NEWEST);
+    let everything = all(&Question { most: Most::All, ..NEWEST });
+
+    assert_eq!(newest[2], "SELECT TOP (@p2) id, channel FROM notes WITH (FORCESEEK) WHERE (channel = @p1) ORDER BY id DESC");
+    assert!(!newest[1].contains("FORCESEEK") && !everything[2].contains("FORCESEEK"));
+}
+
+#[test]
 fn a_decimal_that_is_not_a_number() {
     assert_eq!(
         test(Compare::IsNot, "rate", ColumnKind::Decimal),

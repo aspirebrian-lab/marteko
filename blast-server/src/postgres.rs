@@ -33,6 +33,8 @@ pub(crate) struct Connection {
     next: usize,
     /// How many answers come before the next one.
     owed: usize,
+    /// The rows are for the last answer, or for one so many before it.
+    rows_before_end: usize,
     /// It is in the middle of something, or closed: it cannot be used any more.
     broken: bool,
     cells: Vec<(usize, i32)>,
@@ -130,6 +132,7 @@ impl Connection {
             sure: 0,
             next: 0,
             owed: 0,
+            rows_before_end: 0,
             broken: false,
             cells: Vec::new(),
         };
@@ -341,7 +344,7 @@ impl Connection {
         while left > 0 {
             let Message { kind, body } = hear(&mut self.line)?;
             match kind {
-                b'D' if left == 1 => {
+                b'D' if left == 1 + self.rows_before_end => {
                     cells(body, &mut self.cells).ok_or_else(|| strange("a row"))?;
                     row(&Row { bytes: body, cells: &self.cells });
                 }
@@ -374,6 +377,22 @@ impl Connection {
             self.settle(|_| {})?;
         }
         Ok(id)
+    }
+
+    /// See `Link::add_last`.
+    pub fn add_last(&mut self, q: &'static Question, values: &[Value]) -> Done<i64> {
+        if !matches!(values[0], Value::Null) {
+            let id = self.add(q, values)?;
+            return self.commit().map(|()| id);
+        }
+        self.add_question(q, false, values)?;
+        self.rows_before_end = 1;
+        self.add_sql("COMMIT");
+        let mut id = 0;
+        let added = self.settle(|row| id = row.whole(0));
+        self.rows_before_end = 0;
+        // See `commit`.
+        added.map(|()| id).map_err(|t| Trouble { again: t.again && !self.broken, ..t })
     }
 
     /// See `Link::change`.

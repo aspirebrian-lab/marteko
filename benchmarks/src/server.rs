@@ -4,7 +4,11 @@
 //! Both are built with full optimisation and get the same requests, over
 //! connections that stay open. First it checks that they answer the same.
 //! Measuring everything also makes the graphs in the README again. `graphs` behind it
-//! only does that, with what was measured before.
+//! only does that, with what was measured before. With `QUICK=1` it takes a minute or two, to
+//! see whether something helps. On Linux, `CORES=2` gives each server only so many processors,
+//! like a small container in the cloud.
+//! `DATABASE=postgres` or `DATABASE="sql server"`, with an `ADDRESS` as .NET writes it, measures
+//! the database tasks there. It makes the databases `bench_blast` and `bench_dotnet` again.
 
 mod graphs;
 
@@ -21,8 +25,13 @@ const ROUNDS: usize = 3;
 /// How many visitors ask at the same time.
 const VISITORS: [usize; 6] = [1, 4, 16, 64, 256, 512];
 
-const TASKS: [(&str, &str, &str, &str); 9] = [
+fn quick() -> bool {
+    std::env::var_os("QUICK").is_some()
+}
+
+const TASKS: [(&str, &str, &str, &str); 10] = [
     ("hello", "GET", "/hello", ""),
+    ("log", "GET", "/log/3", ""),
     ("one item", "GET", "/items/50", ""),
     ("100 items", "GET", "/items", ""),
     ("send", "POST", "/items", r#"{"name":"pen","price":2.5}"#),
@@ -44,43 +53,54 @@ fn run() -> Result<(), String> {
     let here = Path::new(env!("CARGO_MANIFEST_DIR"));
     // With names after it, only those: `blast-bench-server db one`.
     let wanted: Vec<String> = std::env::args().skip(1).collect();
-    let wanted = wanted.join(" ");
-    let (results, pictures) = (here.join("results.csv"), here.join("graphs"));
+    let mut wanted = wanted.join(" ");
+    let place = Elsewhere::find()?;
+    let system = if cfg!(windows) { "" } else { "-linux" };
+    let of = place.as_ref().map(|p| format!("-{}", p.kind.replace(' ', "-"))).unwrap_or_default();
+    let (results, pictures) = (here.join(format!("results{system}{of}.csv")), here.join("graphs"));
     if wanted == "graphs" {
-        return graphs::draw(&results, &pictures);
+        return graphs::draw(here, &pictures);
+    }
+    let all = wanted.is_empty();
+    if all && place.is_some() {
+        wanted = "db".into();
     }
     everyone_gets_a_turn();
     let out = here.parent().unwrap().join("target/bench/server");
     println!("\n  Building both servers...");
-    let blast = build_blast(here, &out.join("blast"))?;
-    let dotnet = build_dotnet(here, &out.join("dotnet"))?;
+    let blast = build_blast(here, &out.join("blast"), place.as_ref())?;
+    let dotnet = build_dotnet(here, &out.join("dotnet"), place.as_ref())?;
     // A new database every time.
     let data = out.join("data");
     let _ = std::fs::remove_dir_all(&data);
     std::fs::create_dir_all(&data).map_err(|e| e.to_string())?;
+    let mut first = Command::new(&blast);
+    let mut other = Command::new(blast);
+    first.env("PORT", "8191").env("BLAST_LOG", "warning").env("BLAST_LOG_FORMAT", "json");
+    let mut second = Command::new(&dotnet);
+    second.args(["--urls", "http://127.0.0.1:8192"]).env("DOTNET_ENVIRONMENT", "Production");
+    if let Some(place) = &place {
+        for name in DATABASES {
+            build(place.tell(Command::new(&dotnet).arg("empty"), name))?;
+        }
+        // The other one does not use it, but cannot start without.
+        for server in [&mut first, &mut other] {
+            server.env("BenchData__address", place.address(DATABASES[0]));
+        }
+        place.tell(&mut second, DATABASES[1]);
+    }
     // The one that both ask something, in its own folder.
     let far = data.join("far");
     std::fs::create_dir_all(&far).map_err(|e| e.to_string())?;
     let _far = Server::start(
         "far",
-        Command::new(&blast).env("PORT", "8193").env("BLAST_LOG", "warning").env_remove("BLAST_DATA").current_dir(&far),
+        other.env("PORT", "8193").env("BLAST_LOG", "warning").env_remove("BLAST_DATA").current_dir(&far),
         8193,
     )?;
     slow_server().map_err(|e| format!("port 8194: {e}"))?;
     let servers = [
-        Server::start(
-            "BLAST",
-            Command::new(blast).env("PORT", "8191").env("BLAST_LOG", "warning").env_remove("BLAST_DATA").current_dir(&data),
-            8191,
-        )?,
-        Server::start(
-            ".NET",
-            Command::new(dotnet)
-                .args(["--urls", "http://127.0.0.1:8192"])
-                .env("DOTNET_ENVIRONMENT", "Production")
-                .current_dir(&data),
-            8192,
-        )?,
+        Server::start("BLAST", first.env_remove("BLAST_DATA").current_dir(&data), 8191)?,
+        Server::start(".NET", second.current_dir(&data), 8192)?,
     ];
     for s in &servers {
         println!("  {:<6} starts in {:.0} ms, and uses {} then", s.name, ms(s.started), s.memory());
@@ -93,6 +113,11 @@ fn run() -> Result<(), String> {
         }
         println!("  {:<6} stores 10,000 notes in {:.0} ms", s.name, ms(begin.elapsed()));
     }
+    if let Some(place) = &place {
+        for name in DATABASES {
+            build(place.tell(Command::new(&dotnet).arg("count"), name))?;
+        }
+    }
     let tasks = || TASKS.into_iter().filter(|(name, ..)| name.contains(&wanted));
     for (name, method, path, body) in tasks() {
         let request = request(method, path, body);
@@ -102,12 +127,14 @@ fn run() -> Result<(), String> {
             return Err(format!("`{name}` gives different answers: {answers:?}"));
         }
         for s in &servers {
-            load(s.port, &request, 64, WARM_UP).map_err(|e| format!("{}, `{name}`: {e}", s.name))?;
+            load(s.port, &request, 64, if quick() { WARM_UP / 3 } else { WARM_UP }).map_err(|e| format!("{}, `{name}`: {e}", s.name))?;
         }
     }
 
+    let (time, rounds, visitors) =
+        if quick() { (Duration::from_secs(1), 2, &[1, 64, 512][..]) } else { (MEASURE, ROUNDS, &VISITORS[..]) };
     let mut rows = Vec::new();
-    for visitors in VISITORS {
+    for &visitors in visitors {
         let first = rows.len();
         println!("\n  {visitors} at the same time");
         println!(
@@ -118,15 +145,15 @@ fn run() -> Result<(), String> {
             let request = request(method, path, body);
             let mut best: [Option<Load>; 2] = [None, None];
             // In turns, so a busy moment of the computer hits both.
-            for _ in 0..ROUNDS {
+            for _ in 0..rounds {
                 for (s, best) in servers.iter().zip(&mut best) {
                     let before = s.worked();
-                    let mut now = load(s.port, &request, visitors, MEASURE)
+                    let mut now = load(s.port, &request, visitors, time)
                         .or_else(|e| {
                             // Windows sometimes has no room for more connections.
                             println!("  {}, `{name}`: {e}; once more, in 2 minutes", s.name);
                             std::thread::sleep(Duration::from_secs(120));
-                            load(s.port, &request, visitors, MEASURE)
+                            load(s.port, &request, visitors, time)
                         })
                         .map_err(|e| format!("{}, `{name}`: {e}", s.name))?;
                     now.work = (s.worked() - before).as_secs_f64() * 1e6 / now.count as f64;
@@ -166,12 +193,44 @@ fn run() -> Result<(), String> {
             rows[first..].iter_mut().filter(|r| r.server == s.name).for_each(|r| r.memory = megabytes);
         }
     }
-    if wanted.is_empty() {
+    if all && !quick() {
         graphs::save(&results, &rows).map_err(|e| e.to_string())?;
-        graphs::draw(&results, &pictures)?;
+        graphs::draw(here, &pictures)?;
     }
-    println!("\n  The best of {ROUNDS} rounds. The waiting time is in microseconds, and so is\n  the work: the processor time of BLAST / .NET for one request.\n");
+    println!("\n  The best of {rounds} rounds. The waiting time is in microseconds, and so is\n  the work: the processor time of BLAST / .NET for one request.\n");
     Ok(())
+}
+
+/// For BLAST and for .NET.
+const DATABASES: [&str; 2] = ["bench_blast", "bench_dotnet"];
+
+/// Another database than SQLite.
+struct Elsewhere {
+    kind: String,
+    address: String,
+}
+
+impl Elsewhere {
+    fn find() -> Result<Option<Elsewhere>, String> {
+        let Ok(kind) = std::env::var("DATABASE") else {
+            return Ok(None);
+        };
+        if kind != "postgres" && kind != "sql server" {
+            return Err(format!("DATABASE is `{kind}`, and not `postgres` or `sql server`"));
+        }
+        let address = std::env::var("ADDRESS").map_err(|_| "DATABASE also needs an ADDRESS")?;
+        Ok(Some(Elsewhere { kind, address }))
+    }
+
+    fn address(&self, database: &str) -> String {
+        let parts = self.address.split(';').filter(|p| !p.trim().to_ascii_lowercase().starts_with("database"));
+        parts.chain([format!("Database={database}").as_str()]).collect::<Vec<_>>().join(";")
+    }
+
+    /// For .NET.
+    fn tell<'a>(&self, command: &'a mut Command, database: &str) -> &'a mut Command {
+        command.env("BENCH_DATABASE", &self.kind).env("BENCH_ADDRESS", self.address(database))
+    }
 }
 
 /// Windows lets a thread that just woke up go first, so a few visitors would do
@@ -235,17 +294,22 @@ fn build(command: &mut Command) -> Result<(), String> {
     Err(String::from_utf8_lossy(&text).into_owned())
 }
 
-fn build_blast(here: &Path, dir: &Path) -> Result<std::path::PathBuf, String> {
+fn build_blast(here: &Path, dir: &Path, place: Option<&Elsewhere>) -> Result<std::path::PathBuf, String> {
     let read = |name: &str| {
         let text = std::fs::read_to_string(here.join("server").join(name));
         text.map(|t| (name.to_string(), t)).map_err(|e| format!("{name}: {e}"))
     };
-    let files = [read("server.blast")?, read("items.blast")?, read("shop.blast")?];
+    let mut files = vec![read("server.blast")?, read("items.blast")?, read("shop.blast")?];
+    let mut more = "";
+    if let Some(place) = place {
+        files.push(("app.settings".into(), format!("database BenchData = {}\n", place.kind)));
+        more = if place.kind == "postgres" { ", \"postgres\"" } else { ", \"sqlserver\"" };
+    }
     let rust = blast_lang::compile_files(&files).map_err(|e| format!("{e:?}"))?;
     let root = here.parent().unwrap().display();
     let manifest = format!(
         "[package]\nname = \"bench-server\"\nversion = \"0.1.0\"\nedition = \"2024\"\n[workspace]\n\
-         [dependencies]\nblast = {{ path = '{root}/blast' }}\nblast-server = {{ path = '{root}/blast-server', features = [\"database\", \"outside\"] }}\n\
+         [dependencies]\nblast = {{ path = '{root}/blast' }}\nblast-server = {{ path = '{root}/blast-server', features = [\"database\", \"outside\"{more}] }}\n\
          [profile.release]\nopt-level = 3\nlto = true\ncodegen-units = 1\n"
     );
     let write = |path: &str, text: String| std::fs::write(dir.join(path), text).map_err(|e| e.to_string());
@@ -261,7 +325,7 @@ fn build_blast(here: &Path, dir: &Path) -> Result<std::path::PathBuf, String> {
     Ok(dir.join(format!("target/release/bench-server{}", std::env::consts::EXE_SUFFIX)))
 }
 
-fn build_dotnet(here: &Path, dir: &Path) -> Result<std::path::PathBuf, String> {
+fn build_dotnet(here: &Path, dir: &Path, place: Option<&Elsewhere>) -> Result<std::path::PathBuf, String> {
     // A copy, so `bin` and `obj` stay out of the repository.
     let source = dir.join("source");
     std::fs::create_dir_all(&source).map_err(|e| e.to_string())?;
@@ -271,6 +335,7 @@ fn build_dotnet(here: &Path, dir: &Path) -> Result<std::path::PathBuf, String> {
     }
     build(
         Command::new("dotnet")
+            .env("BENCH_DATABASE", place.map_or("sqlite", |p| &p.kind))
             .args(["publish", "-c", "Release", "--nologo", "-o"])
             .arg(dir.join("app"))
             .arg(source.join("Bench.csproj")),
@@ -295,6 +360,22 @@ impl Drop for Server {
 
 impl Server {
     fn start(name: &'static str, command: &mut Command, port: u16) -> Result<Server, String> {
+        let mut few;
+        let command = match std::env::var("CORES").ok().and_then(|n| n.parse::<usize>().ok()) {
+            Some(cores) if name != "far" => {
+                few = Command::new("taskset");
+                few.arg("-c").arg(format!("0-{}", cores - 1)).arg(command.get_program()).args(command.get_args());
+                for (name, value) in command.get_envs() {
+                    match value {
+                        Some(value) => few.env(name, value),
+                        None => few.env_remove(name),
+                    };
+                }
+                few.current_dir(command.get_current_dir().expect("it has one"));
+                &mut few
+            }
+            _ => command,
+        };
         if TcpStream::connect(("127.0.0.1", port)).is_ok() {
             return Err(format!("port {port} is in use already"));
         }

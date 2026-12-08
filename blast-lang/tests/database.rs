@@ -55,6 +55,41 @@ fn database_rules() {
     assert!(error(&format!("{TYPES}{DATA}print \"hi\"\n")).contains("only a server has a database"));
 }
 
+/// When an answer only gives back what it stored, that goes to the database once.
+#[test]
+fn the_last_thing_an_answer_does() {
+    let at_once = |body: &str| rust(&answer(body)).contains(".add_last(");
+    let new = "    Message made = new Message with text \"a\", channel_id 1
+";
+    let returns = |after: &str| {
+        let what = if after.contains("id of") { "Id" } else { "Message" };
+        rust(&answer(&format!("returns: {what}
+{new}    add made to messages
+{after}"))).contains(".add_last(")
+    };
+
+    assert!(at_once(&format!("{new}    add made to messages
+")));
+    assert!(returns("    return made
+") && returns("    return id of made
+"));
+
+    // There is more to do after it, or it is not always the last.
+    assert!(!at_once(&format!("{new}    add made to messages
+    print \"hi\"
+")));
+    assert!(!at_once(&format!("{new}    add made, made to messages
+")));
+    assert!(!at_once("    repeat 2 times
+        add new Message with text \"a\", channel_id 1 to messages
+"));
+    let all = "returns: List of Message
+    add new Message with text \"a\", channel_id 1 to messages
+    return messages
+";
+    assert!(!at_once(all));
+}
+
 #[test]
 fn using_it_rules() {
     let uses = |line: &str| error(&server(&format!("answer post \"/x\"\n{line}\n    print \"hi\"\n")));

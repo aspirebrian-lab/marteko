@@ -120,6 +120,22 @@ impl Link {
         each!(self, c => Ok(c.add(q, values)?))
     }
 
+    /// A new item, and then the unit is done: that goes there and back once.
+    #[cfg(feature = "far")]
+    pub fn add_last(&mut self, q: &'static Question, values: &[Value]) -> Done<i64> {
+        match self {
+            Link::File(c) => {
+                let id = c.add(q, values)?;
+                c.commit()?;
+                Ok(id)
+            }
+            #[cfg(feature = "postgres")]
+            Link::Postgres(c) => c.add_last(q, values),
+            #[cfg(feature = "sqlserver")]
+            Link::SqlServer(c) => c.add_last(q, values),
+        }
+    }
+
     /// Changes something. In a unit, a database far away can wait with this until there is
     /// more to send. When it goes wrong, the next one hears it, or `commit`.
     pub fn change(&mut self, q: &'static Question, values: &[Value]) -> Done<()> {

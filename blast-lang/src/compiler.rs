@@ -331,6 +331,8 @@ struct Compiler {
     starts_with: &'static str,
     /// What the `answer listen` that is being compiled sends.
     sends: Option<Type>,
+    /// Where an answer stores something as the last thing it does, and what it returns then.
+    last_add: Option<database::LastAdd>,
     /// Who listens: the fields that the server has for that.
     lines: Vec<(String, String)>,
     /// The comments of every type and its fields, for the documentation.
@@ -1257,6 +1259,7 @@ impl Compiler {
             let var = self.index.made(&p.tok, name, var);
             self.scopes[0].insert(name.clone(), var);
         }
+        self.last_add = database::last_add(f);
         let mut body = self.block(&f.body, 1)?;
         body.insert_str(0, &services);
         if sig.returns != Type::Nothing && !diverges(&f.body) {
@@ -1621,11 +1624,11 @@ impl Compiler {
                 let code = self.expect(value, &ty)?;
                 Ok(format!("{pad}{path} = {code};\n"))
             }
-            Stmt::Add { items, list, stored, .. } => {
+            Stmt::Add { items, list, stored, tok } => {
                 self.check_change(list)?;
                 // Each one gets its id.
                 items.iter().filter(|_| *stored).try_for_each(|item| self.check_change(item))?;
-                if let Some(code) = self.stored_add(items, list, &pad) {
+                if let Some(code) = self.stored_add(items, list, tok, &pad) {
                     return code;
                 }
                 if let Some((sig, rest, ty)) = self.signal_target(list)? {
