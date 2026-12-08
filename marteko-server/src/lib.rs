@@ -60,6 +60,8 @@ mod login;
 mod md5;
 #[cfg(feature = "mongodb")]
 mod mongodb;
+#[cfg(any(windows, feature = "database"))]
+mod moves;
 #[cfg(feature = "mongodb")]
 mod numbers;
 #[cfg(feature = "telemetry")]

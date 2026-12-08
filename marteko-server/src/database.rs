@@ -442,7 +442,7 @@ impl Database {
     }
 
     /// For one use, or for a unit. Waits when others have all of them.
-    fn take(&self, writes: bool) -> Done<Link> {
+    pub(crate) fn take(&self, writes: bool) -> Done<Link> {
         match &self.0.from {
             // What is in memory belongs to one connection, so that one reads too.
             From::File { file, writer, back, .. } if writes || file == MEMORY => {
@@ -484,7 +484,7 @@ impl Database {
         }
     }
 
-    fn give_back(&self, link: Link, writes: bool) {
+    pub(crate) fn give_back(&self, link: Link, writes: bool) {
         match &self.0.from {
             From::File { file, writer, back, .. } if writes || file == MEMORY => {
                 *lock(writer) = Some(link);

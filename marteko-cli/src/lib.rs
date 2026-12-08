@@ -9,6 +9,8 @@
 //! marteko publish      make a container image of a program
 //! marteko backup       make a copy of everything in MartekoDB
 //! marteko restore      put that copy back
+//! marteko export       write every list to a file that others can read
+//! marteko import       put such files in a database, of any kind
 //! ```
 //!
 //! Install it once from the Marteko folder: `cargo install --path marteko-cli`.
@@ -42,6 +44,8 @@ Usage:
   marteko publish <file> to <address>   The same, and send it: shop.azurecr.io/shop:1
   marteko backup to <file>   Copy everything in the MartekoDB of this program, also while it runs
   marteko restore <file>   Put that copy back. The old data stays, under another name
+  marteko export to <folder>   Write every list of any database to a JSON file (as csv: to a CSV file)
+  marteko import from <folder>   Add what is in those files to the database
   marteko check <file>  Only check a .mko program (add --json for editors)
   marteko rust <file>   Show the Rust code Marteko makes from a .mko program
   marteko lsp           For editors: errors, hover and go to definition
@@ -50,7 +54,7 @@ Usage:
 `mko` is the same command, with less to type.
 
 Run `marteko dev` and `marteko build` inside an app folder (where Marteko.toml is), and
-`marteko backup` and `marteko restore` in the folder of a server. MARTEKO_ENV says which environment.";
+`marteko backup`, `restore`, `export` and `import` in the folder of a server. MARTEKO_ENV says which environment.";
 
 pub fn main() -> ExitCode {
     if let Some(done) = linux::play() {
@@ -80,7 +84,11 @@ pub fn main() -> ExitCode {
         }
         Some("backup") if args.len() != 3 || args[1] != "to" => Err("Write it like `marteko backup to shop.backup`".into()),
         Some("restore") if args.len() != 2 => Err("Write it like `marteko restore shop.backup`".into()),
-        Some("backup" | "restore") => lang::tool(&args),
+        Some("export") if args.get(1).is_none_or(|w| w != "to") || !(args.len() == 3 || (args.len() == 5 && args[3] == "as" && args[4] == "csv")) => {
+            Err("Write it like `marteko export to shop-data`, or `marteko export to shop-data as csv`".into())
+        }
+        Some("import") if args.len() != 3 || args[1] != "from" => Err("Write it like `marteko import from shop-data`".into()),
+        Some("backup" | "restore" | "export" | "import") => lang::tool(&args),
         Some("test") => lang::test(args.get(1).map_or(".", String::as_str)),
         Some(cmd @ ("run" | "check" | "rust")) => match args.get(1) {
             Some(file) => match cmd {

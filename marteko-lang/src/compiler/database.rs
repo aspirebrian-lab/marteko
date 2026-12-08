@@ -619,7 +619,7 @@ impl Compiler {
 
     /// In `main`: `shop backup to shop.backup` does not start the server.
     pub(super) fn run_tool(&self) -> String {
-        self.database.as_ref().map_or(String::new(), |db| format!("    ::marteko_server::tool({:?}, {});\n", db.name, self.database_place()))
+        self.database.as_ref().map_or(String::new(), |db| format!("    ::marteko_server::tool({:?}, &__TABLES, {});\n", db.name, self.database_place()))
     }
 
     /// In `main`, or at the start of a test: opens the database.

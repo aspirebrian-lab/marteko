@@ -1044,3 +1044,161 @@ fn a_call_to_another_server_keeps_nobody_waiting() {
     crate::before_call();
     assert_eq!(texts(&db)[5..], ["f", "last"]);
 }
+
+// ----------------------------------------------------------------------
+// Export and import
+// ----------------------------------------------------------------------
+
+const fn column(name: &'static str, kind: ColumnKind, optional: bool) -> Column {
+    Column { name, kind, optional }
+}
+
+static MOVED: [Table; 2] = [
+    Table {
+        name: "things",
+        columns: &[
+            column("whole", ColumnKind::Whole, false),
+            column("real", ColumnKind::Decimal, false),
+            column("yes", ColumnKind::Boolean, false),
+            column("text", ColumnKind::Text, false),
+            column("password", ColumnKind::Password, false),
+            column("many", ColumnKind::List, false),
+            column("other", ColumnKind::Type, true),
+            column("maybe", ColumnKind::Text, true),
+        ],
+        indexes: &[],
+        searched: false,
+        start: None,
+    },
+    table(&[TEXT, STARS], &[&["text"]]),
+];
+
+fn things(id: i64) -> Vec<Value<'static>> {
+    let texts = ["", "a;b,\"c\"\r\n{[\\", " é 🙂 ", "null", "x"];
+    let text = texts[id as usize % texts.len()];
+    let other = (id % 2 == 0).then_some("{\"a\":[9007199254740991,\"}\\\"\"]}");
+    let maybe = [None, Some(""), Some("5")][id as usize % 3];
+    let optional = |text: Option<&'static str>| text.map_or(Value::Null, |t| Value::Text(t.into()));
+    vec![
+        Value::Whole(id),
+        Value::Whole(i64::MAX - id),
+        Value::Real(id as f64 / 3.0 - 2e-9),
+        Value::Boolean(id % 2 == 0),
+        Value::Text(text.into()),
+        Value::Text("pbkdf2-sha512$1$a$b".into()),
+        Value::Text("[1,\"]\"]".into()),
+        optional(other),
+        optional(maybe),
+    ]
+}
+
+/// Only shows the first line that is different.
+fn same(one: &str, two: &str) {
+    one.lines().zip(two.lines()).for_each(|(a, b)| assert_eq!(a, b));
+    assert_eq!(one.len(), two.len());
+}
+
+/// Everything in the first list, as the words in a file.
+fn moved(db: &Database) -> String {
+    let folder = Folder::new();
+    crate::moves::export(db, &MOVED, &folder.0, false).unwrap();
+    std::fs::read_to_string(folder.0.join("things.json")).unwrap()
+}
+
+struct Folder(PathBuf);
+
+impl Folder {
+    fn new() -> Folder {
+        Folder(std::env::temp_dir().join(format!("marteko-{}-{}-files", std::process::id(), next())))
+    }
+
+    fn import(&self, db: &Database) -> Result<String, String> {
+        crate::moves::import(db, &crate::moves::files(&MOVED, &self.0)?)
+    }
+}
+
+impl Drop for Folder {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+#[test]
+fn from_every_database_to_every_other() {
+    let all = each();
+    let dbs: Vec<Database> = all.iter().map(|t| t.open(&MOVED).unwrap()).collect();
+    const NEW: Question = Question::new(What::Add, &MOVED[0]);
+    let mut link = dbs[0].take(true).unwrap();
+    link.begin(false).unwrap();
+    // More than what goes at once, and some ids are missing.
+    let ids = || (1..=2300).filter(|id| id % 7 != 0);
+    ids().for_each(|id| assert_eq!(link.add(&NEW, &things(id)).unwrap(), id));
+    link.commit().unwrap();
+    dbs[0].give_back(link, true);
+    let wanted = moved(&dbs[0]);
+    assert_eq!(wanted.lines().count(), ids().count() + 2);
+    assert!(wanted.contains("\"whole\":9223372036854775806,"), "{}", &wanted[..500]);
+
+    // Each gets it from the one before it.
+    for (i, db) in dbs.iter().enumerate().skip(1) {
+        let folder = Folder::new();
+        crate::moves::export(&dbs[i - 1], &MOVED, &folder.0, i % 2 == 1).unwrap();
+        assert!(crate::moves::export(&dbs[i - 1], &MOVED, &folder.0, false).unwrap_err().contains("is there already"));
+        assert_eq!(folder.import(db).unwrap(), format!("  notes: 0 items\n  things: {} items", ids().count()));
+        same(&moved(db), &wanted);
+        // A second time does nothing.
+        assert!(folder.import(db).unwrap().ends_with(&format!("things: 0 items, and {} that were there already", ids().count())));
+        same(&moved(db), &wanted);
+        let mut link = db.take(true).unwrap();
+        let mut more = things(1);
+        more[0] = Value::Null;
+        link.begin(false).unwrap();
+        assert!(link.add(&NEW, &more).unwrap() > 2300);
+        link.rollback().unwrap();
+        db.give_back(link, true);
+    }
+}
+
+#[test]
+fn files_that_others_made() {
+    let db = Database::in_memory(&MOVED);
+    let folder = Folder::new();
+    std::fs::create_dir(&folder.0).unwrap();
+    let try_it = |name: &str, text: &str| {
+        let path = folder.0.join(name);
+        std::fs::write(&path, text).unwrap();
+        let done = folder.import(&db);
+        std::fs::remove_file(path).unwrap();
+        done
+    };
+    let says = |name: &str, text: &str, part: &str| {
+        let e = try_it(name, text).unwrap_err();
+        assert!(e.contains(part), "{e}");
+    };
+    // From Excel, and without ids.
+    try_it("notes.csv", "\u{feff}stars;text\r\n5;\"a;b\"\r\n;c,d\r\n\r\n").unwrap();
+    try_it("notes.json", " [ { \"text\" : \"e\\u00e9\" } , {\"stars\":7,\"text\":\"f\",\"id\": 9}]\n").unwrap();
+    assert_eq!(texts(&db), ["a;b", "c,d", "eé", "f"]);
+
+    says("notes.json", "[{\"id\":20,\"text\":\"new\"},{\"id\":9,\"text\":\"other\"}]", "item 2: the database has another item with the id 9");
+    says("notes.json", "[{\"id\":20,\"text\":\"new\"},{\"id\":20,\"text\":\"new\"}]", "the id 20 is here twice");
+    says("notes.json", "[{\"id\":0,\"text\":\"new\"}]", "an id is 1 or more");
+    says("notes.json", "[{\"stars\":1}]", "there is no `text`");
+    says("notes.json", "[{\"text\":null}]", "`text` has no value");
+    says("notes.json", "[{\"text\":5}]", "`text` is not a text");
+    says("notes.json", "[{\"text\":\"a\",\"stars\":1.5}]", "`stars` is not a whole number");
+    says("notes.json", "[{\"text\":\"a\",\"size\":1}]", "`notes` has no field `size`");
+    for broken in ["", "{}", "[", "[{]", "[{\"text\":\"a\"}", "[{\"text\":\"a\"}] x", "[{\"text\":\"a}]", "[{\"text\"}]", "[{\"text\":}]", "[1]", "[{\"text\":\"a\" \"b\"}]"] {
+        says("notes.json", broken, "this is not a list of items");
+    }
+    says("notes.csv", "", "this file is empty");
+    says("notes.csv", "text,stars\na,1\nb", "line 3, there are 1 values here, and 2 names");
+    says("notes.csv", "text,stars\n\"a,1\n", "it does not end");
+    says("notes.csv", "text,stars\n\"a\"b,1\n", "behind the quote");
+    says("pens.json", "[]", "the program has no list `pens`. It has these: things, notes");
+    says("notes.txt", "", "there are no files");
+    std::fs::write(folder.0.join("notes.csv"), "").unwrap();
+    says("notes.json", "[]", "`notes` has two files");
+    // Nothing of what was wrong is in it.
+    assert_eq!(texts(&db).len(), 4);
+}
