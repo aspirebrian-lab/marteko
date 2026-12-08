@@ -609,20 +609,35 @@ impl Compiler {
         Ok(out)
     }
 
+    /// Where the database is, as Rust code.
+    fn database_place(&self) -> &'static str {
+        match self.settings.as_ref().and_then(|s| s.database.as_ref()) {
+            Some(_) => "&__SETTINGS.__database",
+            None => "&::marteko_server::Place::Sqlite",
+        }
+    }
+
+    /// In `main`: `shop backup to shop.backup` does not start the server.
+    pub(super) fn run_tool(&self) -> String {
+        self.database.as_ref().map_or(String::new(), |db| format!("    ::marteko_server::tool({:?}, {});\n", db.name, self.database_place()))
+    }
+
     /// In `main`, or at the start of a test: opens the database.
     pub(super) fn open_database(&self) -> String {
         let open = match &self.database {
             None => return String::new(),
             Some(_) if self.testing => "in_memory(&__TABLES)".to_string(),
             Some(db) => {
-                let place = match self.settings.as_ref().and_then(|s| s.database.as_ref()) {
-                    Some(_) => "&__SETTINGS.__database",
-                    None => "&::marteko_server::Place::Sqlite",
-                };
-                format!("open({:?}, &__TABLES, {place})", db.name)
+                format!("open({:?}, &__TABLES, {})", db.name, self.database_place())
             }
         };
-        format!("    let {DATA} = ::marteko_server::Database::{open};\n")
+        let backups = match &self.database {
+            Some(db) if self.backups().next().is_some() => {
+                format!("    {DATA}.keep_backups({:?}, __SETTINGS.__backups.lock().unwrap().take());\n", db.name)
+            }
+            _ => String::new(),
+        };
+        format!("    let {DATA} = ::marteko_server::Database::{open};\n{backups}")
     }
 }
 

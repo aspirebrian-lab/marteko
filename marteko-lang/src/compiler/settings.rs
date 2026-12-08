@@ -5,7 +5,7 @@
 //! the server starts, and asks the vault for what is secret.
 
 use super::*;
-use crate::parser::{DatabaseKind, PlaceDef, SettingValue, SettingsFile, value_text};
+use crate::parser::{BackupDef, DatabaseKind, PlaceDef, SettingValue, SettingsFile, value_text};
 
 /// Only a server has settings.
 pub(super) fn check_files(programs: &[(String, Program)]) -> Result<(), Error> {
@@ -141,9 +141,10 @@ impl Compiler {
             return false;
         };
         let mut values = groups.iter().flat_map(|g| g.values.iter().flatten());
-        let mut places = database.iter().flat_map(|d| d.places.iter().map(|p| &p.address));
+        let mut places = database.iter().flat_map(|d| &d.places);
         let secret = |v: &Option<SettingValue>| matches!(v, Some(SettingValue::Secret(_)));
-        values.any(secret) || places.any(secret)
+        let hidden = |b: &BackupDef| matches!(b.to, SettingValue::Secret(_));
+        values.any(secret) || places.any(|p| secret(&p.address) || p.backup.as_ref().is_some_and(hidden))
     }
 
     /// The Rust code that reads the settings, once.
@@ -175,7 +176,7 @@ impl Compiler {
             let places: Vec<String> = database
                 .places
                 .iter()
-                .map(|PlaceDef { kind, address, memory }| match kind {
+                .map(|PlaceDef { kind, address, memory, .. }| match kind {
                     DatabaseKind::Sqlite => format!("(None, {})", setting(address)),
                     // It needs no address.
                     DatabaseKind::Marteko => format!("(Some(|_| ::marteko_server::Place::Marteko({memory:?})), ::marteko_server::Setting::Is(\"\"))"),
@@ -184,6 +185,14 @@ impl Compiler {
                 .collect();
             fields.push_str("    __database: ::marteko_server::Place,\n");
             writeln!(made, "        __database: __from.database({:?}, &[{}]),", database.name, places.join(", ")).unwrap();
+            if self.backups().next().is_some() {
+                let backup = |BackupDef { when, to, keep, .. }: &BackupDef| {
+                    format!("Some((::marteko_server::When::{}, {}, {keep:?}))", when.rust(), setting(&Some(to.clone())))
+                };
+                let all: Vec<String> = database.places.iter().map(|p| p.backup.as_ref().map_or("None".into(), backup)).collect();
+                fields.push_str("    __backups: ::std::sync::Mutex<Option<::marteko_server::Backups>>,\n");
+                writeln!(made, "        __backups: ::std::sync::Mutex::new(__from.backups({:?}, &[{}])),", database.name, all.join(", ")).unwrap();
+            }
         }
         let from = if self.testing {
             "for_tests()".to_string()
@@ -204,6 +213,12 @@ static __SETTINGS: ::std::sync::LazyLock<__Settings> = ::std::sync::LazyLock::ne
 
 "
         )
+    }
+
+    /// The backups that this program makes.
+    pub(super) fn backups(&self) -> impl Iterator<Item = &BackupDef> {
+        let database = self.settings.as_ref().filter(|_| !self.testing).and_then(|s| s.database.as_ref());
+        database.into_iter().flat_map(|d| d.places.iter().filter_map(|p| p.backup.as_ref()))
     }
 
     fn reads_settings(&self) -> bool {

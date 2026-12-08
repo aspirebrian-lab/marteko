@@ -25,6 +25,9 @@ use crate::link::{Done, Trouble};
 use crate::question::{Question, Table, Value, What};
 use query::{Look, Query};
 
+pub mod backup;
+#[cfg(test)]
+mod backup_tests;
 #[cfg(feature = "own-azure")]
 mod blob;
 #[cfg(feature = "own-azure")]

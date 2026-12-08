@@ -406,3 +406,73 @@ fn lists_change_while_others_work_in(server: Server) {
     let ids: Vec<i64> = all(&app).iter().map(|n| n.0).collect();
     assert_eq!(ids, (1..=400).collect::<Vec<_>>());
 }
+
+#[test]
+fn a_copy_over_the_network() {
+    Server::both().into_iter().for_each(a_copy_over_the_network_in);
+}
+
+fn a_copy_over_the_network_in(server: Server) {
+    use super::backup::{Place, to_folder};
+    let app = server.app(&server.key);
+    app.lists(&NOTES, Some(&Connection::collecting(&app))).unwrap();
+    let mut c = Connection::new(&app);
+    c.begin(false).unwrap();
+    // More than one piece.
+    let long = "x".repeat(2000);
+    for n in 0..3000 {
+        c.add(&ADD, &note(&long, n)).unwrap();
+    }
+    c.commit().unwrap();
+    drop(c);
+    let before = all(&app);
+    let reader = server.user("    can read everything");
+
+    assert!(server.app(&reader).backup().next().unwrap().unwrap_err().contains("`can make backups`"));
+    let (_, said) = server.ask(&server.key, "user Keeper
+    key
+    can make backups");
+    let keeper = said.split('"').find(|t| t.starts_with("mko_")).unwrap().to_string();
+    let mut pieces = Vec::new();
+    for piece in server.app(&keeper).backup() {
+        pieces.push(piece.unwrap());
+        // Others go on, also with other lists.
+        app.lists(&[note_table(&[TEXT]), Table { name: "more", ..note_table(&[TEXT]) }], Some(&Connection::collecting(&app))).unwrap();
+        Connection::new(&app).add(&ADD, &note("later", 1)).unwrap();
+    }
+
+    assert!(pieces.len() > 3, "{}", pieces.len());
+    let mut copy = Server::start();
+    copy.host = None;
+    let file = copy.folder.with_extension("backup");
+    std::fs::write(&file, pieces.concat()).unwrap();
+    let old = to_folder(&Place::File(file.clone()), &copy.folder).unwrap().old.unwrap();
+    copy.restart();
+    // The users came along, and not the ones of the old server.
+    assert_eq!(copy.say(&copy.key, "GET", "/lists", "").0, 401);
+    assert!(all(&copy.app(&server.key)) == before);
+    assert_eq!(copy.say(&reader, "GET", "/lists", "").0, 200);
+    std::fs::remove_dir_all(old).unwrap();
+    std::fs::remove_file(file).unwrap();
+}
+
+#[test]
+fn a_piece_that_gets_lost() {
+    let server = Server::start();
+    let ask = |key: &str, body: &[u8]| {
+        let mut request = Request::new("POST", wire::BACKUP, "");
+        request.body = body.to_vec();
+        request.authorization = format!("Bearer {key}");
+        let r = server.host.as_ref().unwrap().respond(&request);
+        (r.status, r.body)
+    };
+    let (_, first) = ask(&server.key, b"");
+    let piece = |number: u64| [&first[..16], &number.to_le_bytes()].concat();
+    let second = ask(&server.key, &piece(1));
+    assert_eq!(ask(&server.key, &piece(1)), second);
+    assert_eq!(ask(&server.key, &piece(3)).0, 400);
+    let other = server.user("    can make backups");
+    for (key, body) in [(&other, piece(2)), (&server.key, vec![1; 24]), (&server.key, vec![1]), (&server.key, piece(u64::MAX))] {
+        assert_eq!(ask(key, &body).0, 400);
+    }
+}

@@ -18,7 +18,7 @@ const FIRST: &[&str] = &[
     "show", "use", "code", "about", "print", "log", "set", "add", "remove", "update", "return", "stop", "fail",
     "try", "post", "put", "patch", "delete", "reload", "announce", "send", "run", "repeat", "check", "if", "else",
     "when", "take", "skip", "select", "distinct", "input", "keep", "returns", "sends", "uses", "needs", "address",
-    "header",
+    "header", "backup",
 ];
 
 /// These mean the same everywhere.

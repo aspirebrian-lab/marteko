@@ -5,7 +5,7 @@
 //! its functions. `marteko-server` reads the requests and writes the replies.
 
 use super::*;
-use crate::parser::{Answer, AnswerKind, EveryWhen, Keep, PathPart};
+use crate::parser::{Answer, AnswerKind, Keep, PathPart};
 
 /// The name of that class. `plain` keeps it out of messages.
 pub(super) const SERVER: &str = "__Server";
@@ -316,10 +316,7 @@ impl Compiler {
         for (file, p) in programs {
             for e in &p.every {
                 let f = &e.function;
-                let when = match e.when {
-                    EveryWhen::Seconds(n) => format!("Every({n})"),
-                    EveryWhen::At(n) => format!("At({n})"),
-                };
+                let when = e.when.rust();
                 let shown = format!("{} ({file}, line {})", e.shown, f.tok.line);
                 writeln!(
                     jobs,
@@ -352,7 +349,7 @@ impl Compiler {
             self.type_infos(used)
         )
         .unwrap();
-        Ok(format!("fn main() {{\n{}{out}", self.read_settings()))
+        Ok(format!("fn main() {{\n{}{}{out}", self.read_settings(), self.run_tool()))
     }
 
     /// One address: what goes in, what comes out, and the code in between.

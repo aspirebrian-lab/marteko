@@ -31,6 +31,7 @@ use super::record::{self, Reader, number, text};
 use super::state::{Field, Shape, State};
 use super::users::{self, Rights, User};
 use super::wire::{self, Step, Unit};
+use super::backup::{Backups, Place, Restored, Snapshot, made, of_azure, of_folder, to_azure, to_file, to_folder};
 use super::{Connection, KNOWN, Store, file, fit, lock};
 
 /// Nobody but the server sees the lists that start with this.
@@ -41,6 +42,11 @@ const KNOWS: Duration = Duration::from_secs(1);
 /// So many units are remembered, for an app that did not hear whether it worked.
 const REMEMBERS: usize = 10_000;
 const PLANS: usize = 2_000;
+/// How long a copy waits for who makes it, and how many there can be.
+const COPY_WAITS: Duration = Duration::from_secs(120);
+const COPIES: usize = 4;
+/// What the files of the server are called.
+const NAME: &str = "MartekoDB";
 /// The first user.
 const OWNER: &str = "Owner";
 
@@ -113,6 +119,17 @@ pub struct Host {
     /// The highest id that someone got in every list. Maybe it is not stored yet.
     ids: Mutex<HashMap<String, i64>>,
     units: Mutex<Units>,
+    copies: Mutex<Vec<Copying>>,
+}
+
+/// Someone makes a copy over the network.
+struct Copying {
+    name: [u8; 16],
+    user: String,
+    snapshot: Snapshot,
+    /// The number of the last piece, and that piece: the answer can be lost on the way.
+    last: (u64, Vec<u8>),
+    used: Instant,
 }
 
 type UnitName = (String, [u8; 16]);
@@ -173,6 +190,27 @@ impl Connection {
 }
 
 impl Home {
+    /// `martekodb backup to shop.backup`
+    pub fn backup(&self, file: &std::path::Path) -> Result<String, String> {
+        match self {
+            Home::Folder(folder, _) => of_folder(folder, file).map(|size| made(file, size)),
+            Home::Azure(address) => {
+                let mut snapshot = of_azure(address, NAME)?;
+                to_file(file, &mut || snapshot.next())
+            }
+        }
+    }
+
+    /// `martekodb restore shop.backup`
+    pub fn restore(&self, file: &str) -> Result<String, String> {
+        let from = Place::read(file)?;
+        let done: Restored = match self {
+            Home::Folder(folder, _) => to_folder(&from, folder)?,
+            Home::Azure(address) => to_azure(&from, address, NAME, std::path::Path::new(""))?,
+        };
+        Ok(done.to_string())
+    }
+
     fn open(&self, looks: &[Look]) -> Done<super::Opened> {
         match self {
             Home::Folder(folder, memory) => {
@@ -180,7 +218,7 @@ impl Home {
                 file::start(&opened.store)?;
                 Ok(opened)
             }
-            Home::Azure(address) => Store::open_azure_with(address, "MartekoDB", looks, true, super::cloud::LIMITS),
+            Home::Azure(address) => Store::open_azure_with(address, NAME, looks, true, super::cloud::LIMITS),
         }
     }
 }
@@ -202,7 +240,14 @@ impl Host {
             entra: entra.map(|(tenant, app)| Entra::new(&tenant, &app, "https://login.microsoftonline.com")),
             ids: Mutex::default(),
             units: Mutex::default(),
+            copies: Mutex::default(),
         })
+    }
+
+    /// Makes a copy of everything, every time.
+    pub fn keep_backups(self: &Arc<Host>, backups: Backups) -> Result<(), String> {
+        let host = Arc::downgrade(self);
+        backups.start(NAME, move || host.upgrade().map(|host| Snapshot::of(&host.store())))
     }
 
     pub(super) fn store(&self) -> Arc<Store> {
@@ -249,6 +294,7 @@ impl Host {
         {
             return Ok(users.clone());
         }
+        self.forget_copies();
         let store = self.store();
         // Who reads keeps this, so nobody puts an older answer over a newer one.
         let mut known = lock(&self.users);
@@ -354,6 +400,7 @@ impl Host {
             ("POST", wire::UNIT) => self.unit(&user, &request.body).map(Response::bytes),
             ("POST", wire::IDS) => self.give_ids(&user, &request.body).map(Response::bytes),
             ("POST", wire::LISTS) => self.lists(&user, &request.body).map(Response::bytes),
+            ("POST", wire::BACKUP) => self.backup(&user, &request.body).map(Response::bytes),
             ("POST", "/ask") => self.ask_in_words(&user, &request.body).map(json),
             ("GET" | "HEAD", "/lists") => Ok(json(self.show_lists(&user))),
             ("GET" | "HEAD", "/users") => self.show_users(&user).map(json),
@@ -396,6 +443,46 @@ impl Host {
         };
         plan.fits(values).map_err(wrong)?;
         Ok(plan)
+    }
+
+    /// What nobody finishes must not stay in memory.
+    fn forget_copies(&self) {
+        lock(&self.copies).retain(|c| c.used.elapsed() < COPY_WAITS);
+    }
+
+    /// The next piece of a copy: see `wire::BACKUP`.
+    fn backup(&self, user: &User, body: &[u8]) -> Result<Vec<u8>, No> {
+        if !user.rights.backups {
+            return Err(No(403, format!("`{}` cannot do this: it needs the right `can make backups`", user.name)));
+        }
+        self.forget_copies();
+        let (mut copy, wanted) = if body.is_empty() {
+            if lock(&self.copies).iter().filter(|c| !c.last.1.is_empty()).count() >= COPIES {
+                return Err(No(503, "others are making a backup now: try it again in a few minutes".into()));
+            }
+            log(Level::Info, format_args!("{} makes a backup", user.name), &[("user", &user.name)]);
+            let snapshot = Snapshot::of(&self.store());
+            (Copying { name: random(), user: user.name.clone(), snapshot, last: (0, Vec::new()), used: Instant::now() }, 1)
+        } else {
+            let asked = body.split_first_chunk::<16>().and_then(|(name, n)| Some((name, u64::from_le_bytes(n.try_into().ok()?))));
+            let (name, number) = asked.ok_or_else(|| wrong("this is not a question about a backup"))?;
+            // Nobody else can go on with it meanwhile. The first piece has the number 1 here.
+            let mut copies = lock(&self.copies);
+            let at = copies.iter().position(|c| c.name == *name && c.user == user.name);
+            let at = at.ok_or_else(|| wrong("the server does not know this backup any more: start again"))?;
+            (copies.swap_remove(at), number.saturating_add(1))
+        };
+        if wanted == copy.last.0 + 1 {
+            let piece = copy.snapshot.next().map_err(|e| No(500, e))?;
+            copy.last = (wanted, piece.unwrap_or_default());
+        } else if wanted != copy.last.0 {
+            return Err(wrong("this is not the next piece of the backup"));
+        }
+        let answer = [&copy.name[..], &copy.last.1].concat();
+        copy.used = Instant::now();
+        // After the last piece it stays for a moment, for who did not hear that.
+        lock(&self.copies).push(copy);
+        Ok(answer)
     }
 
     fn unit(&self, user: &User, body: &[u8]) -> Result<Vec<u8>, No> {

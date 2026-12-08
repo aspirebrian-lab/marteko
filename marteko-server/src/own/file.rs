@@ -137,7 +137,7 @@ impl Bell {
     }
 }
 
-fn at(what: &Path) -> impl Fn(io::Error) -> String + '_ {
+pub(super) fn at(what: &Path) -> impl Fn(io::Error) -> String + '_ {
     move |e| format!("{}: {e}", what.display())
 }
 
@@ -159,6 +159,17 @@ fn close_door(folder: &Path) -> Result<File, String> {
             }
             Err(TryLockError::Error(e)) => return Err(at(&path)(e)),
         }
+    }
+}
+
+/// Does nobody use the database in this folder?
+pub(super) fn is_free(folder: &Path) -> Result<bool, String> {
+    let path = folder.join("lock");
+    let door = OpenOptions::new().create(true).truncate(false).write(true).open(&path).map_err(at(&path))?;
+    match door.try_lock() {
+        Ok(()) => Ok(true),
+        Err(TryLockError::WouldBlock) => Ok(false),
+        Err(TryLockError::Error(e)) => Err(at(&path)(e)),
     }
 }
 
@@ -356,7 +367,7 @@ impl Log {
         Ok(())
     }
 
-    fn to_disk(&self) -> Result<(), String> {
+    pub fn to_disk(&self) -> Result<(), String> {
         // Others go on writing meanwhile.
         let file = {
             let mut open = lock(&self.file);
@@ -375,6 +386,7 @@ impl Log {
     /// Once a second, or when there is a lot: everything goes to the disk, and many changes go
     /// to a part.
     pub fn tidy(&self, store: &Arc<Store>) -> Result<(), String> {
+        super::backup::listen(&self.folder, store);
         let done = self.to_disk().and_then(|()| self.make_part(store));
         *lock(&self.stuck) = done.clone().err();
         done

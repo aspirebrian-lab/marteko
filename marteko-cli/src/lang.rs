@@ -273,7 +273,7 @@ pub fn run(path: &str) -> Result<(), String> {
             "{path} is a page, for the browser. Run `marteko dev` in its folder instead."
         ));
     }
-    let status = build_and_run(Path::new(path), "", &compiled)?;
+    let status = build_and_run(Path::new(path), "", &compiled, &[])?;
     if !status.success() {
         return Err("The program stopped with an error. If Rust reported a problem in main.rs, that is a bug in Marteko itself: please share it.".into());
     }
@@ -296,6 +296,22 @@ pub fn find_start(path: &Path) -> Result<std::path::PathBuf, String> {
     Ok(start_file(&file, &|p| std::fs::read_to_string(p)))
 }
 
+/// `marteko backup to shop.backup`: the program in this folder does it itself. It has another
+/// name than in `marteko run`, because that one can run now.
+pub fn tool(words: &[String]) -> Result<(), String> {
+    let start = find_start(Path::new("."))?;
+    let files = read_files(&start)?;
+    let compiled = marteko_lang::compile_app(&files).map_err(|e| show(&e, &files))?;
+    if !compiled.database {
+        return Err("The program in this folder has no database".into());
+    }
+    match build_and_run(&start, "-data", &compiled, words)?.success() {
+        true => Ok(()),
+        // It said itself what is wrong.
+        false => std::process::exit(1),
+    }
+}
+
 /// `marteko test`: runs every test in a folder. `path` is the folder, or a file
 /// in it.
 pub fn test(path: &str) -> Result<(), String> {
@@ -306,7 +322,7 @@ pub fn test(path: &str) -> Result<(), String> {
         println!("test \"one and one\"\n    act\n        Number sum = 1 + 1\n    assert\n        sum is 2");
         return Ok(());
     };
-    let status = build_and_run(&start, "-test", &compiled)?;
+    let status = build_and_run(&start, "-test", &compiled, &[])?;
     match status.code() {
         Some(0) => Ok(()),
         // The tests said themselves what is wrong.
@@ -405,6 +421,7 @@ fn build_and_run(
     file: &Path,
     suffix: &str,
     compiled: &marteko_lang::compiler::Compiled,
+    words: &[String],
 ) -> Result<std::process::ExitStatus, String> {
     let project = make_project(file, suffix, compiled)?;
     let dir = folder_of(file);
@@ -418,6 +435,8 @@ fn build_and_run(
         .env("MARTEKO_DATA", data)
         .envs(home_settings(compiled))
         .arg(project.dir.join("Cargo.toml"))
+        .arg("--")
+        .args(words)
         .env("CARGO_TARGET_DIR", project.target)
         .status()
         .map_err(|e| format!("Cannot run cargo: {e}"))

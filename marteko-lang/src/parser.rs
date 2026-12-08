@@ -9,7 +9,7 @@ pub use checks::{Rule, RuleKind, TestDef, TestStep, Unit};
 pub use databases::DatabaseDef;
 pub(crate) use databases::mark_stored;
 pub use fakes::{Fake, FakeAnswer, HowRan, Ran};
-pub use settings::{DatabaseKind, FILE, LOCAL_FILE, LocalSetting, PlaceDef, SettingValue, SettingsDef, SettingsFile, is_settings};
+pub use settings::{BackupDef, DatabaseKind, FILE, LOCAL_FILE, LocalSetting, PlaceDef, SettingValue, SettingsDef, SettingsFile, is_settings};
 pub(crate) use settings::{mark_settings, parse as parse_settings, value_text};
 
 mod apis;
@@ -136,6 +136,16 @@ pub enum EveryWhen {
     Seconds(i64),
     /// At this second of the day.
     At(i64),
+}
+
+impl EveryWhen {
+    /// As `When` of `marteko-server`.
+    pub(crate) fn rust(self) -> String {
+        match self {
+            EveryWhen::Seconds(n) => format!("Every({n})"),
+            EveryWhen::At(n) => format!("At({n})"),
+        }
+    }
 }
 
 /// `before every action` or `after every action`.
@@ -1465,14 +1475,28 @@ fn parse_hook(lines: &[Line], i: &mut usize) -> Result<Hook, Error> {
 /// `every 5 minutes` or `every day at 03:00`, and what happens then.
 fn parse_every(lines: &[Line], i: &mut usize) -> Result<Every, Error> {
     const EXAMPLE: &str = "write it like `every 5 minutes`, `every hour` or `every day at 03:00`";
-    const DAY: i64 = 24 * 60 * 60;
     let header = &lines[*i];
     let mut c = Cursor::new(&header.tokens, header.number);
     c.next();
+    let (when, shown) = every_when(&mut c, EXAMPLE)?;
+    c.end()?;
+    *i += 1;
+    let name = ("__every".to_string(), header.tokens[0].clone());
+    let mut function = parse_labels(lines, i, header, name, Vec::new())?;
+    only_uses(&function, "`every`", true)?;
+    // Nobody waits for it, so it does not have to say that it can fail.
+    function.can_fail = true;
+    function.body = parse_block(lines, i, header, true)?;
+    Ok(Every { when, shown, function })
+}
+
+/// What comes after `every`: `5 minutes`, or `day at 03:00`. Also gives the words.
+fn every_when(c: &mut Cursor, example: &str) -> Result<(EveryWhen, String), Error> {
+    const DAY: i64 = 24 * 60 * 60;
     let count = match c.peek().map(|t| &t.tok) {
         Some(Tok::Number(n)) if (1..=1_000_000).contains(n) => Some(*n),
         Some(Tok::Number(_)) => {
-            return Err(c.error("expected a whole number from 1 to 1000000 here").help(EXAMPLE));
+            return Err(c.error("expected a whole number from 1 to 1000000 here").help(example));
         }
         _ => None,
     };
@@ -1491,7 +1515,7 @@ fn parse_every(lines: &[Line], i: &mut usize) -> Result<Every, Error> {
         } else {
             "expected `second`, `minute`, `hour` or `day` here"
         };
-        return Err(c.error(words).help(EXAMPLE));
+        return Err(c.error(words).help(example));
     };
     let mut shown = match count {
         None => format!("every {word}"),
@@ -1501,32 +1525,24 @@ fn parse_every(lines: &[Line], i: &mut usize) -> Result<Every, Error> {
     let mut when = EveryWhen::Seconds(count.unwrap_or(1) * seconds);
     if c.peek().is_some_and(|t| t.is("at")) {
         if shown != "every day" {
-            return Err(c.error("only `every day` can have a time").help(EXAMPLE));
+            return Err(c.error("only `every day` can have a time").help(example));
         }
         c.next();
-        let time = match &header.tokens[3..] {
-            [h, colon, m] if colon.tok == Tok::Colon && m.len == 2 => match (&h.tok, &m.tok) {
+        let time = match &c.toks[c.pos..] {
+            [h, colon, m, ..] if colon.tok == Tok::Colon && m.len == 2 => match (&h.tok, &m.tok) {
                 (Tok::Number(h @ 0..24), Tok::Number(m @ 0..60)) => Some((*h, *m)),
                 _ => None,
             },
             _ => None,
         };
         let Some((h, m)) = time else {
-            return Err(c.error("expected a time here, from 00:00 to 23:59").help(EXAMPLE));
+            return Err(c.error("expected a time here, from 00:00 to 23:59").help(example));
         };
+        c.pos += 3;
         shown = format!("every day at {h:02}:{m:02}");
         when = EveryWhen::At(h * 60 * 60 + m * 60);
-    } else {
-        c.end()?;
     }
-    *i += 1;
-    let name = ("__every".to_string(), header.tokens[0].clone());
-    let mut function = parse_labels(lines, i, header, name, Vec::new())?;
-    only_uses(&function, "`every`", true)?;
-    // Nobody waits for it, so it does not have to say that it can fail.
-    function.can_fail = true;
-    function.body = parse_block(lines, i, header, true)?;
-    Ok(Every { when, shown, function })
+    Ok((when, shown))
 }
 
 /// The block of `answer listen`: what happens when a page starts to listen

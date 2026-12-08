@@ -8,7 +8,7 @@ use super::view::View;
 use crate::question::ColumnKind;
 
 /// The length of what follows, and a number that shows whether it is whole.
-const HEAD: usize = 8;
+pub(super) const HEAD: usize = 8;
 /// What is in front of every file.
 pub(super) const START: &[u8] = b"Marteko data 1\n";
 
@@ -259,7 +259,7 @@ impl<'a> Reader<'a> {
 }
 
 /// The next record in these bytes, without its head. `None`: it is not whole.
-fn next(bytes: &[u8]) -> Option<&[u8]> {
+pub(super) fn next(bytes: &[u8]) -> Option<&[u8]> {
     let size = u32::from_le_bytes(*bytes.first_chunk()?) as usize;
     let wanted = u32::from_le_bytes(*bytes.get(4..)?.first_chunk()?);
     let record = bytes.get(HEAD..HEAD.checked_add(size)?)?;
@@ -278,7 +278,7 @@ pub(super) fn read_all(bytes: &[u8], mut on: impl FnMut(Change) -> Option<()>) -
     Some(at)
 }
 
-fn read(record: &[u8], mut on: impl FnMut(Change) -> Option<()>) -> Option<()> {
+pub(super) fn read(record: &[u8], mut on: impl FnMut(Change) -> Option<()>) -> Option<()> {
     let mut reader = Reader(record);
     while !reader.0.is_empty() {
         on(reader.change()?)?;

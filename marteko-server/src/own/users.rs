@@ -32,6 +32,8 @@ pub(super) struct Rights {
     /// Make lists, and change how they look.
     pub lists: bool,
     pub users: bool,
+    /// A copy has everything in it, also the users.
+    pub backups: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -55,17 +57,21 @@ impl Lists {
     }
 }
 
-const WORDS: &str = "a right is like `can read pens, orders`, `can read everything` or `can change lists`";
+const WORDS: &str = "a right is like `can read pens, orders`, `can read everything`, `can change lists` or `can make backups`";
 
 impl Rights {
     pub fn everything() -> Rights {
         let all = || Lists::Everything;
-        Rights { read: all(), add: all(), change: all(), remove: all(), lists: true, users: true }
+        Rights { read: all(), add: all(), change: all(), remove: all(), lists: true, users: true, backups: true }
     }
 
     /// `read pens, orders`, after `can`.
     fn add(&mut self, right: &str) -> Result<(), String> {
         let (word, what) = right.split_once(' ').ok_or(WORDS)?;
+        if (word, what.trim()) == ("make", "backups") {
+            self.backups = true;
+            return Ok(());
+        }
         let lists = match word {
             "read" => &mut self.read,
             "add" => &mut self.add,
@@ -127,6 +133,9 @@ impl fmt::Display for Rights {
             if can {
                 write!(f, "\n    can change {word}")?;
             }
+        }
+        if self.backups {
+            write!(f, "\n    can make backups")?;
         }
         Ok(())
     }
@@ -203,12 +212,12 @@ mod tests {
 
     #[test]
     fn what_someone_writes() {
-        let text = format!("user Website\n    identity: \"{ID}\"\n    can read pens, orders\n    can add orders\n\nuser Boss\n    key\n    can read everything\n    can change lists\n    can change users");
+        let text = format!("user Website\n    identity: \"{ID}\"\n    can read pens, orders\n    can add orders\n\nuser Boss\n    key\n    can read everything\n    can change lists\n    can change users\n    can make backups");
         let users = read(&text).unwrap();
         assert_eq!(users.iter().map(User::to_string).collect::<Vec<_>>().join("\n\n"), text);
         let (website, boss) = (&users[0].rights, &users[1].rights);
-        assert!(website.read.has("pens") && website.add.has("orders") && boss.read.has("pens") && boss.lists && boss.users);
-        assert!(!website.add.has("pens") && !website.change.has("orders") && !website.lists && !boss.add.has("pens") && !boss.change.has("lists"));
+        assert!(website.read.has("pens") && website.add.has("orders") && boss.read.has("pens") && boss.lists && boss.users && boss.backups);
+        assert!(!website.add.has("pens") && !website.change.has("orders") && !website.lists && !website.backups && !boss.add.has("pens") && !boss.change.has("lists"));
         assert_eq!(website.to_string().parse(), Ok(website.clone()));
     }
 
@@ -220,6 +229,7 @@ mod tests {
         };
         says("user Boss\n    can read pens", "cannot log in");
         says("user Boss\n    key\n    can see pens", "line 3: there is no right `can see`");
+        says("user Boss\n    key\n    can make pens", "there is no right `can make`");
         says("user Boss\n    key\n    can read pens orders", "`pens orders` is not the name");
         says("user Boss\n    key\n    can read marteko:users", "not the name of a list");
         says("user Boss\n    key\nuser Boss\n    key", "`Boss` is here twice");

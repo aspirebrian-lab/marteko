@@ -522,13 +522,18 @@ impl List {
 
     /// Calls `on` with every item, in the order of their ids, until it gives `false`.
     pub fn walk(&self, down: bool, load: Load, on: &mut dyn FnMut(Seen) -> bool) -> Result<(), Stop> {
+        self.walk_from(None, down, load, on)
+    }
+
+    /// The same, from this id on.
+    pub fn walk_from(&self, from: Option<i64>, down: bool, load: Load, on: &mut dyn FnMut(Seen) -> bool) -> Result<(), Stop> {
         if !self.has_older() {
-            let _ = self.fresh.items.walk(None, down).filter_map(|(_, entry)| entry.as_ref()).map(Seen::Item).all(on);
+            let _ = self.fresh.items.walk(from.as_ref(), down).filter_map(|(_, entry)| entry.as_ref()).map(Seen::Item).all(on);
             return Ok(());
         }
-        let mut sources: Vec<Source> = self.memory().map(|fresh| Source::items(&fresh.items, None, down)).collect();
+        let mut sources: Vec<Source> = self.memory().map(|fresh| Source::items(&fresh.items, from.as_ref(), down)).collect();
         for layer in &*self.layers {
-            sources.push(Source::Part(layer.items.walk(None, down, load)?));
+            sources.push(Source::Part(layer.items.walk(from.map(|id| (0, id)), down, load)?));
         }
         let mut all = Together { sources, down };
         while let Some((key, source)) = all.first() {

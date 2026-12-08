@@ -158,6 +158,45 @@ database ShopData
 "), "there is no environment `memory`");
 }
 
+/// `backup:` and `keep:`, also below the place.
+#[test]
+fn backups() {
+    let compiled = |settings: &str| marteko_lang::compile_app(&files(&[("app.mko", APP), ("app.settings", settings)])).unwrap();
+    let one = compiled("database ShopData = marteko\n    backup: every day at 03:05 to \"D:/backups\"\n    memory at most: 500 MB\n    keep: 7 days\n");
+    let part = r#"backups("ShopData", &[Some((::marteko_server::When::At(11100), ::marteko_server::Setting::Is("D:/backups"), Some(7)))])"#;
+    assert!(one.rust.contains(part) && one.rust.contains(".keep_backups(\"ShopData\", ") && !one.own_azure, "{}", one.rust);
+    let each = "environments: backup, keep, prd\ndatabase ShopData\n    backup = sqlite\n    keep = marteko\n        backup: every 6 hours to azure secret \"copies\"\n    prd = marteko azure \"https://a.net/b\"\n        backup: every day to azure \"https://a.net/c\"\n        keep: 1 day\n";
+    let each = compiled(each);
+    let part = r#"&[None, Some((::marteko_server::When::Every(21600), ::marteko_server::Setting::Secret("copies"), None)), Some((::marteko_server::When::Every(86400), ::marteko_server::Setting::Is("https://a.net/c"), Some(1)))])"#;
+    assert!(each.rust.contains(part) && each.own_azure && each.secrets, "{}", each.rust);
+    let none = compiled("database ShopData = marteko\n");
+    assert!(none.rust.contains("::marteko_server::tool(\"ShopData\"") && !none.rust.contains("backups"), "{}", none.rust);
+
+    let below = |kind: &str, line: &str| place(&format!("{kind}\n    {line}"));
+    const DAY: &str = "backup: every day at 03:00 to \"a\"";
+    says(below("postgres", DAY), "this database has its own backups");
+    says(below("sqlite", DAY), "this database has its own backups");
+    says(below("marteko \"https://a.net?app=1\"", DAY), "makes its own backups | remove this line, and set MARTEKO_BACKUP");
+    says(below("marteko", "keep: 7 days"), "there is none");
+    says(below("marteko", &format!("{DAY}\n    {DAY}")), "the backup is here twice");
+    says(below("marteko", &format!("{DAY}\n    keep: 7 days\n    keep: 7 days")), "`keep:` is here twice");
+    for (keep, message) in [("0 days", "from 1 to 100000"), ("7", "expected `days`"), ("1 days", "expected `day` here"), ("7 weeks", "expected `days`")] {
+        says(below("marteko", &format!("{DAY}\n    keep: {keep}")), message);
+    }
+    let backup = |words: &str| below("marteko", &format!("backup: {words}"));
+    says(backup("day at 03:00 to \"a\""), "backup: every day at 03:00 to \"D:/backups\"");
+    says(backup("every day at 25:00 to \"a\""), "expected a time here");
+    says(backup("every 10 seconds to \"a\""), "one backup in a minute");
+    says(backup("every day at 03:00"), "expected `to`");
+    says(backup("every day at 03:00 to"), "expected a text in quotes");
+    says(backup("every day at 03:00 to \"\""), "this folder has no name");
+    says(backup("every day at 03:00 to \"https://a.net/b\""), "this is not a folder");
+    says(backup("every day at 03:00 to azure \"https://a.net\""), "not the address of a container | write `backup: every day at 03:00 to azure");
+    let key = backup("every day at 03:00 to azure \"https://a.net/b?sig=hunter2\"");
+    assert!(!key.contains("hunter2"), "{key}");
+    says(key, "there is a key in this address");
+}
+
 const COUNTER: &str = "class Counter
 input: Number size
 keep: size

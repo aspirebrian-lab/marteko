@@ -19,7 +19,7 @@ pub(super) const MOST: usize = 100 << 20;
 /// How much goes there or comes back at once.
 pub(super) const PIECE: usize = 8 << 20;
 
-pub(super) struct Container {
+pub(crate) struct Container {
     /// `https://shop.blob.core.windows.net/data`
     address: String,
     /// In front of the name of every blob: `ShopData/`
@@ -34,7 +34,7 @@ pub(super) struct Container {
 
 /// Why it did not happen.
 #[derive(Debug, PartialEq)]
-pub(super) enum No {
+pub(crate) enum No {
     /// It is not as we thought: someone else was first, or is busy with it.
     Other,
     /// It is not there.
@@ -78,7 +78,7 @@ impl Container {
         let (container, folder) = parts.split_at(before + 1);
         Ok(Container {
             address: format!("{kind}://{}", container.join("/")),
-            folder: folder.iter().chain([&name]).map(|f| format!("{f}/")).collect(),
+            folder: folder.iter().chain([&name]).filter(|f| !f.is_empty()).map(|f| format!("{f}/")).collect(),
             key: Some(key.to_string()).filter(|k| !k.is_empty()),
             who: Identity::new(),
             token: Mutex::default(),
@@ -198,9 +198,7 @@ impl Container {
     pub fn read(&self, name: &str, from: u64) -> Done<Vec<u8>> {
         let mut all = Vec::new();
         loop {
-            let at = from + all.len() as u64;
-            let range = format!("bytes={at}-{}", at + PIECE as u64 - 1);
-            let piece = self.ask("GET", &self.blob(name), &[("x-ms-range", &range)], None)?;
+            let piece = self.read_piece(name, from + all.len() as u64)?;
             if all.is_empty() && piece.len() < PIECE {
                 return Ok(piece);
             }
@@ -211,16 +209,24 @@ impl Container {
         }
     }
 
+    /// At most [`PIECE`] from this place on.
+    pub fn read_piece(&self, name: &str, at: u64) -> Done<Vec<u8>> {
+        let range = format!("bytes={at}-{}", at + PIECE as u64 - 1);
+        self.ask("GET", &self.blob(name), &[("x-ms-range", &range)], None)
+    }
+
     /// One piece of something that is large. Nobody sees it until [`Container::finish`].
-    pub fn put_piece(&self, name: &str, number: usize, bytes: &[u8]) -> Done<()> {
-        let target = format!("{}?comp=block&blockid={}", self.blob(name), query(piece_id(number)));
+    /// `writer`: so the pieces of two servers do not get mixed.
+    pub fn put_piece(&self, name: &str, writer: &str, number: usize, bytes: &[u8]) -> Done<()> {
+        let target = format!("{}?comp=block&blockid={}", self.blob(name), query(piece_id(writer, number)));
         self.ask("PUT", &target, &[], Some(bytes)).map(drop)
     }
 
-    pub fn finish(&self, name: &str, pieces: usize) -> Done<()> {
-        let all: String = (0..pieces).map(|n| format!("<Latest>{}</Latest>", piece_id(n))).collect();
+    /// `new`: only when there is nothing with this name.
+    pub fn finish(&self, name: &str, writer: &str, pieces: usize, new: bool) -> Done<()> {
+        let all: String = (0..pieces).map(|n| format!("<Latest>{}</Latest>", piece_id(writer, n))).collect();
         let list = format!("<?xml version=\"1.0\" encoding=\"utf-8\"?><BlockList>{all}</BlockList>");
-        self.ask("PUT", &format!("{}?comp=blocklist", self.blob(name)), &[], Some(list.as_bytes())).map(drop)
+        self.ask("PUT", &format!("{}?comp=blocklist", self.blob(name)), if new { &[("If-None-Match", "*")] } else { &[] }, Some(list.as_bytes())).map(drop)
     }
 
     pub fn remove(&self, name: &str) -> Done<()> {
@@ -245,8 +251,8 @@ impl Container {
 }
 
 /// All of them must be as long.
-fn piece_id(number: usize) -> String {
-    base64(format!("{number:09}").as_bytes())
+fn piece_id(writer: &str, number: usize) -> String {
+    base64(format!("{writer}{number:09}").as_bytes())
 }
 
 /// Every text between these two.

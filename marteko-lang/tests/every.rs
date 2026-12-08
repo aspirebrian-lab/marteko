@@ -37,7 +37,7 @@ fn every_rules() {
     says("every 5 minutes now", "unexpected words at the end");
     says("every hour at 03:00", "only `every day` can have a time");
     says("every 2 days at 03:00", "only `every day` can have a time");
-    for time in ["24:00", "3", "03:60", "3:5", "03:00 sharp", "three", ""] {
+    for time in ["24:00", "3", "03:60", "3:5", "three", ""] {
         says(&format!("every day at {time}"), "expected a time here, from 00:00 to 23:59");
     }
     says("every hour\ninput: Text a", "`every`");

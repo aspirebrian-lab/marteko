@@ -16,7 +16,10 @@ use super::view::View;
 /// Every address has this in it, so an older app never gets an answer that it reads wrong.
 pub(super) const UNIT: &str = "/app/1/unit";
 pub(super) const IDS: &str = "/app/1/ids";
-pub(super) const LISTS: &str = "/app/1/lists";
+/// A copy of everything, piece by piece. The question is empty, or it has the name of the copy
+/// and the number of the piece. The answer has the name, and the piece: nothing after the last.
+pub(super) const BACKUP: &str = "/app/1/backup";
+pub const LISTS: &str = "/app/1/lists";
 pub(super) const KIND: &str = "application/octet-stream";
 
 /// So deep can tests be inside each other.

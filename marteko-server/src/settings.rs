@@ -199,6 +199,21 @@ impl Settings {
         kind(self.get::<String>(name, "address", &vec![address; places.len()]))
     }
 
+    /// `backup:` of the database, in every environment: when, where to, and how many days to
+    /// keep it. `None`: there are no backups.
+    #[cfg(feature = "own")]
+    pub fn backups(&mut self, name: &str, all: &[Option<(crate::When, Setting, Option<u32>)>]) -> Option<crate::Backups> {
+        let (when, to, keep) = self.at.and_then(|at| all[at])?;
+        let to = self.get::<String>(name, "backup", &vec![to; all.len()]);
+        match crate::own::backup::Keeper::read(&to) {
+            Ok(to) => Some(crate::Backups { when, to, keep }),
+            Err(e) => {
+                self.wrong.push(format!("backup of {name}: {e}"));
+                None
+            }
+        }
+    }
+
     /// The value as text, and where it was.
     fn find(&mut self, group: &str, name: &str, value: Setting) -> Result<(String, String), String> {
         let outside = format!("{group}__{name}");

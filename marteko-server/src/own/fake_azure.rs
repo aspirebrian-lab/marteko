@@ -131,6 +131,9 @@ impl Azure {
             return (201, vec![]);
         }
         if part("comp") == Some("blocklist") {
+            if blobs.contains_key(&name) && find("If-None-Match") == Some("*") {
+                return (409, code("BlobAlreadyExists"));
+            }
             let Some(Blob { pieces, .. }) = blobs.remove(&format!("{name} (not done)")) else {
                 // For the second time.
                 return (201, vec![]);

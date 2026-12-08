@@ -821,22 +821,24 @@ impl Talker {
     }
 }
 
+/// Tries again when Azure is busy.
+pub(super) fn patiently<T>(work: impl Fn() -> Result<T, No>) -> Result<T, No> {
+    let mut pause = Pause::new();
+    for _ in 0..8 {
+        match work() {
+            Err(No::Busy(_)) => pause.wait(),
+            done => return done,
+        }
+    }
+    work()
+}
+
 /// Gives how long it is.
 fn write_items(store: &Store, blobs: &Container, at: &At, shapes: u64) -> Result<u64, String> {
     let name = at.items();
     let (mut out, mut pieces, mut size) = (START.to_vec(), 0, 0);
-    let patiently = |work: &dyn Fn() -> Result<(), No>| {
-        let mut pause = Pause::new();
-        for _ in 0..8 {
-            match work() {
-                Err(No::Busy(_)) => pause.wait(),
-                done => return done.map_err(No::text),
-            }
-        }
-        work().map_err(No::text)
-    };
     let mut send = |out: &mut Vec<u8>| {
-        patiently(&|| blobs.put_piece(&name, pieces, out))?;
+        patiently(|| blobs.put_piece(&name, "", pieces, out)).map_err(No::text)?;
         pieces += 1;
         size += out.len() as u64;
         out.clear();
@@ -852,7 +854,7 @@ fn write_items(store: &Store, blobs: &Container, at: &At, shapes: u64) -> Result
     if !out.is_empty() {
         send(&mut out)?;
     }
-    patiently(&|| blobs.finish(&name, pieces))?;
+    patiently(|| blobs.finish(&name, "", pieces, false)).map_err(No::text)?;
     // From old to new. A server that is a bit behind still needs the last log. What does not
     // work now, works the next time.
     let names = blobs.names().unwrap_or_default();
@@ -861,7 +863,7 @@ fn write_items(store: &Store, blobs: &Container, at: &At, shapes: u64) -> Result
         (Some(n + u64::from(name.ends_with(".log"))) < number(&at.name)).then_some((n, name))
     }).collect();
     old.sort();
-    let _ = old.iter().try_for_each(|(_, name)| patiently(&|| blobs.remove(name)));
+    let _ = old.iter().try_for_each(|(_, name)| patiently(|| blobs.remove(name)));
     Ok(size)
 }
 

@@ -99,6 +99,8 @@ mod tests;
 #[cfg(any(not(any(windows, target_os = "linux")), test))]
 mod threads;
 mod together;
+#[cfg(any(windows, feature = "database"))]
+mod tool;
 mod trace;
 #[cfg(any(feature = "mongodb", feature = "own-far"))]
 mod turns;
@@ -134,6 +136,10 @@ pub use {client::query, outside::{Call, open, part}};
 pub use rules::Rule;
 pub use together::{Work, one_by_one, together};
 pub use place::Place;
+#[cfg(feature = "own")]
+pub use own::backup::Backups;
+#[cfg(any(windows, feature = "database"))]
+pub use tool::tool;
 pub use settings::{Secret, Setting, SettingType, Settings};
 #[cfg(any(windows, feature = "database"))]
 pub use link::Row;
@@ -141,6 +147,8 @@ pub use link::Row;
 #[cfg(feature = "own-server")]
 pub mod martekodb {
     pub use crate::http::{allow_body, listen};
+    pub use crate::clock::When;
+    pub use crate::own::backup::{Backups, Keeper};
     pub use crate::own::host::{Asked, Home, Host, Seen, Show, Words};
     pub use crate::own::query::{Query, Term, Want};
     pub use crate::own::wire::kind_name;

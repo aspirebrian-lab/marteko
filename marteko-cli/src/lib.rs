@@ -7,6 +7,8 @@
 //! marteko run <file>   run a .mko program
 //! marteko test         run the tests of a program
 //! marteko publish      make a container image of a program
+//! marteko backup       make a copy of everything in MartekoDB
+//! marteko restore      put that copy back
 //! ```
 //!
 //! Install it once from the Marteko folder: `cargo install --path marteko-cli`.
@@ -38,6 +40,8 @@ Usage:
   marteko test          Run every `test` in this folder (or: marteko test <folder>)
   marteko publish <file>   Make a container image for Linux, without Docker (--arm: for ARM)
   marteko publish <file> to <address>   The same, and send it: shop.azurecr.io/shop:1
+  marteko backup to <file>   Copy everything in the MartekoDB of this program, also while it runs
+  marteko restore <file>   Put that copy back. The old data stays, under another name
   marteko check <file>  Only check a .mko program (add --json for editors)
   marteko rust <file>   Show the Rust code Marteko makes from a .mko program
   marteko lsp           For editors: errors, hover and go to definition
@@ -45,7 +49,8 @@ Usage:
 
 `mko` is the same command, with less to type.
 
-Run `marteko dev` and `marteko build` inside an app folder (where Marteko.toml is).";
+Run `marteko dev` and `marteko build` inside an app folder (where Marteko.toml is), and
+`marteko backup` and `marteko restore` in the folder of a server. MARTEKO_ENV says which environment.";
 
 pub fn main() -> ExitCode {
     if let Some(done) = linux::play() {
@@ -73,6 +78,9 @@ pub fn main() -> ExitCode {
                 None => Err("Which file? For example: marteko check --json hello.mko".into()),
             }
         }
+        Some("backup") if args.len() != 3 || args[1] != "to" => Err("Write it like `marteko backup to shop.backup`".into()),
+        Some("restore") if args.len() != 2 => Err("Write it like `marteko restore shop.backup`".into()),
+        Some("backup" | "restore") => lang::tool(&args),
         Some("test") => lang::test(args.get(1).map_or(".", String::as_str)),
         Some(cmd @ ("run" | "check" | "rust")) => match args.get(1) {
             Some(file) => match cmd {

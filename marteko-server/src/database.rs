@@ -283,6 +283,12 @@ fn insert<T: Stored>(c: &mut Link, q: &'static Question, item: &T) -> Done<i64> 
     c.add(q, &new_values(item))
 }
 
+/// Where a MartekoDB on this computer is.
+#[cfg(feature = "own")]
+pub(crate) fn own_folder(name: &str) -> std::path::PathBuf {
+    Path::new(&std::env::var("MARTEKO_DATA").unwrap_or_default()).join(format!("{name}.data"))
+}
+
 /// A database that gets its first items.
 pub struct First<'a>(&'a mut Link);
 
@@ -344,7 +350,7 @@ impl Database {
                 .unwrap_or_else(|e| stop(name.into(), e)),
             #[cfg(feature = "own")]
             Place::Marteko(memory) => {
-                let folder = Path::new(&std::env::var("MARTEKO_DATA").unwrap_or_default()).join(format!("{name}.data"));
+                let folder = own_folder(name);
                 Database::open_own(&folder, tables, *memory).unwrap_or_else(|e| stop(folder.display().to_string(), e))
             }
             #[cfg(feature = "own-azure")]
@@ -356,6 +362,17 @@ impl Database {
                 .unwrap_or_else(|e| stop(name.into(), e)),
             #[cfg(not(all(feature = "postgres", feature = "sqlserver", feature = "mongodb", feature = "own-azure", feature = "own-far")))]
             _ => stop(name.into(), "this program was made without that kind of database".to_string().into()),
+        }
+    }
+
+    /// Makes a copy of everything, every time that app.settings says.
+    #[cfg(feature = "own")]
+    pub fn keep_backups(&self, name: &str, backups: Option<own::backup::Backups>) {
+        if let (Some(backups), From::Own(store)) = (backups, &self.0.from)
+            && let Err(e) = backups.start_for(name, store)
+        {
+            eprintln!("error: {e}");
+            std::process::exit(1);
         }
     }
 

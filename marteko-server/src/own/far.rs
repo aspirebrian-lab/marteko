@@ -157,6 +157,32 @@ impl Server {
         answer.map_err(|trouble| trouble.unwrap_or_else(gone))
     }
 
+    /// A copy of everything, piece by piece.
+    pub fn backup(&self) -> impl Iterator<Item = Result<Vec<u8>, String>> {
+        let (mut name, mut number, mut done) = (Vec::new(), 0u64, false);
+        std::iter::from_fn(move || {
+            if done {
+                return None;
+            }
+            let question = if name.is_empty() { Vec::new() } else { [&name[..], &number.to_le_bytes()].concat() };
+            let answer = patient(|| self.ask_safely(wire::BACKUP, &question));
+            let piece = answer.and_then(|mut answer| {
+                if answer.len() < 16 {
+                    return Err(strange());
+                }
+                let piece = answer.split_off(16);
+                name = answer;
+                number += 1;
+                Ok(piece)
+            });
+            done = !matches!(&piece, Ok(piece) if !piece.is_empty());
+            match piece {
+                Ok(piece) if piece.is_empty() => None,
+                piece => Some(piece.map_err(|e| e.text)),
+            }
+        })
+    }
+
     /// Says which lists this app has. Gives the new ones: they need their first items, and
     /// those are in `first` the next time.
     pub fn lists(&self, tables: &[Table], first: Option<&Connection>) -> Done<Vec<String>> {
@@ -182,6 +208,17 @@ impl Server {
         self.number.store(u64::from_le_bytes(*r.bytes(8)?.first_chunk()?), Relaxed);
         Some(())
     }
+}
+
+/// The network can be away for a moment, and this takes long.
+fn patient<T>(work: impl Fn() -> Done<T>) -> Done<T> {
+    for wait in [1, 2, 4, 8] {
+        match work() {
+            Err(e) if e.again => std::thread::sleep(Duration::from_secs(wait)),
+            done => return done,
+        }
+    }
+    work()
 }
 
 /// A question of this program as bytes. It is always the same, so this happens once.

@@ -781,7 +781,7 @@ fn compile_with(c: &mut Compiler, programs: &[(String, Program)]) -> Result<Comp
             sqlserver: !c.testing && c.has_kind(DatabaseKind::SqlServer),
             mongodb: !c.testing && c.has_kind(DatabaseKind::MongoDb),
             own: !c.testing && c.has_kind(DatabaseKind::Marteko),
-            own_azure: !c.testing && c.has_kind(DatabaseKind::MartekoAzure),
+            own_azure: !c.testing && (c.has_kind(DatabaseKind::MartekoAzure) || c.backups().any(|b| b.azure)),
             own_far: !c.testing && c.has_kind(DatabaseKind::MartekoFar),
             secrets: c.has_secrets(),
             outside: c.goes_outside,

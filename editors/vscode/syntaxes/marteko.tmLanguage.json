@@ -212,7 +212,7 @@
       ]
     },
     "label": {
-      "match": "^\\s*(input|keep|returns|sends|uses|needs|at most|address|header|wait at most|memory at most|acts as|one for everyone|one per request|new every time)(:)|^\\s*(can fail)\\s*$",
+      "match": "^\\s*(input|keep|returns|sends|uses|needs|at most|address|header|backup|wait at most|memory at most|acts as|one for everyone|one per request|new every time)(:)|^\\s*(can fail)\\s*$",
       "captures": {
         "1": { "name": "keyword.other.label.marteko" },
         "2": { "name": "punctuation.separator.marteko" },

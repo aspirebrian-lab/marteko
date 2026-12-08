@@ -50,6 +50,19 @@ pub struct PlaceDef {
     pub address: Option<SettingValue>,
     /// `memory at most: 500 MB`, in megabytes.
     pub memory: Option<i64>,
+    pub backup: Option<BackupDef>,
+}
+
+/// `backup: every day at 03:00 to "D:/backups"`, and `keep: 7 days` below it.
+#[derive(Clone, Debug)]
+pub struct BackupDef {
+    pub when: EveryWhen,
+    /// `to azure`
+    pub azure: bool,
+    /// A folder, or the address of a container.
+    pub to: SettingValue,
+    /// So many days. `None`: for ever.
+    pub keep: Option<i64>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -258,7 +271,7 @@ fn parse_place_of(lines: &[Line], i: &mut usize, environments: &[(String, Token)
         return Err(tok_error(&line.tokens[0], "here is only where the database is")
             .help("its lists belong in a .mko file"));
     }
-    let given = parse_values(lines, i, header, &mut c, environments, &mut parse_place, &mut parse_memory)?;
+    let given = parse_values(lines, i, header, &mut c, environments, &mut parse_place, &mut below_place)?;
     let places = given.iter().enumerate().map(|(at, place)| {
         place.clone().ok_or_else(|| match environments.get(at) {
             Some((place, _)) => tok_error(&tok, format!("where is {name} for {place}?"))
@@ -301,7 +314,7 @@ fn parse_place(c: &mut Cursor) -> Result<PlaceDef, Error> {
         return Err(c.error("expected `server` here").help("write `sql server`, also for Azure SQL"));
     }
     if c.peek().is_none() {
-        return Ok(PlaceDef { kind, address: None, memory: None });
+        return Ok(PlaceDef { kind, address: None, memory: None, backup: None });
     }
     if kind == DatabaseKind::Sqlite {
         return Err(c.error("SQLite has no address")
@@ -309,11 +322,11 @@ fn parse_place(c: &mut Cursor) -> Result<PlaceDef, Error> {
     }
     if kind == DatabaseKind::Marteko && c.peek().is_some_and(|t| t.is("secret") || matches!(t.tok, Tok::Str(_))) {
         let address = Some(parse_far(c)?);
-        return Ok(PlaceDef { kind: DatabaseKind::MartekoFar, address, memory: None });
+        return Ok(PlaceDef { kind: DatabaseKind::MartekoFar, address, memory: None, backup: None });
     }
     if kind == DatabaseKind::Marteko {
         let address = Some(parse_cloud(c)?);
-        return Ok(PlaceDef { kind: DatabaseKind::MartekoAzure, address, memory: None });
+        return Ok(PlaceDef { kind: DatabaseKind::MartekoAzure, address, memory: None, backup: None });
     }
     let tok = c.peek().cloned().expect("there is more");
     let value = parse_value(c, "Text")?;
@@ -323,7 +336,79 @@ fn parse_place(c: &mut Cursor) -> Result<PlaceDef, Error> {
         return Err(tok_error(&tok, "there is a password in this address, and others can read this file")
             .help(format!("put it in the vault, and its name here: `secret \"shop-database\"`; for your own computer, leave it out here, and put it in {LOCAL_FILE}: the name of the database, and below it `address = \"...\"`")));
     }
-    Ok(PlaceDef { kind, address: Some(value), memory: None })
+    Ok(PlaceDef { kind, address: Some(value), memory: None, backup: None })
+}
+
+/// A line that says more about a place.
+fn below_place(place: &mut PlaceDef, line: &Line) -> Result<bool, Error> {
+    Ok(parse_memory(place, line)? || parse_backup(place, line)?)
+}
+
+/// `backup: every day at 03:00 to "D:/backups"`, or `keep: 7 days`. An environment can also have
+/// one of these names, but that has no colon.
+fn parse_backup(place: &mut PlaceDef, line: &Line) -> Result<bool, Error> {
+    const EXAMPLE: &str = "write it like `backup: every day at 03:00 to \"D:/backups\"`, or `backup: every 6 hours to azure \"https://shop.blob.core.windows.net/backups\"`";
+    const KEEP: &str = "write it like `keep: 7 days`";
+    let first = &line.tokens[0];
+    if !(first.is("backup") || first.is("keep")) || line.tokens.get(1).is_none_or(|t| t.tok != Tok::Colon) {
+        return Ok(false);
+    }
+    let mut c = Cursor::new(&line.tokens, line.number);
+    c.pos = 2;
+    if first.is("keep") {
+        let Some(backup) = &mut place.backup else {
+            return Err(tok_error(first, "this says how long to keep a backup, and there is none").help(format!("put the backup above it. {EXAMPLE}")));
+        };
+        if backup.keep.is_some() {
+            return Err(tok_error(first, "`keep:` is here twice").help("keep one line"));
+        }
+        let Some(Tok::Number(days @ 1..=100_000)) = c.peek().map(|t| &t.tok) else {
+            return Err(c.error("expected a whole number from 1 to 100000 here").help(KEEP));
+        };
+        c.next();
+        if !c.eat_word(if *days == 1 { "day" } else { "days" }) {
+            return Err(c.error(if *days == 1 { "expected `day` here" } else { "expected `days` here" }).help(KEEP));
+        }
+        c.end()?;
+        backup.keep = Some(*days);
+        return Ok(true);
+    }
+    match place.kind {
+        DatabaseKind::Marteko | DatabaseKind::MartekoAzure => {}
+        DatabaseKind::MartekoFar => {
+            return Err(tok_error(first, "the server of this database makes its own backups")
+                .help("remove this line, and set MARTEKO_BACKUP for that server"));
+        }
+        _ => {
+            return Err(tok_error(first, "this database has its own backups")
+                .help("only `marteko` has this setting; remove this line"));
+        }
+    }
+    if place.backup.is_some() {
+        return Err(tok_error(first, "the backup is here twice").help("keep one line"));
+    }
+    c.expect_word("every").map_err(|e| e.help(EXAMPLE))?;
+    let start = c.peek().cloned();
+    let (when, _) = every_when(&mut c, EXAMPLE)?;
+    if let (EveryWhen::Seconds(..60), Some(start)) = (when, start) {
+        return Err(tok_error(&start, "there can be one backup in a minute").help(EXAMPLE));
+    }
+    c.expect_word("to").map_err(|e| e.help(EXAMPLE))?;
+    let azure = c.peek().is_some_and(|t| t.is("azure"));
+    let to = if azure {
+        parse_container(&mut c, "backup: every day at 03:00 to")?
+    } else {
+        let tok = c.peek().cloned();
+        let folder = plain_text(&mut c, EXAMPLE)?;
+        if let Some(tok) = tok.filter(|_| folder.trim().is_empty() || folder.contains("://")) {
+            let message = if folder.contains("://") { "this is not a folder" } else { "this folder has no name" };
+            return Err(tok_error(&tok, message).help(EXAMPLE));
+        }
+        SettingValue::Is(folder)
+    };
+    c.end()?;
+    place.backup = Some(BackupDef { when, azure, to, keep: None });
+    Ok(true)
 }
 
 /// Does this line start with `memory at`? An environment can have the name `memory`.
@@ -380,27 +465,34 @@ fn nothing_below<T>(_: &mut T, _: &Line) -> Result<bool, Error> {
 
 /// `azure "https://shop.blob.core.windows.net/data"`, or `azure secret "shop-data"`
 fn parse_cloud(c: &mut Cursor) -> Result<SettingValue, Error> {
-    const EXAMPLE: &str = "write `marteko azure \"https://shop.blob.core.windows.net/data\"`: the address of a container in Azure Blob Storage";
-    if !c.eat_word("azure") {
+    if !c.peek().is_some_and(|t| t.is("azure")) {
+        const EXAMPLE: &str = "write `marteko azure \"https://shop.blob.core.windows.net/data\"`: the address of a container in Azure Blob Storage";
         let other = c.peek().and_then(Token::word).is_some_and(|w| ["aws", "s3", "google", "gcp"].contains(&w));
         return Err(match other {
             true => c.error("Marteko keeps its own database in a folder or in Azure only, for now").help(EXAMPLE),
             false => c.error("expected `azure`, an address or nothing here").help(format!("only `marteko` is a folder on this computer; for a server of its own, write its address in quotes; for the cloud, {EXAMPLE}")),
         });
     }
+    parse_container(c, "marteko")
+}
+
+/// The same. `before`: what is in front of it, for a message.
+fn parse_container(c: &mut Cursor, before: &str) -> Result<SettingValue, Error> {
+    let example = format!("write `{before} azure \"https://shop.blob.core.windows.net/data\"`: the address of a container in Azure Blob Storage");
+    c.next();
     let Some(tok) = c.peek().cloned() else {
-        return Err(c.error("expected the address here").help(EXAMPLE));
+        return Err(c.error("expected the address here").help(example));
     };
     let value = parse_value(c, "Text")?;
     if let SettingValue::Is(address) = &value {
         // Whoever has this can change everything in it.
         if address.contains("sig=") {
             return Err(tok_error(&tok, "there is a key in this address, and others can read this file")
-                .help("put the address in the vault, and its name here: `marteko azure secret \"shop-data\"`"));
+                .help(format!("put the address in the vault, and its name here: `{before} azure secret \"shop-data\"`")));
         }
         let rest = address.strip_prefix("https://").or_else(|| address.strip_prefix("http://")).unwrap_or("");
         if rest.split('/').filter(|p| !p.is_empty()).count() < 2 || address.contains('?') {
-            return Err(tok_error(&tok, "this is not the address of a container").help(EXAMPLE));
+            return Err(tok_error(&tok, "this is not the address of a container").help(example));
         }
     }
     Ok(value)

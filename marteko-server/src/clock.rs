@@ -57,7 +57,7 @@ fn run<S>(job: &Job<S>, kept: &Kept<S>) {
     });
 }
 
-fn repeat(time: Duration, run: impl Fn()) {
+pub(crate) fn repeat(time: Duration, run: impl Fn()) {
     let mut next = Instant::now() + time;
     loop {
         std::thread::sleep(next.saturating_duration_since(Instant::now()));
@@ -72,7 +72,7 @@ fn after(last: Instant, time: Duration, now: Instant) -> Instant {
     last + Duration::from_secs(time.as_secs() * (missed + 1))
 }
 
-fn daily(second: u32, run: impl Fn()) {
+pub(crate) fn daily(second: u32, run: impl Fn()) {
     let mut day = Daily::new(second, local_time());
     loop {
         match day.wait(local_time()) {
@@ -107,6 +107,51 @@ impl Daily {
             // Until midnight, when a new day starts.
             _ => (24 * 60 * 60 - now.min(24 * 60 * 60 - 1)).min(60).into(),
         }
+    }
+}
+
+/// A day and a minute, on the clock of this computer.
+#[cfg(feature = "own")]
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Moment {
+    pub year: i64,
+    pub month: i64,
+    pub day: i64,
+    pub minute: i64,
+}
+
+#[cfg(feature = "own")]
+impl Moment {
+    pub fn now() -> Moment {
+        let (day, second) = local_time();
+        // As in `day_and_second`. The first month and the first day are 1.
+        let months = (day - 1).div_euclid(31);
+        let (year, month) = ((months - 1).div_euclid(12), (months - 1).rem_euclid(12) + 1);
+        Moment { year, month, day: (day - 1).rem_euclid(31) + 1, minute: i64::from(second / 60) }
+    }
+
+    /// `2026-12-08-0300`, for the name of a file.
+    pub fn name(self) -> String {
+        format!("{:04}-{:02}-{:02}-{:02}{:02}", self.year, self.month, self.day, self.minute / 60, self.minute % 60)
+    }
+
+    pub fn read(name: &str) -> Option<Moment> {
+        let parts: Vec<&str> = name.split('-').collect();
+        let number = |text: &str, long: usize| text.parse::<u32>().ok().filter(|_| text.len() == long).map(i64::from);
+        let [year, month, day, time] = parts[..] else { return None };
+        let time = number(time, 4)?;
+        Some(Moment { year: number(year, 4)?, month: number(month, 2)?, day: number(day, 2)?, minute: time / 100 * 60 + time % 100 })
+    }
+
+    pub fn minutes(self) -> i64 {
+        self.days() * 24 * 60 + self.minute
+    }
+
+    /// How many days after the first of March of the year 0.
+    pub fn days(self) -> i64 {
+        // A year that starts in March has its leap day at the end.
+        let (year, month) = if self.month > 2 { (self.year, self.month - 3) } else { (self.year - 1, self.month + 9) };
+        year * 365 + year / 4 - year / 100 + year / 400 + (month * 153 + 2) / 5 + self.day - 1
     }
 }
 
@@ -185,6 +230,24 @@ mod tests {
         // Summer time ends at midnight: the same day comes again.
         assert_eq!(midnight.wait((10, at(23, 0))), 60);
         assert_eq!(midnight.wait((11, 0)), 60);
+    }
+
+    #[cfg(feature = "own")]
+    #[test]
+    fn moments() {
+        let read = |name| Moment::read(name).unwrap();
+        let days = |from, to| read(to).days() - read(from).days();
+        assert_eq!(read("2026-12-08-0305").name(), "2026-12-08-0305");
+        assert_eq!(days("2026-12-31-0300", "2027-01-01-0000"), 1);
+        assert_eq!([days("2028-02-28-0000", "2028-03-01-0000"), days("2027-02-28-0000", "2027-03-01-0000")], [2, 1]);
+        assert_eq!(days("2000-01-01-0000", "2026-12-08-0000"), 9838);
+        assert!(["", "x", "2026-12-08", "2026-12-8-0300", "2026-12-08-0300-2"].iter().all(|n| Moment::read(n).is_none()));
+        for (month, day) in [(1, 1), (1, 31), (12, 1), (12, 31)] {
+            let number = day_and_second(2026, month, day, [0; 3]).0;
+            let months = (number - 1).div_euclid(31);
+            assert_eq!(((months - 1).div_euclid(12), (months - 1).rem_euclid(12) + 1, (number - 1).rem_euclid(31) + 1), (2026, month.into(), day.into()));
+        }
+        assert_eq!(Moment::read(&Moment::now().name()).map(Moment::name).map(|n| n.len()), Some(15));
     }
 
     #[test]
