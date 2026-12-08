@@ -27,7 +27,7 @@ pub(crate) fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-#[cfg(any(feature = "client", feature = "postgres"))]
+#[cfg(any(feature = "client", feature = "postgres", feature = "mongodb"))]
 pub(crate) fn base64(bytes: &[u8]) -> String {
     const SIGNS: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let mut out = String::new();
@@ -206,7 +206,7 @@ fn connect(host: &str, port: u16, until: Instant) -> io::Result<TcpStream> {
 
 /// Who can be trusted. Windows knows the certificates of the company, and a small
 /// container has none.
-#[cfg(any(feature = "client", feature = "postgres"))]
+#[cfg(any(feature = "client", feature = "postgres", feature = "mongodb"))]
 static TRUST: LazyLock<Result<ClientConfig, String>> = LazyLock::new(|| trust(rustls::DEFAULT_VERSIONS));
 
 fn trust(versions: &[&'static rustls::SupportedProtocolVersion]) -> Result<ClientConfig, String> {
@@ -228,7 +228,7 @@ fn trust(versions: &[&'static rustls::SupportedProtocolVersion]) -> Result<Clien
 
 /// `languages`: what we speak, for a server that speaks more than one. `checked`: it must
 /// be the right server.
-#[cfg(any(feature = "client", feature = "postgres"))]
+#[cfg(any(feature = "client", feature = "postgres", feature = "mongodb"))]
 pub(crate) fn trusted(languages: &[&str], checked: bool) -> Result<Arc<ClientConfig>, String> {
     let mut config = TRUST.clone()?;
     if !checked {
@@ -315,7 +315,7 @@ impl Line {
     }
 
     /// From here on nobody can read along, and it is the right server.
-    #[cfg(any(feature = "client", feature = "postgres"))]
+    #[cfg(any(feature = "client", feature = "postgres", feature = "mongodb"))]
     pub fn safe(self, host: &str, trust: Arc<ClientConfig>) -> io::Result<Line> {
         self.safe_by(host, trust, |tls, wire| {
             while tls.is_handshaking() {

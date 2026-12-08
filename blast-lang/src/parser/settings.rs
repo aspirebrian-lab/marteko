@@ -48,6 +48,7 @@ pub enum DatabaseKind {
     Sqlite,
     Postgres,
     SqlServer,
+    MongoDb,
 }
 
 /// `settings Mail`. Its fields are also a `type`, in `Program::types`.
@@ -258,22 +259,23 @@ fn parse_place_of(lines: &[Line], i: &mut usize, environments: &[(String, Token)
 const SQLITE: &str = "sqlite";
 const FAR: &str = "postgres secret \"shop-database\"";
 
-/// `sqlite`, `postgres secret "shop-database"` or `sql server secret "shop-database"`
+/// `sqlite`, or `postgres secret "shop-database"`. There are more kinds than these.
 fn parse_place(c: &mut Cursor) -> Result<(DatabaseKind, Option<SettingValue>), Error> {
     let kind = match c.peek().and_then(Token::word) {
         Some("sqlite") => DatabaseKind::Sqlite,
         Some("postgres") => DatabaseKind::Postgres,
         Some("sql") => DatabaseKind::SqlServer,
+        Some("mongodb") => DatabaseKind::MongoDb,
         other => {
-            let others = ["mysql", "mongodb", "cosmos", "cosmosdb", "dynamodb", "oracle"];
+            let others = ["mysql", "cosmos", "cosmosdb", "dynamodb", "oracle"];
             let message = match other {
                 Some(w) if others.contains(&w.to_ascii_lowercase().as_str()) => format!("BLAST does not know {w} yet"),
                 _ => "expected a kind of database here".into(),
             };
             let e = c.error(message);
-            return Err(match other.and_then(|w| closest(w, ["sqlite", "postgres"])) {
+            return Err(match other.and_then(|w| closest(w, ["sqlite", "postgres", "mongodb"])) {
                 Some(s) => e.help(format!("did you mean `{s}`?")),
-                None => e.help("it can be `sqlite`, `postgres` or `sql server`"),
+                None => e.help("it can be `sqlite`, `postgres`, `sql server` or `mongodb`"),
             });
         }
     };

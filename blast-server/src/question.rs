@@ -12,6 +12,8 @@ pub struct Table {
     pub columns: &'static [Column],
     /// The fields that the program searches by, together.
     pub indexes: &'static [&'static [&'static str]],
+    /// Does something that changes the database look for items here, by more than their id?
+    pub searched: bool,
     /// Puts the first items in it, when the table is new.
     pub start: Option<Start>,
 }

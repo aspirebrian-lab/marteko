@@ -5,8 +5,8 @@ const CHANNEL: Column = Column { name: "channel", kind: ColumnKind::Whole, optio
 const TEXT: Column = Column { name: "text", kind: ColumnKind::Text, optional: false };
 const DONE: Column = Column { name: "done", kind: ColumnKind::Boolean, optional: false };
 const RATE: Column = Column { name: "rate", kind: ColumnKind::Decimal, optional: false };
-static NOTES: Table = Table { name: "notes", columns: &[CHANNEL, TEXT, DONE, RATE], indexes: &[], start: None };
-static SEARCHED: Table = Table { name: "notes", columns: &[TEXT], indexes: &[&["text"]], start: None };
+static NOTES: Table = Table { name: "notes", columns: &[CHANNEL, TEXT, DONE, RATE], indexes: &[], searched: false, start: None };
+static SEARCHED: Table = Table { name: "notes", columns: &[TEXT], indexes: &[&["text"]], searched: false, start: None };
 
 /// The same question for SQLite, Postgres and SQL Server, with plain names.
 fn all(q: &Question) -> [String; 3] {
@@ -67,7 +67,7 @@ fn texts_are_the_same_when_their_letters_are() {
 
 #[test]
 fn the_newest_of_one_kind() {
-    static TABLE: Table = Table { name: "notes", columns: &[CHANNEL], indexes: &[&["channel"]], start: None };
+    static TABLE: Table = Table { name: "notes", columns: &[CHANNEL], indexes: &[&["channel"]], searched: false, start: None };
     const NEWEST: Question = Question {
         tests: &[Test::Compare(Compare::Is, Side::Field("channel"), Side::Given, ColumnKind::Whole)],
         sort: Some(("id", true)),

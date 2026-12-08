@@ -350,6 +350,8 @@ struct Compiler {
     database: Option<database::Database>,
     /// The functions that may change the database: `SavedMessages.save`.
     writers: HashSet<String>,
+    /// The lists where something that changes the database looks for items.
+    searched: HashSet<String>,
     /// What the program searches by: a list of the database, and fields.
     indexes: BTreeSet<(String, Vec<String>)>,
     /// Every `api`, by the name of its class.
@@ -378,9 +380,10 @@ pub struct Compiled {
     pub database: bool,
     /// Some environment keeps the database in a file.
     pub file: bool,
-    /// Some environment has Postgres or SQL Server: more features.
+    /// Some environment has one of these: more features.
     pub postgres: bool,
     pub sqlserver: bool,
+    pub mongodb: bool,
     /// The server has secrets in a vault: the same, with another feature.
     pub secrets: bool,
     /// The server asks other servers something: another feature.
@@ -718,6 +721,7 @@ fn compile_with(c: &mut Compiler, programs: &[(String, Program)]) -> Result<Comp
             file: false,
             postgres: false,
             sqlserver: false,
+            mongodb: false,
             secrets: false,
             outside: false,
             environment: None,
@@ -749,6 +753,7 @@ fn compile_with(c: &mut Compiler, programs: &[(String, Program)]) -> Result<Comp
             file: c.database.is_some() && (!c.has_place() || c.has_kind(DatabaseKind::Sqlite)),
             postgres: !c.testing && c.has_kind(DatabaseKind::Postgres),
             sqlserver: !c.testing && c.has_kind(DatabaseKind::SqlServer),
+            mongodb: !c.testing && c.has_kind(DatabaseKind::MongoDb),
             secrets: c.has_secrets(),
             outside: c.goes_outside,
             environment: c.settings.as_ref().and_then(|s| Some(s.environments.first()?.0.clone())),
@@ -771,6 +776,7 @@ fn compile_with(c: &mut Compiler, programs: &[(String, Program)]) -> Result<Comp
         file: false,
         postgres: false,
         sqlserver: false,
+        mongodb: false,
         secrets: false,
         outside: false,
         environment: None,

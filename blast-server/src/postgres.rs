@@ -8,15 +8,13 @@ use std::borrow::Cow;
 use std::io;
 use std::time::Instant;
 
-use aws_lc_rs::{digest, hmac, pbkdf2};
-
 use crate::link::{Done, KEEP_SPACE, MAX_OWED, MAX_WAIT, MAX_WAITING, PATIENCE, REACH, Trouble, lost, not_open};
-use crate::login;
 use crate::md5::md5;
 use crate::place::{Address, Safety};
 use crate::question::{ColumnKind, Question, Value};
 use crate::sql::Dialect;
-use crate::wire::{Line, base64, elsewhere, trusted};
+use crate::scram::{Hash, Scram};
+use crate::wire::{Line, elsewhere, trusted};
 
 /// Every unit has this one, shared or alone. A `LOCK` does not look at the data yet, so
 /// whoever waited sees what the others did.
@@ -203,7 +201,7 @@ impl Connection {
                     format!("md5{}\0", md5(&[first.as_bytes(), rest].concat())).into_bytes()
                 }
                 10 if rest.split(|b| *b == 0).any(|name| name == b"SCRAM-SHA-256") => {
-                    let scram = proof.insert(Scram::new());
+                    let scram = proof.insert(Scram::new(Hash::Sha256, ""));
                     let first = scram.first();
                     let mut out = b"SCRAM-SHA-256\0".to_vec();
                     out.extend((first.len() as i32).to_be_bytes());
@@ -216,7 +214,6 @@ impl Connection {
                 }
                 12 => {
                     let scram = proof.as_mut().ok_or_else(|| strange("a login"))?;
-                    // Someone who does not know the password cannot say this.
                     if !scram.check(rest) {
                         return Err(no("the server does not know our password itself"));
                     }
@@ -509,107 +506,9 @@ impl Row<'_> {
     }
 }
 
-// ----------------------------------------------------------------------
-// Logging in without sending the password (RFC 5802 and 7677)
-// ----------------------------------------------------------------------
-
-struct Scram {
-    ours: String,
-    /// What the server has to say at the end.
-    expected: Vec<u8>,
-    right: bool,
-}
-
-/// More work than this is not a password check any more.
-const MAX_ROUNDS: u32 = 10_000_000;
-
-impl Scram {
-    fn new() -> Scram {
-        Scram { ours: base64(&login::random::<18>()), expected: Vec::new(), right: false }
-    }
-
-    /// Postgres knows our name already.
-    fn first(&self) -> String {
-        format!("n,,n=,r={}", self.ours)
-    }
-
-    fn second(&mut self, password: &str, challenge: &[u8]) -> Option<String> {
-        let challenge = std::str::from_utf8(challenge).ok()?;
-        let part = |name: &str| challenge.split(',').find_map(|p| p.strip_prefix(name));
-        let (both, salt) = (part("r=")?, from_base64(part("s=")?)?);
-        let rounds = part("i=")?.parse().ok().filter(|n| *n <= MAX_ROUNDS).and_then(std::num::NonZeroU32::new)?;
-        if !both.starts_with(&self.ours) || both.len() == self.ours.len() {
-            return None;
-        }
-        let mut salted = [0; 32];
-        pbkdf2::derive(pbkdf2::PBKDF2_HMAC_SHA256, rounds, &salt, password.as_bytes(), &mut salted);
-        let sign = |key: &[u8], what: &[u8]| hmac::sign(&hmac::Key::new(hmac::HMAC_SHA256, key), what);
-        let key = sign(&salted, b"Client Key");
-        let stored = digest::digest(&digest::SHA256, key.as_ref());
-        let end = format!("c=biws,r={both}");
-        let all = format!("n=,r={},{challenge},{end}", self.ours);
-        let signature = sign(stored.as_ref(), all.as_bytes());
-        let proof: Vec<u8> = key.as_ref().iter().zip(signature.as_ref()).map(|(a, b)| a ^ b).collect();
-        self.expected = sign(sign(&salted, b"Server Key").as_ref(), all.as_bytes()).as_ref().to_vec();
-        Some(format!("{end},p={}", base64(&proof)))
-    }
-
-    fn check(&mut self, last: &[u8]) -> bool {
-        let given = std::str::from_utf8(last).ok().and_then(|l| l.strip_prefix("v=")).and_then(from_base64);
-        self.right = !self.expected.is_empty() && given.as_ref() == Some(&self.expected);
-        self.right
-    }
-}
-
-fn from_base64(text: &str) -> Option<Vec<u8>> {
-    let mut out = Vec::new();
-    let (mut bits, mut size) = (0u32, 0);
-    for b in text.trim_end_matches('=').bytes() {
-        let value = match b {
-            b'A'..=b'Z' => b - b'A',
-            b'a'..=b'z' => b - b'a' + 26,
-            b'0'..=b'9' => b - b'0' + 52,
-            b'+' => 62,
-            b'/' => 63,
-            _ => return None,
-        };
-        bits = (bits << 6) | u32::from(value);
-        size += 6;
-        if size >= 8 {
-            size -= 8;
-            out.push((bits >> size) as u8);
-            bits &= (1 << size) - 1;
-        }
-    }
-    Some(out)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn logs_in_without_the_password() {
-        // The example of RFC 7677, which has a name in it. Postgres does not want one.
-        let mut scram = Scram { ours: "rOprNGfwEbeRWgbNEkqO".into(), expected: Vec::new(), right: false };
-        let challenge = "r=rOprNGfwEbeRWgbNEkqO%hvYDpWUa2RaTCAfuxFIlj)hNlF$k0,s=W22ZaJ0SNY7soEsUEjb6gQ==,i=4096";
-
-        let answer = scram.second("pencil", challenge.as_bytes()).unwrap();
-
-        assert!(answer.starts_with("c=biws,r=rOprNGfwEbeRWgbNEkqO%hvYDpWUa2RaTCAfuxFIlj)hNlF$k0,p="), "{answer}");
-        assert!(!scram.check(b"v=6rriTRBi23WpRR/wtup+mMhUZUn/dB5nLTJRsjl95G4="));
-        let right = format!("v={}", base64(&scram.expected));
-        assert!(scram.check(right.as_bytes()));
-        assert!(scram.second("pencil", b"r=other,s=W22Z,i=4096").is_none());
-    }
-
-    #[test]
-    fn bytes_as_text() {
-        for bytes in [&b""[..], b"a", b"ab", b"abc", &[0, 255, 7, 9]] {
-            assert_eq!(from_base64(&base64(bytes)).unwrap(), bytes);
-        }
-        assert_eq!(from_base64("a*"), None);
-    }
 
     #[test]
     fn rows() {

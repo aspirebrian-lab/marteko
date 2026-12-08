@@ -32,6 +32,8 @@
 mod azure;
 #[cfg(feature = "client")]
 mod client;
+#[cfg(feature = "mongodb")]
+mod bson;
 mod clock;
 #[cfg(target_os = "linux")]
 mod crew;
@@ -49,8 +51,12 @@ mod link;
 mod live;
 mod log;
 mod login;
-#[cfg(feature = "postgres")]
+#[cfg(any(feature = "postgres", feature = "mongodb"))]
 mod md5;
+#[cfg(feature = "mongodb")]
+mod mongodb;
+#[cfg(feature = "mongodb")]
+mod numbers;
 #[cfg(feature = "telemetry")]
 mod otlp;
 #[cfg(feature = "outside")]
@@ -62,6 +68,8 @@ mod pool;
 #[cfg(feature = "postgres")]
 mod postgres;
 mod rules;
+#[cfg(any(feature = "postgres", feature = "mongodb"))]
+mod scram;
 mod settings;
 #[cfg(windows)]
 mod shared;
@@ -73,6 +81,8 @@ mod sql;
 mod sqlite;
 #[cfg(feature = "sqlserver")]
 mod sqlserver;
+#[cfg(feature = "mongodb")]
+mod srv;
 #[cfg(not(windows))]
 mod stop;
 #[cfg(any(windows, feature = "database"))]
@@ -83,6 +93,8 @@ mod tests;
 mod threads;
 mod together;
 mod trace;
+#[cfg(feature = "mongodb")]
+mod turns;
 #[cfg(feature = "net")]
 mod wire;
 

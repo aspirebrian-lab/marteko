@@ -284,7 +284,7 @@ pub fn fill<T: Stored>(first: &mut First, q: &'static Question, items: Vec<T>) -
 
 /// Makes every table fit. When this fails, nothing has changed.
 fn prepare(c: &mut Link, all: &[Table], first_items: bool) -> Done<()> {
-    tables::prepare(c)?;
+    tables::prepare(c, all)?;
     for table in all {
         let new = tables::fit(c, table)?;
         // A test says itself what it needs.
@@ -320,7 +320,12 @@ impl Database {
                 .map_err(Trouble::from)
                 .and_then(|address| Database::open_far(address, Dialect::SqlServer, tables))
                 .unwrap_or_else(|e| stop(name.into(), e)),
-            #[cfg(not(all(feature = "postgres", feature = "sqlserver")))]
+            #[cfg(feature = "mongodb")]
+            Place::MongoDb(address) => Address::mongo(address)
+                .map_err(Trouble::from)
+                .and_then(|address| Database::open_far(address, Dialect::MongoDb, tables))
+                .unwrap_or_else(|e| stop(name.into(), e)),
+            #[cfg(not(all(feature = "postgres", feature = "sqlserver", feature = "mongodb")))]
             _ => stop(name.into(), "this program was made without that kind of database".to_string().into()),
         }
     }
@@ -349,8 +354,8 @@ impl Database {
         let until = Instant::now() + START;
         let mut told = false;
         // It can start at the same time as this server.
-        let mut link = loop {
-            match open_link(&address, dialect) {
+        let link = loop {
+            match open_link(&address, dialect).and_then(|link| set_up(link, tables)) {
                 Err(e) if e.again && Instant::now() < until => {
                     if !std::mem::replace(&mut told, true) {
                         println!("Waiting for the database at {}: {}", address.host, e.text);
@@ -360,10 +365,6 @@ impl Database {
                 opened => break opened?,
             }
         };
-        // Another copy of this server can start at the same time.
-        link.begin_setup()?;
-        prepare(&mut link, tables, true)?;
-        link.commit()?;
         let pool = Pool::new(address.most);
         // As if someone had opened it.
         pool.take();
@@ -609,6 +610,15 @@ impl Database {
     }
 }
 
+/// Another copy of this server can do this at the same time.
+#[cfg(feature = "far")]
+fn set_up(mut link: Link, tables: &[Table]) -> Done<Link> {
+    link.begin_setup()?;
+    prepare(&mut link, tables, true)?;
+    link.commit()?;
+    Ok(link)
+}
+
 #[cfg(feature = "far")]
 pub(crate) fn open_link(address: &Address, dialect: Dialect) -> Done<Link> {
     match dialect {
@@ -616,6 +626,8 @@ pub(crate) fn open_link(address: &Address, dialect: Dialect) -> Done<Link> {
         Dialect::Postgres => Ok(Link::Postgres(Box::new(crate::postgres::Connection::open(address)?))),
         #[cfg(feature = "sqlserver")]
         Dialect::SqlServer => Ok(Link::SqlServer(Box::new(crate::sqlserver::Connection::open(address)?))),
+        #[cfg(feature = "mongodb")]
+        Dialect::MongoDb => Ok(Link::MongoDb(Box::new(crate::mongodb::Connection::open(address)?))),
         _ => unreachable!("`Database::open` knows which ones there are"),
     }
 }

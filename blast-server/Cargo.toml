@@ -10,7 +10,7 @@ license.workspace = true
 blast = { path = "../blast" }
 # HTTPS, to ask other servers something. The only code here that others made.
 rustls = { version = "0.23", optional = true, default-features = false, features = ["std", "tls12", "aws_lc_rs"] }
-# How to log in at Postgres. It is a part of `rustls` already.
+# How to log in at Postgres and MongoDB. It is a part of `rustls` already.
 aws-lc-rs = { version = "1", optional = true, default-features = false }
 
 [target.'cfg(windows)'.dependencies]
@@ -31,6 +31,7 @@ mimalloc = { version = "0.1", default-features = false }
 # The kinds of databases that app.settings names.
 postgres = ["far", "dep:aws-lc-rs"]
 sqlserver = ["far"]
+mongodb = ["far", "dep:aws-lc-rs"]
 far = ["database", "net"]
 # Windows comes with SQLite. Elsewhere only a server with a `database` needs it.
 database = ["dep:libsqlite3-sys"]

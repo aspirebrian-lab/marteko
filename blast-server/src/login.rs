@@ -19,7 +19,7 @@ use crate::{Problem, question::{Question, Table, Value, What}};
 
 /// `tables.rs` makes it.
 #[cfg(any(windows, feature = "database"))]
-static LOGINS: Table = Table { name: crate::sql::LOGINS, columns: &[], indexes: &[], start: None };
+static LOGINS: Table = Table { name: crate::sql::LOGINS, columns: &[], indexes: &[], searched: false, start: None };
 
 /// A password that was made unreadable.
 #[derive(Clone, PartialEq)]

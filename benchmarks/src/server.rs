@@ -7,7 +7,7 @@
 //! only does that, with what was measured before. With `QUICK=1` it takes a minute or two, to
 //! see whether something helps. On Linux, `CORES=2` gives each server only so many processors,
 //! like a small container in the cloud.
-//! `DATABASE=postgres` or `DATABASE="sql server"`, with an `ADDRESS` as .NET writes it, measures
+//! `DATABASE=postgres`, `"sql server"` or `mongodb`, with an `ADDRESS` as .NET writes it, measures
 //! the database tasks there. It makes the databases `bench_blast` and `bench_dotnet` again.
 
 mod graphs;
@@ -215,14 +215,20 @@ impl Elsewhere {
         let Ok(kind) = std::env::var("DATABASE") else {
             return Ok(None);
         };
-        if kind != "postgres" && kind != "sql server" {
-            return Err(format!("DATABASE is `{kind}`, and not `postgres` or `sql server`"));
+        if !["postgres", "sql server", "mongodb"].contains(&kind.as_str()) {
+            return Err(format!("DATABASE is `{kind}`, and not `postgres`, `sql server` or `mongodb`"));
         }
         let address = std::env::var("ADDRESS").map_err(|_| "DATABASE also needs an ADDRESS")?;
         Ok(Some(Elsewhere { kind, address }))
     }
 
     fn address(&self, database: &str) -> String {
+        // mongodb://me:password@server/shop?authSource=admin
+        if self.kind == "mongodb" {
+            let (before, query) = self.address.split_once('?').unwrap_or((&self.address, ""));
+            let server = before.rsplit_once('/').filter(|(s, _)| !s.ends_with('/')).map_or(before, |(s, _)| s);
+            return format!("{server}/{database}?{query}");
+        }
         let parts = self.address.split(';').filter(|p| !p.trim().to_ascii_lowercase().starts_with("database"));
         parts.chain([format!("Database={database}").as_str()]).collect::<Vec<_>>().join(";")
     }
@@ -303,7 +309,11 @@ fn build_blast(here: &Path, dir: &Path, place: Option<&Elsewhere>) -> Result<std
     let mut more = "";
     if let Some(place) = place {
         files.push(("app.settings".into(), format!("database BenchData = {}\n", place.kind)));
-        more = if place.kind == "postgres" { ", \"postgres\"" } else { ", \"sqlserver\"" };
+        more = match place.kind.as_str() {
+            "postgres" => ", \"postgres\"",
+            "mongodb" => ", \"mongodb\"",
+            _ => ", \"sqlserver\"",
+        };
     }
     let rust = blast_lang::compile_files(&files).map_err(|e| format!("{e:?}"))?;
     let root = here.parent().unwrap().display();
@@ -329,7 +339,7 @@ fn build_dotnet(here: &Path, dir: &Path, place: Option<&Elsewhere>) -> Result<st
     // A copy, so `bin` and `obj` stay out of the repository.
     let source = dir.join("source");
     std::fs::create_dir_all(&source).map_err(|e| e.to_string())?;
-    for file in ["Bench.csproj", "Program.cs"] {
+    for file in ["Bench.csproj", "Program.cs", "Mongo.cs"] {
         std::fs::copy(here.join("server/dotnet").join(file), source.join(file))
             .map_err(|e| e.to_string())?;
     }

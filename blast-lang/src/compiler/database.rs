@@ -268,6 +268,7 @@ impl Compiler {
         });
         let mut calls: HashMap<String, HashSet<String>> = HashMap::new();
         let mut writers = HashSet::new();
+        let mut searches: HashMap<String, HashSet<String>> = HashMap::new();
         for (class, data, f) in blocks.chain(methods) {
             let key = format!("{class}.{}", f.name);
             let mut services: HashMap<String, String> =
@@ -276,14 +277,28 @@ impl Compiler {
             let own = self.starts(&f.body).into_iter().map(|n| format!("{class}.{n}"));
             let mut starts: HashSet<String> = own.collect();
             let mut writes = false;
+            // How often it names a list, without where it is only about one item.
+            let named: RefCell<HashMap<String, i32>> = RefCell::default();
             let mut on_stmt = |s: &Stmt| {
                 if let Stmt::Add { list, .. } | Stmt::Remove { list, .. } | Stmt::Update { list, .. } = s
                     && let ExprKind::Name(n) = &list.kind
                 {
                     writes |= data && self.list_named(n).is_some();
+                    *named.borrow_mut().entry(n.clone()).or_default() -= 1;
                 }
             };
             let mut on_expr = |e: &Expr| {
+                if let ExprKind::Name(list) = &e.kind
+                    && self.list_named(list).is_some()
+                {
+                    *named.borrow_mut().entry(list.clone()).or_default() += 1;
+                }
+                if let ExprKind::Find(list, cond) = &e.kind
+                    && let ExprKind::Name(list) = &list.kind
+                    && self.finds_by_id(list, cond)
+                {
+                    *named.borrow_mut().entry(list.clone()).or_default() -= 1;
+                }
                 if let ExprKind::Method(base, name, _) | ExprKind::Field(base, name) = &e.kind
                     && let ExprKind::Name(base) = &base.kind
                     && let Some(service) = services.get(base)
@@ -299,6 +314,7 @@ impl Compiler {
             if writes {
                 writers.insert(key.clone());
             }
+            searches.insert(key.clone(), named.into_inner().into_iter().filter(|(_, n)| *n > 0).map(|(list, _)| list).collect());
             calls.insert(key, starts);
         }
         loop {
@@ -312,7 +328,38 @@ impl Compiler {
             }
             writers.extend(more);
         }
+        // Also in what they use.
+        let mut todo: Vec<&String> = writers.iter().collect();
+        let mut seen: HashSet<&String> = HashSet::new();
+        while let Some(key) = todo.pop() {
+            if seen.insert(key) {
+                self.searched.extend(searches.get(key).into_iter().flatten().cloned());
+                todo.extend(calls.get(key).into_iter().flatten());
+            }
+        }
         self.writers = writers;
+    }
+
+    /// `id is wanted`, maybe with more conditions. What is wanted is the same for every item.
+    fn finds_by_id(&self, list: &str, cond: &Expr) -> bool {
+        match &cond.kind {
+            ExprKind::And(a, b) => self.finds_by_id(list, a) || self.finds_by_id(list, b),
+            ExprKind::Compare(Cmp::Is, a, b) => {
+                let is_id = |e: &Expr| matches!(&e.kind, ExprKind::Name(n) if n == "id");
+                let item = self.list_named(list).map(|(_, item)| &self.types[item]);
+                let fixed = |e: &Expr| {
+                    let mut fixed = true;
+                    usage::visit_expr(e, &mut |e| {
+                        if let ExprKind::Name(n) = &e.kind {
+                            fixed &= item.is_some_and(|fields| fields.iter().all(|(f, _)| f != n));
+                        }
+                    });
+                    fixed
+                };
+                (is_id(a) && fixed(b)) || (is_id(b) && fixed(a))
+            }
+            _ => false,
+        }
     }
 
     /// The block of an answer, an action or `every` that changes the database: all
@@ -335,7 +382,7 @@ impl Compiler {
 
     /// Is the database on another computer, in some environment?
     pub(super) fn is_far(&self) -> bool {
-        self.has_kind(DatabaseKind::Postgres) || self.has_kind(DatabaseKind::SqlServer)
+        [DatabaseKind::Postgres, DatabaseKind::SqlServer, DatabaseKind::MongoDb].into_iter().any(|k| self.has_kind(k))
     }
 
     /// Does app.settings say where the database is?
@@ -543,8 +590,9 @@ impl Compiler {
             });
             writeln!(
                 out,
-                "        ],\n        indexes: &[{}],\n        start: {start},\n    }},",
-                indexes.join(", ")
+                "        ],\n        indexes: &[{}],\n        searched: {},\n        start: {start},\n    }},",
+                indexes.join(", "),
+                self.searched.contains(list)
             )
             .unwrap();
         }

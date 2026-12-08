@@ -8,6 +8,8 @@ use crate::sql::Dialect;
 use crate::postgres;
 #[cfg(feature = "sqlserver")]
 use crate::sqlserver;
+#[cfg(feature = "mongodb")]
+use crate::mongodb;
 use crate::sqlite;
 
 /// Why the database did not do it.
@@ -46,11 +48,13 @@ mod far {
     pub(crate) const PATIENCE: Duration = Duration::from_secs(30);
     /// How long a unit waits for another one, in milliseconds. When two wait for each other, a
     /// server only sees that after a second, or 5. So whoever waits this long starts again.
+    #[cfg(any(feature = "postgres", feature = "sqlserver"))]
     pub(crate) const MAX_WAIT: u32 = 250;
     /// How much memory a connection keeps.
     pub(crate) const KEEP_SPACE: usize = 64 * 1024;
     /// So many changes do not wait for the next question.
     pub(crate) const MAX_OWED: usize = 100;
+    #[cfg(any(feature = "postgres", feature = "sqlserver"))]
     pub(crate) const MAX_WAITING: usize = 64 * 1024;
 
     /// The server did not answer, or not well.
@@ -78,6 +82,8 @@ pub(crate) enum Link {
     Postgres(Box<postgres::Connection>),
     #[cfg(feature = "sqlserver")]
     SqlServer(Box<sqlserver::Connection>),
+    #[cfg(feature = "mongodb")]
+    MongoDb(Box<mongodb::Connection>),
 }
 
 /// Does the same with every kind.
@@ -89,6 +95,8 @@ macro_rules! each {
             Link::Postgres($c) => $do,
             #[cfg(feature = "sqlserver")]
             Link::SqlServer($c) => $do,
+            #[cfg(feature = "mongodb")]
+            Link::MongoDb($c) => $do,
         }
     };
 }
@@ -101,6 +109,8 @@ impl Link {
             Link::Postgres(_) => Dialect::Postgres,
             #[cfg(feature = "sqlserver")]
             Link::SqlServer(_) => Dialect::SqlServer,
+            #[cfg(feature = "mongodb")]
+            Link::MongoDb(_) => Dialect::MongoDb,
         }
     }
 
@@ -112,6 +122,8 @@ impl Link {
             Link::Postgres(c) => c.ask(q, values, |r| row(&Row::Postgres(r))),
             #[cfg(feature = "sqlserver")]
             Link::SqlServer(c) => c.ask(q, values, |r| row(&Row::SqlServer(r))),
+            #[cfg(feature = "mongodb")]
+            Link::MongoDb(c) => c.ask(q, values, |r| row(&Row::MongoDb(r))),
         }
     }
 
@@ -133,6 +145,8 @@ impl Link {
             Link::Postgres(c) => c.add_last(q, values),
             #[cfg(feature = "sqlserver")]
             Link::SqlServer(c) => c.add_last(q, values),
+            #[cfg(feature = "mongodb")]
+            Link::MongoDb(c) => c.add_last(q, values),
         }
     }
 
@@ -150,6 +164,8 @@ impl Link {
             Link::Postgres(c) => c.run_once(sql, |r| row(&Row::Postgres(r))),
             #[cfg(feature = "sqlserver")]
             Link::SqlServer(c) => c.run_once(sql, |r| row(&Row::SqlServer(r))),
+            #[cfg(feature = "mongodb")]
+            Link::MongoDb(_) => unreachable!("it has no SQL"),
         }
     }
 
@@ -215,6 +231,9 @@ pub enum Row<'a> {
     #[cfg(feature = "sqlserver")]
     #[doc(hidden)]
     SqlServer(&'a sqlserver::Row<'a>),
+    #[cfg(feature = "mongodb")]
+    #[doc(hidden)]
+    MongoDb(&'a mongodb::Row<'a>),
 }
 
 macro_rules! read {
@@ -227,6 +246,8 @@ macro_rules! read {
                     Row::Postgres(row) => row.$name(i),
                     #[cfg(feature = "sqlserver")]
                     Row::SqlServer(row) => row.$name(i),
+                    #[cfg(feature = "mongodb")]
+                    Row::MongoDb(row) => row.$name(i),
                 }
             })*
         }

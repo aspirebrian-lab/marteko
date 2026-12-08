@@ -72,7 +72,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
         println!("  It wants to know where it runs: set BLAST_ENV to a name from app.settings.");
     }
     if compiled.file {
-        let when = if compiled.postgres || compiled.sqlserver { "With sqlite, the" } else { "The" };
+        let when = if compiled.postgres || compiled.sqlserver || compiled.mongodb { "With sqlite, the" } else { "The" };
         println!("  {when} database is in {DATA}. Keep that folder on a disk that stays, and run one copy.");
     }
     Ok(())

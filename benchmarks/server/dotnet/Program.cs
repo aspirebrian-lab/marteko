@@ -15,6 +15,16 @@ void Choose(DbContextOptionsBuilder o) => _ = kind switch
     _ => o.UseSqlite("Data Source=dotnet.db").AddInterceptors(new Sync()),
 };
 
+#if MONGODB
+var mongo = new MongoNotes(address!);
+if (args is ["empty" or "count"])
+{
+    if (args is ["empty"])
+        mongo.Empty();
+    return;
+}
+#endif
+
 // `Bench empty`: only makes an empty database. `Bench count`: the database looks at what
 // is in it, so it chooses the right index. It does that by itself too, but minutes later.
 if (args is ["empty" or "count"])
@@ -42,6 +52,7 @@ builder.Services.AddDbContextPool<BenchData>(Choose);
 // One client with its own connections for everyone: the fast way.
 builder.Services.AddSingleton(new HttpClient());
 var app = builder.Build();
+#if !MONGODB
 using (var scope = app.Services.CreateScope())
 {
     var db = scope.ServiceProvider.GetRequiredService<BenchData>().Database;
@@ -49,6 +60,7 @@ using (var scope = app.Services.CreateScope())
     if (kind is null)
         db.ExecuteSqlRaw("PRAGMA journal_mode = WAL");
 }
+#endif
 
 var items = Enumerable.Range(1, 100)
     .Select(n => new Item((ulong)n, $"item {n}", 2.5, false))
@@ -78,6 +90,9 @@ app.MapPost("/items", IResult (NewItem wish) =>
     return TypedResults.Ok(new Item(1, wish.Name, wish.Price, false));
 });
 
+#if MONGODB
+mongo.Map(app);
+#else
 app.MapPost("/fill", async (BenchData db) =>
 {
     db.Notes.AddRange(
@@ -108,6 +123,7 @@ app.MapPost("/notes", async (NewNote sent, BenchData db) =>
     await db.SaveChangesAsync();
     return TypedResults.Ok(note);
 });
+#endif
 
 app.MapGet("/far/{wanted}", async (ulong wanted, HttpClient http) =>
     TypedResults.Ok(await http.GetFromJsonAsync($"http://127.0.0.1:8193/items/{wanted}", BenchJson.Default.Item)));

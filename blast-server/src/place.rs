@@ -9,6 +9,7 @@ pub enum Place {
     Sqlite,
     Postgres(String),
     SqlServer(String),
+    MongoDb(String),
 }
 
 /// The password stays out of what is printed.
@@ -22,6 +23,11 @@ pub(crate) struct Address {
     pub safety: Safety,
     /// How many connections there can be.
     pub most: usize,
+    /// Only MongoDB has these: servers that do the same work, and where its names are.
+    pub others: Vec<(String, u16)>,
+    pub login_at: String,
+    /// DNS knows the servers.
+    pub behind_dns: bool,
 }
 
 /// Can someone on the way read along?
@@ -34,10 +40,12 @@ pub(crate) enum Safety {
 }
 
 /// Databases far away do not like many more.
+#[cfg(any(feature = "postgres", feature = "sqlserver", test))]
 const MOST: usize = 30;
 
 impl Address {
     /// Never says what is in the text: there is a password in it.
+    #[cfg(any(feature = "postgres", feature = "sqlserver", test))]
     pub fn read(text: &str, port: u16) -> Result<Address, String> {
         let text = text.trim();
         let values = match text.split_once("://") {
@@ -81,6 +89,65 @@ impl Address {
             },
             host: host.to_string(),
             port,
+            others: Vec::new(),
+            login_at: String::new(),
+            behind_dns: false,
+        })
+    }
+
+    /// `mongodb://me:password@a:27017,b:27017/shop?replicaSet=x`, or `mongodb+srv://...`.
+    /// On your own computer it can be without a name and password.
+    #[cfg(feature = "mongodb")]
+    pub fn mongo(text: &str) -> Result<Address, String> {
+        const HOW: &str = "its address is not right: it looks like mongodb://me:password@server/shop";
+        let (behind_dns, rest) = match text.trim().split_once("://") {
+            Some(("mongodb", rest)) => (false, rest),
+            Some(("mongodb+srv", rest)) => (true, rest),
+            _ => return Err(HOW.into()),
+        };
+        // The other servers come after a comma.
+        let (before, query) = rest.split_once('?').unwrap_or((rest, ""));
+        let (login, place) = before.rsplit_once('@').map_or(("", before), |(l, p)| (l, p));
+        let (servers, database) = place.split_once('/').unwrap_or((place, ""));
+        let mut hosts = Vec::new();
+        for server in servers.split(',') {
+            let found = from_url(server)?;
+            let part = |name: &str| found.iter().find(|(n, _)| n == name).map(|(_, v)| v.as_str());
+            let port = part("port").map_or(Ok(27017), str::parse).map_err(|_| "the port in its address is not a number")?;
+            hosts.push((part("host").ok_or(HOW)?.to_string(), port));
+        }
+        let values = from_url(&format!("{login}@x/{database}?{query}"))?;
+        let find = |name: &str| values.iter().find(|(n, _)| n == name).map(|(_, v)| v.as_str()).filter(|v| !v.is_empty());
+        if find("authmechanism").is_some_and(|m| !m.starts_with("SCRAM-")) {
+            return Err("its address asks for another login than with a name and a password, and BLAST cannot do that yet".into());
+        }
+        let database = find("database").ok_or("its address does not say which database it is: put its name behind the server, like mongodb://server/shop")?;
+        let yes = |name: &str| find(name).map(|v| !is_no(v));
+        let home = hosts.iter().all(|(host, _)| is_home(host));
+        let trusts = ["tlsinsecure", "tlsallowinvalidcertificates"].iter().any(|n| yes(n) == Some(true));
+        let safety = match yes("tls").or_else(|| yes("ssl")) {
+            Some(false) => Safety::Off,
+            None if home => Safety::Off,
+            _ if trusts => Safety::Unchecked,
+            _ => Safety::Checked,
+        };
+        let (host, port) = hosts.remove(0);
+        Ok(Address {
+            host,
+            port,
+            user: find("user").unwrap_or_default().into(),
+            password: find("password").unwrap_or_default().into(),
+            database: database.into(),
+            safety,
+            most: match find("maxpoolsize") {
+                Some(n) => n.parse().ok().filter(|n| *n > 0).ok_or("`maxPoolSize` in its address is not a number above 0")?,
+                // A connection costs it little, and storing means waiting for the disk.
+                None => 100,
+            },
+            others: hosts,
+            // Atlas keeps all names in `admin`.
+            login_at: find("authsource").unwrap_or(if behind_dns { "admin" } else { database }).into(),
+            behind_dns,
         })
     }
 }
@@ -89,11 +156,17 @@ fn is_no(value: &str) -> bool {
     ["false", "no", "optional", "0"].iter().any(|n| value.eq_ignore_ascii_case(n))
 }
 
+/// Does it stay on this computer?
+fn is_home(host: &str) -> bool {
+    host.eq_ignore_ascii_case("localhost") || host.parse::<std::net::IpAddr>().is_ok_and(|ip| ip.is_loopback())
+}
+
 /// Without a word about it, only what stays on this computer is not safe.
+#[cfg(any(feature = "postgres", feature = "sqlserver", test))]
 fn safety<'a>(host: &str, find: &dyn Fn(&[&str]) -> Option<&'a str>) -> Result<Safety, String> {
     let trusts = find(&["trustservercertificate"]).is_some_and(|v| !is_no(v));
     let checked = if trusts { Safety::Unchecked } else { Safety::Checked };
-    let home = host.eq_ignore_ascii_case("localhost") || host.parse::<std::net::IpAddr>().is_ok_and(|ip| ip.is_loopback());
+    let home = is_home(host);
     if let Some(mode) = find(&["sslmode"]) {
         return match mode.to_ascii_lowercase().replace('-', "").as_str() {
             "disable" => Ok(Safety::Off),
@@ -144,6 +217,7 @@ fn from_url(rest: &str) -> Result<Vec<(String, String)>, String> {
 }
 
 /// `Host=server;Username=me;Password="a;b"`, or with spaces in between.
+#[cfg(any(feature = "postgres", feature = "sqlserver", test))]
 fn from_names(text: &str, between: char) -> Result<Vec<(String, String)>, String> {
     let mut out = Vec::new();
     let mut rest = text.trim_start_matches([between, ' ']);
@@ -191,7 +265,18 @@ mod tests {
 
     fn address(host: &str, port: u16, password: &str, safety: Safety) -> Address {
         let (user, database) = ("me".into(), "shop".into());
-        Address { host: host.into(), port, user, password: password.into(), database, safety, most: MOST }
+        Address {
+            host: host.into(),
+            port,
+            user,
+            password: password.into(),
+            database,
+            safety,
+            most: MOST,
+            others: Vec::new(),
+            login_at: String::new(),
+            behind_dns: false,
+        }
     }
 
     fn assert_same(text: &str, expected: &Address) {
@@ -215,6 +300,27 @@ mod tests {
         assert_same("postgres://me@db/shop?sslmode=disable", &address("db", 5432, "", Safety::Off));
         assert_same("Server=.;Database=shop;Uid=me;Encrypt=yes;Trust Server Certificate=true", &address("localhost", 5432, "", Safety::Unchecked));
         assert_eq!(read("postgres://me@localhost/shop?max_pool_size=5").most, 5);
+    }
+
+    #[cfg(feature = "mongodb")]
+    #[test]
+    fn the_address_of_mongodb() {
+        let read = |text: &str| Address::mongo(text).unwrap_or_else(|e| panic!("{e}"));
+        let wrong = |text: &str| Address::mongo(text).err().unwrap_or_default();
+
+        let three = read("mongodb://me:a%40b@a.com:1,b.com,[::1]:3/shop?replicaSet=x&authSource=admin&tls=true");
+        assert!(three.others == [("b.com".to_string(), 27017), ("::1".to_string(), 3)]);
+        assert!(three == Address { others: three.others.clone(), login_at: "admin".into(), most: 100, ..address("a.com", 1, "a@b", Safety::Checked) });
+        let atlas = read("mongodb+srv://me:x@shop.abc.mongodb.net/shop?retryWrites=true&w=majority");
+        assert!(atlas.behind_dns && atlas.login_at == "admin" && atlas.safety == Safety::Checked && atlas.host == "shop.abc.mongodb.net");
+        let home = read("mongodb://localhost/shop");
+        assert!(home.user.is_empty() && home.port == 27017 && home.safety == Safety::Off && home.login_at == "shop");
+        assert!(read("mongodb://mongo/shop").safety == Safety::Checked && read("mongodb://mongo/shop?tls=false").safety == Safety::Off);
+
+        assert!(wrong("mongodb+srv://me:geheim@shop.net/?appName=x").contains("which database"));
+        assert!(wrong("geheim").contains("mongodb://me:password"));
+        assert!(wrong("mongodb://a:b/shop").contains("port"));
+        assert!(wrong("mongodb://a/shop?authMechanism=MONGODB-X509").contains("another login"));
     }
 
     #[test]

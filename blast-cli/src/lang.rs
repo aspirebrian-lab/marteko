@@ -316,6 +316,7 @@ pub fn make_project(
                 ("database", compiled.database),
                 ("postgres", compiled.postgres),
                 ("sqlserver", compiled.sqlserver),
+                ("mongodb", compiled.mongodb),
                 ("secrets", compiled.secrets),
                 ("outside", compiled.outside),
                 ("telemetry", telemetry),

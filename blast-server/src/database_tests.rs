@@ -1,5 +1,6 @@
-//! What a database does. With `BLAST_TEST_POSTGRES` and `BLAST_TEST_SQLSERVER`, the address of
-//! a server with nothing important on it, those have to do exactly the same as SQLite.
+//! What a database does. With `BLAST_TEST_POSTGRES`, `BLAST_TEST_SQLSERVER` and
+//! `BLAST_TEST_MONGODB`, the address of a server with nothing important on it, those have to
+//! do exactly the same as SQLite.
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::PathBuf;
@@ -41,7 +42,7 @@ const SAME: Question = Question {
 const REMOVE: Question = Question::new(What::Remove, &NOTES[0]);
 
 const fn table(columns: &'static [Column], indexes: &'static [&'static [&'static str]]) -> Table {
-    Table { name: "notes", columns, indexes, start: None }
+    Table { name: "notes", columns, indexes, searched: true, start: None }
 }
 
 fn add(db: &Database, text: &str) -> u64 {
@@ -80,8 +81,16 @@ impl Temp {
         opened.map_err(|e| e.text)
     }
 
+    /// MongoDB makes a database when something is in it.
+    #[cfg(feature = "mongodb")]
+    fn mongo() -> Option<Temp> {
+        let mut address = crate::place::Address::mongo(&std::env::var("BLAST_TEST_MONGODB").ok()?).unwrap();
+        address.database = format!("blast_{}_{}", std::process::id(), next());
+        Some(Temp::Far(address, crate::sql::Dialect::MongoDb))
+    }
+
     /// On the server in this variable, a new database.
-    #[cfg(feature = "far")]
+    #[cfg(any(feature = "postgres", feature = "sqlserver"))]
     fn far(variable: &str, dialect: crate::sql::Dialect) -> Option<Temp> {
         let address = std::env::var(variable).ok()?;
         let mut address = crate::place::Address::read(&address, 0).unwrap();
@@ -90,6 +99,11 @@ impl Temp {
         address.database = name;
         Some(Temp::Far(address, dialect))
     }
+}
+
+#[cfg(feature = "mongodb")]
+fn mongo(address: &crate::place::Address) -> crate::mongodb::Connection {
+    crate::mongodb::Connection::open(address).unwrap()
 }
 
 /// Runs SQL that is about a whole database.
@@ -106,6 +120,8 @@ impl Drop for Temp {
                     let _ = std::fs::remove_file(format!("{}{end}", file.display()));
                 }
             }
+            #[cfg(feature = "mongodb")]
+            Temp::Far(address, crate::sql::Dialect::MongoDb) => mongo(address).drop_database(),
             #[cfg(feature = "far")]
             Temp::Far(address, dialect) => {
                 let name = std::mem::replace(&mut address.database, dialect.first_database().into());
@@ -138,6 +154,8 @@ fn each() -> Vec<Temp> {
     all.extend(Temp::far("BLAST_TEST_POSTGRES", crate::sql::Dialect::Postgres));
     #[cfg(feature = "sqlserver")]
     all.extend(Temp::far("BLAST_TEST_SQLSERVER", crate::sql::Dialect::SqlServer));
+    #[cfg(feature = "mongodb")]
+    all.extend(Temp::mongo());
     all
 }
 
@@ -601,6 +619,10 @@ fn a_lost_connection_comes_back() {
         let db = temp.open(&NOTES).unwrap();
         add(&db, "a");
         let Temp::Far(address, dialect) = &temp else { unreachable!() };
+        // It does not close them when someone asks: see the next test.
+        if *dialect == crate::sql::Dialect::MongoDb {
+            continue;
+        }
         let close = if *dialect == crate::sql::Dialect::Postgres {
             "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = current_database() AND pid <> pg_backend_pid()"
         } else {
@@ -621,6 +643,201 @@ fn a_lost_connection_comes_back() {
         });
         assert_eq!(texts(&db), ["a", "b", "c"]);
     }
+}
+
+/// What a database far away cannot see in this program: another copy of it.
+#[cfg(feature = "mongodb")]
+#[test]
+fn two_copies_with_one_mongodb() {
+    fn start(c: &mut crate::database::First) -> Result<(), String> {
+        fill(c, &ADD, (0..3).map(|n| Note { id: 0, text: format!("first {n}"), stars: None }).collect())
+    }
+    let Some(temp) = Temp::mongo() else { return };
+    let Temp::Far(here, dialect) = &temp else { unreachable!() };
+    // With another name they do not know about each other.
+    let there = crate::place::Address { host: "localhost".into(), ..here.clone() };
+    let tables = [Table { start: Some(start), ..table(&[TEXT, STARS], &[&["text"]]) }];
+
+    std::thread::scope(|s| {
+        for i in 0..6 {
+            let (address, tables) = ([here, &there][i % 2], &tables);
+            s.spawn(move || {
+                let db = Database::open_far(address.clone(), *dialect, tables).map_err(|e| e.text).unwrap();
+                for turn in 0..10 {
+                    let work = || {
+                        let unit = db.begin();
+                        add(&db, &texts(&db).len().to_string());
+                        unit.end(true);
+                    };
+                    // Some can start again, and some cannot.
+                    trying(|| if (i + turn) % 3 > 0 { work() } else { crate::database::pause(); work() });
+                }
+            });
+        }
+    });
+
+    let found = texts(&temp.open(&tables).unwrap());
+    let mut numbers: Vec<usize> = found.iter().filter_map(|t| t.parse().ok()).collect();
+    numbers.sort();
+    assert_eq!(numbers, (3..63).collect::<Vec<_>>());
+    assert_eq!(found.len(), 63);
+}
+
+#[cfg(feature = "mongodb")]
+#[test]
+fn many_new_items_at_once() {
+    let Some(temp) = Temp::mongo() else { return };
+    let db = temp.open(&NOTES).unwrap();
+
+    let unit = db.begin();
+    for n in 0..5000 {
+        assert!(add(&db, &"é".repeat(n % 700)) > n as u64);
+    }
+    let inside = db.begin();
+    add(&db, "not this one");
+    inside.end(false);
+    unit.end(true);
+
+    // More than fits in one answer of MongoDB. No ids are left out, except the one that
+    // was used inside.
+    let long = "x".repeat(7_000_000);
+    for n in 0..3 {
+        assert_eq!(add(&db, &long), 5002 + n);
+    }
+    let found = texts(&db);
+    assert_eq!(found.len(), 5003);
+    assert!(found[..5000].iter().enumerate().all(|(n, text)| *text == "é".repeat(n % 700)));
+    assert!(found[5000..].iter().all(|text| *text == long));
+}
+
+#[cfg(feature = "mongodb")]
+#[test]
+fn documents_in_mongodb() {
+    use crate::bson::{Cell, Doc, find};
+    const TAGS: Column = Column { name: "tags", kind: ColumnKind::List, optional: false };
+    const OWNER: Column = Column { name: "owner", kind: ColumnKind::Type, optional: true };
+    const A: Column = Column { name: "a", kind: ColumnKind::Decimal, optional: false };
+    const B: Column = Column { name: "b", kind: ColumnKind::Decimal, optional: false };
+    static DEEP: [Table; 1] = [table(&[TAGS, OWNER, A, B], &[])];
+    const ADD: Question = Question::new(What::Add, &DEEP[0]);
+    #[derive(Debug, PartialEq)]
+    struct Deep(u64, String, Option<String>, f64, f64);
+    impl Stored for Deep {
+        fn read(row: &Row) -> Deep {
+            Deep(Field::read(row, 0), Field::read(row, 1), Field::read(row, 2), Field::read(row, 3), Field::read(row, 4))
+        }
+        fn values(&self) -> Vec<Value<'_>> {
+            vec![self.0.value(), self.1.value(), self.2.value(), self.3.value(), self.4.value()]
+        }
+        fn id(&mut self) -> &mut u64 {
+            &mut self.0
+        }
+    }
+    macro_rules! fields {
+        ($how:ident) => {
+            const { &Question { tests: &[Test::Compare(Compare::$how, Side::Field("a"), Side::Field("b"), ColumnKind::Decimal)], ..Question::new(What::Items, &DEEP[0]) } }
+        };
+    }
+    const VISITOR: Question = Question { tests: &[Test::LoggedIn], ..Question::new(What::Items, &DEEP[0]) };
+    const LOG_IN: Question = Question::new(What::LogIn, &DEEP[0]);
+    let Some(temp) = Temp::mongo() else { return };
+    let Temp::Far(address, _) = &temp else { unreachable!() };
+    let db = temp.open(&DEEP).unwrap();
+    let owner = r#"{"name":"$é","old":[1,2.5,null]}"#;
+
+    for (a, b) in [(1.0, 2.0), (2.0, 2.0), (3.0, 2.0), (f64::NAN, 2.0), (f64::NAN, f64::NAN)] {
+        db.add(&ADD, &mut Deep(0, r#"["$a","b"]"#.into(), (a == 1.0).then(|| owner.into()), a, b));
+    }
+    db.change(&LOG_IN, &[Value::Text("secret".into()), Value::Text("notes".into()), Value::Whole(1), Value::Whole(50)]);
+
+    // For someone who looks in the database, they are real lists and documents.
+    let first = mongo(address).first("notes", Doc::new().text("owner.name", "$é")).unwrap().unwrap();
+    assert_eq!(find(&first, "tags").and_then(Cell::docs), Some(vec![]));
+    assert_eq!(find(&first, "tags").unwrap().json().to_string(), r#"["$a","b"]"#);
+    let visitor = |now| db.find::<Deep>(&VISITOR, &[Value::Text("secret".into()), Value::Whole(now)]);
+    assert_eq!(visitor(49), Some(Deep(1, r#"["$a","b"]"#.into(), Some(owner.into()), 1.0, 2.0)));
+    assert_eq!(visitor(50), None);
+    let ids = |q| db.select::<Deep>(q, &[]).iter().map(|d| d.0).collect::<Vec<_>>();
+    assert_eq!(ids(fields!(LessThan)), [1]);
+    assert_eq!(ids(fields!(AtLeast)), [2, 3]);
+    assert_eq!(ids(fields!(Is)), [2]);
+    assert_eq!(ids(fields!(IsNot)), [1, 3, 4, 5]);
+    // For who watches the server.
+    assert_eq!(crate::mongodb::words(&SAME), r#"{"aggregate":"notes","pipeline":[{"$match":{"text":{"$eq":"?"}}},{"$count":"n"}],"cursor":{}}"#);
+}
+
+#[cfg(feature = "mongodb")]
+#[test]
+fn how_mongodb_refuses() {
+    use crate::bson::Doc;
+    let Some(temp) = Temp::mongo() else { return };
+    let Temp::Far(address, dialect) = &temp else { unreachable!() };
+    // Without names it refuses nobody.
+    if address.user.is_empty() {
+        return;
+    }
+    let error = |address: crate::place::Address| Database::open_far(address, *dialect, &NOTES).err().unwrap().text;
+
+    let said = error(crate::place::Address { password: "other".into(), ..address.clone() });
+    assert!(said.contains("Authentication failed"), "{said}");
+    let said = error(crate::place::Address { safety: crate::place::Safety::Checked, ..address.clone() });
+    assert!(said.contains("add tls=false"), "{said}");
+
+    // What someone else put there stays as it is.
+    mongo(address).insert_one("notes", Doc::new().text("_id", "mine"));
+    let said = error(address.clone());
+    assert!(said.contains("BLAST did not make it"), "{said}");
+
+    // The older way to log in.
+    let old = crate::place::Address { user: format!("old{}", std::process::id()), password: "pencil é".into(), login_at: address.database.clone(), ..address.clone() };
+    mongo(address).older_user(&old);
+    let opened = crate::mongodb::Connection::open(&old).map(drop).map_err(|e| e.text);
+    mongo(address).remove_user(&old);
+    assert_eq!(opened, Ok(()));
+}
+
+/// The same, with something in between that stops.
+#[cfg(feature = "mongodb")]
+#[test]
+fn a_lost_connection_to_mongodb() {
+    use std::net::{Shutdown, TcpListener, TcpStream};
+    use std::sync::Mutex;
+
+    static OPEN: Mutex<Vec<TcpStream>> = Mutex::new(Vec::new());
+    let cut = || OPEN.lock().unwrap().drain(..).for_each(|s| drop(s.shutdown(Shutdown::Both)));
+    let Some(mut temp) = Temp::mongo() else { return };
+    let Temp::Far(address, _) = &mut temp else { unreachable!() };
+    let between = TcpListener::bind("127.0.0.1:0").unwrap();
+    let there = (address.host.clone(), std::mem::replace(&mut address.port, between.local_addr().unwrap().port()));
+    std::thread::spawn(move || {
+        for here in between.incoming().flatten() {
+            let there = TcpStream::connect(&there).unwrap();
+            for (mut from, mut to) in [(&here, &there), (&there, &here)].map(|(a, b)| (a.try_clone().unwrap(), b.try_clone().unwrap())) {
+                std::thread::spawn(move || std::io::copy(&mut from, &mut to));
+            }
+            OPEN.lock().unwrap().extend([here, there]);
+        }
+    });
+    let db = temp.open(&NOTES).unwrap();
+    add(&db, "a");
+
+    cut();
+    let read = texts(&db);
+    let first = std::cell::Cell::new(true);
+    trying(|| {
+        let unit = db.begin();
+        add(&db, "b");
+        // It is sent before this.
+        assert_eq!(texts(&db).len(), 2);
+        if first.replace(false) {
+            cut();
+        }
+        add(&db, "c");
+        unit.end(true);
+    });
+
+    assert_eq!(read, ["a"]);
+    assert_eq!(texts(&db), ["a", "b", "c"]);
 }
 
 #[test]

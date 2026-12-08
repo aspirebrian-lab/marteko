@@ -5,7 +5,14 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <!-- The client of SQL Server does not work with this. -->
     <InvariantGlobalization Condition="'$(BENCH_DATABASE)' != 'sql server'">true</InvariantGlobalization>
+    <DefineConstants Condition="'$(BENCH_DATABASE)' == 'mongodb'">$(DefineConstants);MONGODB</DefineConstants>
   </PropertyGroup>
+  <ItemGroup Condition="'$(BENCH_DATABASE)' == 'mongodb'">
+    <PackageReference Include="MongoDB.Driver" Version="3.5.0" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(BENCH_DATABASE)' != 'mongodb'">
+    <Compile Remove="Mongo.cs" />
+  </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" Version="10.0.0" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.SqlServer" Version="10.0.0" />

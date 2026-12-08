@@ -207,7 +207,7 @@ pub(crate) fn database(dialect: Dialect, q: &Question) -> Span {
     let mut span = Span::open(Kind::Client, || name_of(q));
     if span.0.is_some() {
         span.value("db.system.name", dialect.name());
-        span.value("db.query.text", dialect.words(q, false).text);
+        span.value("db.query.text", dialect.shown(q));
     }
     span
 }

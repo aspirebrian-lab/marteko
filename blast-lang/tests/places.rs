@@ -38,13 +38,14 @@ fn says(said: String, part: &str) {
 #[test]
 fn rules() {
     says(place("postgress"), "did you mean `postgres`?");
-    says(place("mongodb"), "BLAST does not know mongodb yet");
+    says(place("mysql"), "BLAST does not know mysql yet");
+    says(place("mongodbb"), "did you mean `mongodb`?");
     says(place("sql"), "write `sql server`, also for Azure SQL");
-    says(place("5"), "it can be `sqlite`, `postgres` or `sql server`");
+    says(place("5"), "it can be `sqlite`, `postgres`, `sql server` or `mongodb`");
     says(place("sqlite \"shop.db\""), "SQLite has no address");
     says(place("postgres 5"), "this is not a Text");
     says(place("postgres secret \"a_b\""), "this cannot be the name of a secret");
-    for address in ["postgres://me:hunter2@host/shop", "Server=a;User Id=me;Password=hunter2", "Server=a;PWD = x"] {
+    for address in ["postgres://me:hunter2@host/shop", "Server=a;User Id=me;Password=hunter2", "Server=a;PWD = x", "mongodb+srv://me:hunter2@a.mongodb.net/shop"] {
         let said = place(&format!("postgres \"{address}\""));
         says(said.clone(), "there is a password in this address");
         assert!(!said.contains("hunter2"), "{said}");
@@ -82,6 +83,9 @@ fn every_environment_has_its_own_place() {
     assert!(!compiled.file && compiled.postgres && !compiled.sqlserver && !compiled.secrets);
     assert_eq!(compiled.local_settings[0].0, "ShopData__address");
     assert!(!compiled.rust.contains("hunter2"));
+
+    let compiled = blast_lang::compile_app(&files(&[("app.blast", APP), ("app.settings", "database ShopData = mongodb\n")])).unwrap();
+    assert!(compiled.mongodb && compiled.rust.contains("::blast_server::Place::MongoDb"));
 
     // Without a place it is a file.
     let compiled = blast_lang::compile_app(&files(&[("app.blast", APP)])).unwrap();
@@ -128,8 +132,33 @@ fn tests_need_no_server() {
     assert_eq!(code, 0, "{said}");
 }
 
-/// Many visitors at once, in a real database. `BLAST_TEST_POSTGRES` and
-/// `BLAST_TEST_SQLSERVER` say where it is.
+/// MongoDB has to know where units look for more than one item by its id.
+#[test]
+fn lists_where_units_search() {
+    let searched = |code: &str| {
+        let rust = blast_lang::compile_files(&files(&[("app.blast", &format!("{APP}{code}"))])).unwrap_or_else(|e| panic!("{e:?}"));
+        rust.contains("searched: true")
+    };
+    let find = |cond: &str| {
+        format!("answer post \"/x\"\ninput: Id wanted\nuses: ShopData\n    Pen pen = find in pens where {cond}\n        if nothing\n            return\n    remove pen from pens\n")
+    };
+
+    assert!(!searched(""));
+    assert!(!searched("answer post \"/x\"\nuses: ShopData\n    add new Pen with name \"a\", sold 1 to pens\n"));
+    assert!(!searched(&find("id is wanted")));
+    assert!(!searched(&find("wanted is id and sold is 3")));
+    assert!(searched(&find("id is wanted or sold is 3")));
+    assert!(searched(&find("name is \"a\"")));
+    assert!(searched("answer post \"/x\"\nuses: ShopData\n    if count of pens is 0\n        add new Pen with name \"a\", sold 1 to pens\n"));
+    // Through a class that only looks.
+    let class = "class Pens\nuses: ShopData\nfunction many\nreturns: Number\n    return count of pens\n";
+    let app = format!("{APP}one per request: Pens\nanswer post \"/x\"\nuses: ShopData, Pens all\n    add new Pen with name \"a\", sold many of all to pens\n");
+    let rust = blast_lang::compile_files(&files(&[("app.blast", &app), ("pens.blast", class)])).unwrap_or_else(|e| panic!("{e:?}"));
+    assert!(rust.contains("searched: true"));
+}
+
+/// Many visitors at once, in a real database. `BLAST_TEST_POSTGRES`,
+/// `BLAST_TEST_SQLSERVER` and `BLAST_TEST_MONGODB` say where it is.
 fn in_a_real_one(kind: &str, outside: &str) {
     let Ok(address) = std::env::var(outside) else {
         return;
@@ -203,4 +232,9 @@ fn in_postgres() {
 #[test]
 fn in_sql_server() {
     in_a_real_one("sql server", "BLAST_TEST_SQLSERVER");
+}
+
+#[test]
+fn in_mongodb() {
+    in_a_real_one("mongodb", "BLAST_TEST_MONGODB");
 }
