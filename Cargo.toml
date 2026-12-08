@@ -6,6 +6,7 @@ members = [
     "marteko-cli",
     "marteko-lang",
     "marteko-server",
+    "martekodb",
     "chat-shared",
     "chat-server",
 ]
@@ -22,3 +23,8 @@ lto = true
 codegen-units = 1
 panic = "abort"
 strip = true
+
+# For the MartekoDB server: a mistake in one answer must not stop it for everyone.
+[profile.server]
+inherits = "release"
+panic = "unwind"

@@ -18,6 +18,7 @@ mod checks;
 mod databases;
 mod fakes;
 mod settings;
+pub mod words;
 
 // ----------------------------------------------------------------------
 // The tree
@@ -2114,6 +2115,19 @@ fn parse_query(lines: &[Line], i: &mut usize, parent: &Line) -> Result<Expr, Err
             ),
         );
     }
+    let (source, steps) = query_lines(lines, i, end)?;
+    if steps.is_empty() {
+        return Err(Error::new(parent.number, eq.col, eq.len, "this query only has `from`")
+            .help("add a step like `where ...`, `sort by ...` or `take 10`; or write the list directly after `=`"));
+    }
+    Ok(Expr {
+        tok: source.tok.clone(),
+        kind: ExprKind::Query(Box::new(source), steps),
+    })
+}
+
+/// `from messages`, and the steps until `end`. There is at least one line.
+fn query_lines(lines: &[Line], i: &mut usize, end: usize) -> Result<(Expr, Vec<Step>), Error> {
     let indent = lines[*i].indent;
     let mut source = None;
     let mut steps = Vec::new();
@@ -2247,15 +2261,7 @@ fn parse_query(lines: &[Line], i: &mut usize, parent: &Line) -> Result<Expr, Err
             tok: first.clone(),
         });
     }
-    let source = source.unwrap();
-    if steps.is_empty() {
-        return Err(Error::new(parent.number, eq.col, eq.len, "this query only has `from`")
-            .help("add a step like `where ...`, `sort by ...` or `take 10`; or write the list directly after `=`"));
-    }
-    Ok(Expr {
-        tok: source.tok.clone(),
-        kind: ExprKind::Query(Box::new(source), steps),
-    })
+    Ok((source.unwrap(), steps))
 }
 
 fn parse_statement(lines: &[Line], i: &mut usize, in_function: bool) -> Result<Stmt, Error> {
@@ -2722,7 +2728,12 @@ struct Cursor<'a> {
     /// `name with ...` is a call. Off for the content of an element in `show`,
     /// where `with` starts the properties.
     calls: bool,
+    /// How many values we are inside of.
+    deep: usize,
 }
+
+/// Nobody can read more than this, and it must not break on words from outside.
+const DEEPEST: usize = 30;
 
 impl<'a> Cursor<'a> {
     fn new(toks: &'a [Token], line: usize) -> Self {
@@ -2731,7 +2742,18 @@ impl<'a> Cursor<'a> {
             pos: 0,
             line,
             calls: true,
+            deep: 0,
         }
+    }
+
+    fn deeper(&mut self, read: fn(&mut Self) -> Result<Expr, Error>) -> Result<Expr, Error> {
+        if self.deep == DEEPEST {
+            return Err(self.error("there are too many things inside each other here"));
+        }
+        self.deep += 1;
+        let read = read(self);
+        self.deep -= 1;
+        read
     }
 
     fn peek(&self) -> Option<&'a Token> {
@@ -3007,7 +3029,7 @@ impl<'a> Cursor<'a> {
     fn not(&mut self) -> Result<Expr, Error> {
         if self.peek().is_some_and(|t| t.is("not")) {
             let tok = self.next().unwrap().clone();
-            let inner = self.not()?;
+            let inner = self.deeper(Self::not)?;
             return Ok(Expr {
                 kind: ExprKind::Not(Box::new(inner)),
                 tok,
@@ -3162,6 +3184,10 @@ impl<'a> Cursor<'a> {
     }
 
     fn value(&mut self) -> Result<Expr, Error> {
+        self.deeper(Self::one_value)
+    }
+
+    fn one_value(&mut self) -> Result<Expr, Error> {
         let Some(t) = self.next() else {
             return Err(self.error("expected a value here"));
         };

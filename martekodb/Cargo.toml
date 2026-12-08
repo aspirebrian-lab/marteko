@@ -1,0 +1,11 @@
+[package]
+name = "martekodb"
+description = "MartekoDB as a server: a database for many apps, that you ask in the Marteko language."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+marteko = { path = "../marteko" }
+marteko-lang = { path = "../marteko-lang" }
+marteko-server = { path = "../marteko-server", features = ["own-server"] }

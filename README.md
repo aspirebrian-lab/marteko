@@ -516,9 +516,132 @@ With `azure`, it is in Azure Blob Storage, and the container needs no disk:
   Postgres or SQL Server.
 - When Azure does not answer, visitors can still read. Storing gives an error, until it works again.
 
-What to know before you choose it:
+##### As a server of its own
 
-- Other programs cannot read it.
+When more apps use the same data, or people want to ask something themselves, start MartekoDB as a
+server:
+
+```powershell
+cargo install --path martekodb --profile server
+martekodb
+```
+
+At the first start it shows the key of `Owner`, who can do everything. You see it only once.
+`martekodb new key` makes another one when it is lost; stop the server first. `martekodb help` shows
+what you can set. For a container: `marteko publish martekodb to shop.azurecr.io/shopdata:1`.
+
+In your app, only `app.settings` changes:
+
+```kotlin
+database ShopData
+    dev = marteko
+    tst = marteko secret "shop-database"
+    prd = marteko "https://shopdata.example.com?app=00000000-0000-0000-0000-000000000000"
+```
+
+- In Azure, the managed identity of your app logs in, so there is no password. `?app=` is the id of
+  the app registration of the database. On your own computer, `az login` does the same.
+- Elsewhere there is a key in the address, so it belongs in the vault:
+  `https://key:mko_...@shopdata.example.com`.
+
+People ask it in the same language, over HTTP. JSON comes back. Values go apart in `with`, so nobody
+can change your question with them:
+
+```powershell
+curl https://shopdata.example.com/ask -H "Authorization: Bearer mko_..." -d '{ "ask": "from pens\nwhere colour is wanted\ntake 10", "with": { "wanted": "red" } }'
+```
+
+| Ask | What comes back |
+| --- | --- |
+| `from pens`, with `where`, `sort by`, `skip`, `take`, `select` and `group by` below it | A list |
+| `find in pens where id is 1` | One item, or `null` |
+| `count of pens where sold`, `any in pens where sold` | A number, `true` or `false` |
+| `from pens`, and below it `where colour is "red"` and `set sold to true, price to 0`, or `remove` | How many: `{"changed":2}` |
+| `add new Pen with colour "red", price 2 to pens` | `{"id":4}` |
+
+`GET /lists` shows which lists there are, and `GET /health` says whether the server is there.
+
+You make users the same way. What is not there is not allowed:
+
+```kotlin
+user Website
+    identity: "object id of the managed identity"
+    can read pens, orders
+    can add orders
+    can change lists
+
+user Boss
+    key
+    can read everything
+```
+
+- The rights are `can read`, `can add`, `can change` and `can remove`, with lists behind them or
+  `everything`. An app makes its own lists when it starts, so it needs `can change lists`.
+  `can change users` is for who makes users.
+- Send a user again to change it: that replaces all its rights. `remove user Boss` removes it. Both count
+  at once. `GET /users` shows everyone, without the keys.
+- The log says who changed what, without the texts in it.
+
+With 64 visitors, and everything on one computer (Windows, a short run on 8 December 2026), an app that
+asks this server found 152,707 notes each second and stored 131,934. With the database inside the app that
+was 351,268 and 230,213. Over a real network it is slower.
+
+For apps in Azure, the database needs an app registration. It is only a name, without a secret:
+
+```powershell
+$app = az ad app create --display-name shopdata --query appId -o tsv
+az ad app update --id $app --identifier-uris "api://$app"
+az ad sp create --id $app
+```
+
+Then the database, in Bicep. With `MARTEKO_OWNER`, there is no key in the log:
+
+```bicep
+resource shopdata 'Microsoft.App/containerApps@2024-03-01' = {
+  name: 'shopdata'
+  location: location
+  identity: { type: 'UserAssigned', userAssignedIdentities: { '${identity.id}': {} } }
+  properties: {
+    managedEnvironmentId: environment.id
+    configuration: {
+      ingress: { external: true, targetPort: 8080 }
+      registries: [ { server: 'shop.azurecr.io', identity: identity.id } ]
+    }
+    template: {
+      containers: [ {
+        name: 'shopdata'
+        image: 'shop.azurecr.io/shopdata:1'
+        resources: { cpu: json('0.5'), memory: '1Gi' }
+        env: [
+          { name: 'MARTEKO_AZURE', value: 'https://shop.blob.core.windows.net/data' }
+          { name: 'MARTEKO_TENANT', value: tenant().tenantId }
+          { name: 'MARTEKO_APP', value: app }
+          // Your own object id: az ad signed-in-user show --query id
+          { name: 'MARTEKO_OWNER', value: owner }
+          { name: 'AZURE_CLIENT_ID', value: identity.properties.clientId }
+        ]
+      } ]
+      scale: { minReplicas: 1, maxReplicas: 1 }
+    }
+  }
+}
+```
+
+What to know:
+
+- Run one copy of this server. It has no HTTPS of its own: put a web server in front of it. Azure
+  Container Apps has one. An app refuses `http://`, except on your own computer, or with `?tls=off`.
+- With `MARTEKO_AZURE` everything must fit in memory. In a folder it does not, but then the server needs a real
+  disk, like in a virtual machine.
+- Two apps can have the same list, each with its own fields. Give a field that only one of them knows
+  `optional`.
+- When an app starts with new lists or a new search, everyone waits while the index is made.
+- `ends with`, `distinct`, joining lists and a new value that differs for each item are not there yet in `/ask`.
+- It did not run in the real Azure yet, and no real token of Entra came by.
+
+What to know before you choose MartekoDB:
+
+- Programs that are not in Marteko can only ask the server. Tools for SQL cannot read it.
 - In Azure you pay for every write (about 5 euro for a million, in December 2026), and for the memory of
   every copy. So it is cheap for a small app that mostly reads. For a lot of data in Azure, or when something is
   stored all day, choose another one.

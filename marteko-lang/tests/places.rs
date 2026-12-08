@@ -45,7 +45,13 @@ fn rules() {
     says(place("sqlite \"shop.db\""), "SQLite has no address");
     says(place("postgres 5"), "this is not a Text");
     says(place("martekot"), "did you mean `marteko`?");
-    says(place("marteko \"shop.data\""), "expected `azure` or nothing here");
+    says(place("marteko 5"), "expected `azure`, an address or nothing here");
+    says(place("marteko \"shop.data\""), "this is not the address of a MartekoDB server");
+    says(place("marteko \"https://shopdata.example.com\""), "this does not say how the app logs in");
+    says(place("marteko \"https://shop.blob.core.windows.net/data\""), "write `azure` before it");
+    let key = place("marteko \"https://key:mko_hunter2@shopdata.example.com\"");
+    says(key.clone(), "there is a key in this address");
+    assert!(!key.contains("hunter2"), "{key}");
     says(place("marteko s3 \"https://a.s3.amazonaws.com\""), "in a folder or in Azure only, for now");
     says(place("marteko azure"), "expected the address here");
     says(place("marteko azure \"https://shop.blob.core.windows.net\""), "this is not the address of a container");
@@ -100,6 +106,13 @@ fn every_environment_has_its_own_place() {
     let compiled = marteko_lang::compile_app(&files(&[("app.mko", APP), ("app.settings", own)])).unwrap();
     assert!(compiled.file && compiled.own && compiled.own_azure && compiled.secrets);
     let part = r#"&[(Some(|_| ::marteko_server::Place::Marteko(None)), ::marteko_server::Setting::Is("")), (Some(::marteko_server::Place::MartekoAzure), ::marteko_server::Setting::Secret("shop")), (Some(::marteko_server::Place::MartekoAzure), ::marteko_server::Setting::Is("https://shop.blob.core.windows.net/data"))]"#;
+    assert!(compiled.rust.contains(part), "{}", compiled.rust);
+
+    // And as a server of its own.
+    let far = "environments: tst, prd\ndatabase ShopData\n    tst = marteko secret \"shop\"\n    prd = marteko \"https://shopdata.example.com?app=1\"\n";
+    let compiled = marteko_lang::compile_app(&files(&[("app.mko", APP), ("app.settings", far)])).unwrap();
+    assert!(compiled.own_far && compiled.secrets && !compiled.file && !compiled.own && !compiled.own_azure);
+    let part = r#"&[(Some(::marteko_server::Place::MartekoFar), ::marteko_server::Setting::Secret("shop")), (Some(::marteko_server::Place::MartekoFar), ::marteko_server::Setting::Is("https://shopdata.example.com?app=1"))]"#;
     assert!(compiled.rust.contains(part), "{}", compiled.rust);
 
     // Without a place it is a file.

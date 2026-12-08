@@ -7,7 +7,7 @@ show
         use Menu
         article
             title "MartekoDB"
-            paragraph "The database of Marteko itself. It lives inside your server, so there is nothing to install." with class "lead"
+            paragraph "The database of Marteko itself. It lives inside your server, so there is nothing to install. It can also be a server of its own." with class "lead"
             section with class "files"
                 code with file "shop.mko"
                     server Shop
@@ -63,6 +63,19 @@ show
                 item "What one copy stores, the others show within about a second."
                 item "When Azure does not answer, visitors can still read. Storing gives an error, until it works again."
                 item "Give the managed identity of your server the role Storage Blob Data Contributor."
+            heading "As a server of its own"
+            paragraph "When more apps use the same data, start MartekoDB as a server. Your app only needs another line in app.settings."
+            pre "database ShopData = marteko secret \"shop-database\"" with class "mk-code", tabindex "0"
+            paragraph "People can ask it too, in the same language. This goes to /ask over HTTP, and JSON comes back."
+            pre "\{ \"ask\": \"from pens\\nwhere colour is wanted\", \"with\": \{ \"wanted\": \"red\" \} \}" with class "mk-code", tabindex "0"
+            paragraph "You say who can do what. What is not there is not allowed."
+            pre "user Website\n    identity: \"object id in Azure\"\n    can read pens, orders\n    can add orders\n    can change lists\n\nuser Boss\n    key\n    can read everything" with class "mk-code", tabindex "0"
+            list
+                item "In Azure, the managed identity of your app logs in. There is no password."
+                item "Elsewhere, the server makes a key. You see it once."
+                item "When you take a right away, that counts at once."
+                item "In a short run on one computer, with 64 visitors, an app found 152,707 notes each second and stored 131,934. Over a real network it is slower."
+                item "Run one copy of it, with a web server in front for HTTPS."
             heading "When to choose it"
             table
                 thead
@@ -86,8 +99,11 @@ show
                         th "Many copies of the server that store all day" with scope "row"
                         td "Postgres or SQL Server"
                     tr
-                        th "Other programs must read the data too" with scope "row"
-                        td "Postgres, SQL Server or MongoDB"
+                        th "More apps with the same data" with scope "row"
+                        td "MartekoDB as a server"
+                    tr
+                        th "Tools for SQL must read the data too" with scope "row"
+                        td "Postgres or SQL Server"
                     tr
                         th "Data that you cannot lose" with scope "row"
                         td "Not MartekoDB yet"

@@ -12,17 +12,15 @@ use marteko::json::{self, Json};
 
 use crate::link::Done;
 use crate::log::{Level, log};
-use crate::question::{ColumnKind, Value, What};
+use crate::question::{ColumnKind, Most, Value, What};
 
-use super::host::{Asked, HIDDEN, Host, No, Seen, allowed, in_unit, planned, reads, wrong};
+use super::host::{Asked, HIDDEN, Host, No, Seen, Show, allowed, in_unit, planned, reads, wrong};
 use super::plan::{Plan, Row};
 use super::query::Query;
 use super::state::State;
 use super::users::{self, User};
 use super::view::View;
 use super::{Connection, Store, wire};
-
-type Named<'a> = Vec<(&'a str, ColumnKind)>;
 
 impl Host {
     /// The lists that someone can do something with.
@@ -79,29 +77,40 @@ impl Host {
             return Ok("{\"removed\":1}".into());
         }
         let lists = self.seen(user);
-        let Asked { query, values } = (self.words)(words, with, &lists).map_err(wrong)?;
+        let Asked { query, values, show } = (self.words)(words, with, &lists).map_err(wrong)?;
         allowed(user, query.what, &query.list)?;
         let list = lists.iter().find(|l| l.name == query.list).ok_or_else(|| wrong(format!("there is no list `{}`", query.list)))?;
-        let answer = self.do_it(&self.store(), &query, &values, list)?;
+        let answer = self.do_it(&self.store(), &query, &values, &show, list)?;
         if !reads(query.what) {
-            let words = words.lines().map(str::trim).collect::<Vec<_>>().join("; ");
-            log(Level::Info, format_args!("{}: {words}", user.name), &[name]);
+            log(Level::Info, format_args!("{}: {}", user.name, without_texts(words)), &[name]);
         }
         Ok(answer)
     }
 
-    fn do_it(&self, store: &Arc<Store>, query: &Query, values: &[Value], list: &Seen) -> Result<String, No> {
+    fn do_it(&self, store: &Arc<Store>, query: &Query, values: &[Value], show: &Show, list: &Seen) -> Result<String, No> {
         let find = |state: &State| -> Done<Rc<Plan>> {
             let plan = planned(state, query)?;
             plan.fits(values)?;
             Ok(plan)
         };
-        let named = |name| (name, list.fields.iter().find(|(n, ..)| n == name).map_or(ColumnKind::Whole, |(_, kind, _)| *kind));
-        let rows = |names: Named| {
+        let kind = |name: &String| list.fields.iter().find(|(n, ..)| n == name).map_or(ColumnKind::Whole, |(_, kind, _)| *kind);
+        // Every row starts with an id, or with what is the same in a group and how many there are.
+        let rows = |first: &[ColumnKind], others: &[String]| {
+            let kinds: Vec<ColumnKind> = first.iter().copied().chain(others.iter().map(kind)).collect();
             let mut out = String::from("[");
-            Connection::new(store).ask_with(find, values, |row| item(&mut out, row, &names))?;
+            Connection::new(store).ask_with(find, values, |row| {
+                if out.len() > 1 {
+                    out.push(',');
+                }
+                item(&mut out, row, show, &kinds);
+            })?;
             out.push(']');
-            Ok(out)
+            // `find` gives the item itself, or nothing.
+            Ok(match query.most {
+                Most::One if out == "[]" => "null".into(),
+                Most::One => out[1..out.len() - 1].to_string(),
+                _ => out,
+            })
         };
         let one = |show: fn(i64) -> String| {
             let mut out = String::new();
@@ -109,8 +118,8 @@ impl Host {
             Ok(out)
         };
         match query.what {
-            What::Items => rows([named("id")].into_iter().chain(query.columns.iter().map(|n| named(n))).collect()),
-            What::Groups => rows([named(&query.by), ("count", ColumnKind::Whole)].into_iter().chain(query.sums.iter().map(|n| named(n))).collect()),
+            What::Items => rows(&[ColumnKind::Whole], &query.columns),
+            What::Groups => rows(&[kind(&query.by), ColumnKind::Whole], &query.sums),
             What::Count => one(|n| n.to_string()),
             What::Any => one(|n| (n != 0).to_string()),
             What::Add => {
@@ -136,23 +145,61 @@ fn may_change_users(user: &User) -> Result<(), No> {
     if user.rights.users { Ok(()) } else { Err(No(403, format!("`{}` cannot do this: it needs the right `can change users`", user.name))) }
 }
 
-/// Adds one item as JSON. A password is never in it.
-fn item(out: &mut String, row: &Row, names: &[(&str, ColumnKind)]) {
-    out.push_str(if out.ends_with('}') { ",{" } else { "{" });
-    for (i, (name, kind)) in names.iter().enumerate().filter(|(_, (_, kind))| *kind != ColumnKind::Password) {
-        if !out.ends_with('{') {
-            out.push(',');
+/// The question on one line, for the log. What someone stores is not for the log: it can be a
+/// password, or about a person.
+fn without_texts(words: &str) -> String {
+    let mut out = String::new();
+    let (mut text, mut escaped) = (false, false);
+    for c in words.chars() {
+        match c {
+            '\n' => {
+                text = false;
+                out.truncate(out.trim_end().len());
+                out.push_str("; ");
+            }
+            '"' if !escaped => {
+                text = !text;
+                out.push_str(if text { "\"..." } else { "\"" });
+            }
+            _ if text => {}
+            ' ' if out.ends_with(' ') => {}
+            c if c.is_control() => {}
+            _ => out.push(c),
         }
-        _ = write!(out, "{}:", Json::from(*name));
-        _ = match row.view(i) {
+        escaped = text && c == '\\' && !escaped;
+    }
+    out
+}
+
+#[test]
+fn texts_stay_out_of_the_log() {
+    let words = "from pens\r\n  where colour is \"re\\\"d\"\n    set price to 0, note to \"\"";
+    assert_eq!(without_texts(words), "from pens; where colour is \"...\"; set price to 0, note to \"...\"");
+}
+
+/// Adds one row as JSON.
+fn item(out: &mut String, row: &Row, show: &Show, kinds: &[ColumnKind]) {
+    let value = |at: usize, out: &mut String| {
+        _ = match row.view(at) {
+            // Nobody has to see it, also when it is unreadable.
+            _ if kinds[at] == ColumnKind::Password => write!(out, "null"),
             View::Null => write!(out, "null"),
             View::Whole(n) => write!(out, "{n}"),
             View::Real(n) => write!(out, "{}", Json::Number(n)),
             View::Boolean(b) => write!(out, "{b}"),
             // It is JSON already.
-            View::Text(text) if matches!(kind, ColumnKind::List | ColumnKind::Type) && json::parse(text).is_ok() => write!(out, "{text}"),
+            View::Text(text) if matches!(kinds[at], ColumnKind::List | ColumnKind::Type) && json::parse(text).is_ok() => write!(out, "{text}"),
             View::Text(text) => write!(out, "{}", Json::from(text)),
         };
+    };
+    match show {
+        Show::One(at) => value(*at, out),
+        Show::Fields(fields) => {
+            for (i, (name, at)) in fields.iter().enumerate() {
+                _ = write!(out, "{}{}:", if i == 0 { '{' } else { ',' }, Json::from(name.as_str()));
+                value(*at, out);
+            }
+            out.push('}');
+        }
     }
-    out.push('}');
 }

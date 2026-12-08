@@ -9,7 +9,8 @@
 //! like a small container in the cloud.
 //! `DATABASE=postgres`, `"sql server"` or `mongodb`, with an `ADDRESS` as .NET writes it, measures
 //! the database tasks there. It makes the databases `bench_marteko` and `bench_dotnet` again.
-//! `DATABASE=marteko` measures MartekoDB, against SQLite in .NET.
+//! `DATABASE=marteko` measures MartekoDB, against SQLite in .NET. `DATABASE="marteko server"` has
+//! it as a server of its own, on this computer.
 
 mod graphs;
 
@@ -55,10 +56,11 @@ fn run() -> Result<(), String> {
     // With names after it, only those: `marteko-bench-server db one`.
     let wanted: Vec<String> = std::env::args().skip(1).collect();
     let mut wanted = wanted.join(" ");
-    let own = std::env::var("DATABASE").is_ok_and(|kind| kind == "marteko");
-    let place = if own { None } else { Elsewhere::find()? };
+    let own = std::env::var("DATABASE").ok().filter(|kind| kind.starts_with("marteko"));
+    let own = own.as_deref();
+    let place = if own.is_some() { None } else { Elsewhere::find()? };
     let system = if cfg!(windows) { "" } else { "-linux" };
-    let kind = if own { Some("marteko") } else { place.as_ref().map(|p| p.kind.as_str()) };
+    let kind = own.or(place.as_ref().map(|p| p.kind.as_str()));
     let of = kind.map(|k| format!("-{}", k.replace(' ', "-"))).unwrap_or_default();
     let (results, pictures) = (here.join(format!("results{system}{of}.csv")), here.join("graphs"));
     if wanted == "graphs" {
@@ -92,6 +94,16 @@ fn run() -> Result<(), String> {
         }
         place.tell(&mut second, DATABASES[1]);
     }
+    let _database = match own {
+        Some("marteko server") => {
+            let (database, address) = start_martekodb(here, &data.join("martekodb"))?;
+            for server in [&mut first, &mut other] {
+                server.env("BenchData__address", &address);
+            }
+            Some(database)
+        }
+        _ => None,
+    };
     // The one that both ask something, in its own folder.
     let far = data.join("far");
     std::fs::create_dir_all(&far).map_err(|e| e.to_string())?;
@@ -126,7 +138,9 @@ fn run() -> Result<(), String> {
         let request = request(method, path, body);
         let answers: Vec<(u16, String)> =
             servers.iter().map(|s| s.ask(&request).map_err(|e| format!("{}, `{name}`: {e}", s.name))).collect::<Result<_, _>>()?;
-        if answers[0].0 != 200 || answers[0] != answers[1] {
+        // A server gives out the ids before they are used, so some are never there.
+        let skips = own == Some("marteko server") && method == "POST";
+        if answers[0].0 != 200 || (answers[0] != answers[1] && !skips) {
             return Err(format!("`{name}` gives different answers: {answers:?}"));
         }
         for s in &servers {
@@ -195,6 +209,22 @@ fn run() -> Result<(), String> {
     }
     println!("\n  The best of {rounds} rounds. The waiting time is in microseconds, and so is\n  the work: the processor time of Marteko / .NET for one request.\n");
     Ok(())
+}
+
+/// MartekoDB as a server, and its address with the key in it.
+fn start_martekodb(here: &Path, data: &Path) -> Result<(Server, String), String> {
+    let root = here.parent().unwrap();
+    build(Command::new("cargo").args(["build", "--profile", "server", "-p", "martekodb"]).current_dir(root))?;
+    let program = || {
+        let mut command = Command::new(root.join("target/server").join(format!("martekodb{}", std::env::consts::EXE_SUFFIX)));
+        command.env("MARTEKO_DATA", data).env("PORT", "8195").env("MARTEKO_LOG", "warning");
+        command
+    };
+    std::fs::create_dir_all(data).map_err(|e| e.to_string())?;
+    let out = program().args(["new", "key"]).output().map_err(|e| e.to_string())?;
+    let out = String::from_utf8_lossy(&out.stdout).into_owned();
+    let key = out.lines().find(|l| l.starts_with("mko_")).ok_or("MartekoDB gives no key")?;
+    Ok((Server::start("MartekoDB", &mut program(), 8195)?, format!("http://key:{key}@127.0.0.1:8195")))
 }
 
 /// For Marteko and for .NET.
@@ -304,9 +334,11 @@ fn build_marteko(here: &Path, dir: &Path, kind: Option<&str>) -> Result<std::pat
     let mut files = vec![read("server.mko")?, read("items.mko")?, read("shop.mko")?];
     let mut more = "";
     if let Some(kind) = kind {
-        files.push(("app.settings".into(), format!("database BenchData = {kind}\n")));
+        let place = if kind == "marteko server" { "marteko secret \"bench\"" } else { kind };
+        files.push(("app.settings".into(), format!("database BenchData = {place}\n")));
         more = match kind {
             "marteko" => ", \"own\"",
+            "marteko server" => ", \"own-far\", \"secrets\"",
             "postgres" => ", \"postgres\"",
             "mongodb" => ", \"mongodb\"",
             _ => ", \"sqlserver\"",
@@ -392,7 +424,7 @@ impl Server {
             .spawn()
             .map_err(|e| format!("{name} does not start: {e}"))?;
         let mut server = Server { name, child, port, started: Duration::ZERO };
-        let hello = request("GET", "/hello", "");
+        let hello = request("GET", if name == "MartekoDB" { "/health" } else { "/hello" }, "");
         // Windows needs half a second to say that nobody listens: do not wait for it.
         let at = SocketAddr::from(([127, 0, 0, 1], port));
         let open = || TcpStream::connect_timeout(&at, Duration::from_millis(5)).is_ok();

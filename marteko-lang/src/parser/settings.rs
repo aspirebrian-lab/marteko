@@ -62,6 +62,8 @@ pub enum DatabaseKind {
     Marteko,
     /// The same, in Azure Blob Storage.
     MartekoAzure,
+    /// A server of its own, for more apps.
+    MartekoFar,
 }
 
 /// `settings Mail`. Its fields are also a `type`, in `Program::types`.
@@ -272,8 +274,8 @@ fn parse_place_of(lines: &[Line], i: &mut usize, environments: &[(String, Token)
 const SQLITE: &str = "sqlite";
 const FAR: &str = "postgres secret \"shop-database\"";
 
-/// `sqlite`, `postgres secret "shop-database"` or `marteko azure "https://..."`. There are more
-/// kinds than these.
+/// `sqlite`, `postgres secret "shop-database"`, `marteko azure "https://..."` or
+/// `marteko "https://..."`. There are more kinds than these.
 fn parse_place(c: &mut Cursor) -> Result<PlaceDef, Error> {
     let kind = match c.peek().and_then(Token::word) {
         Some("sqlite") => DatabaseKind::Sqlite,
@@ -304,6 +306,10 @@ fn parse_place(c: &mut Cursor) -> Result<PlaceDef, Error> {
     if kind == DatabaseKind::Sqlite {
         return Err(c.error("SQLite has no address")
             .help("it is a file, in the folder that MARTEKO_DATA names; write only `sqlite`"));
+    }
+    if kind == DatabaseKind::Marteko && c.peek().is_some_and(|t| t.is("secret") || matches!(t.tok, Tok::Str(_))) {
+        let address = Some(parse_far(c)?);
+        return Ok(PlaceDef { kind: DatabaseKind::MartekoFar, address, memory: None });
     }
     if kind == DatabaseKind::Marteko {
         let address = Some(parse_cloud(c)?);
@@ -379,7 +385,7 @@ fn parse_cloud(c: &mut Cursor) -> Result<SettingValue, Error> {
         let other = c.peek().and_then(Token::word).is_some_and(|w| ["aws", "s3", "google", "gcp"].contains(&w));
         return Err(match other {
             true => c.error("Marteko keeps its own database in a folder or in Azure only, for now").help(EXAMPLE),
-            false => c.error("expected `azure` or nothing here").help(format!("only `marteko` is a folder on this computer; for the cloud, {EXAMPLE}")),
+            false => c.error("expected `azure`, an address or nothing here").help(format!("only `marteko` is a folder on this computer; for a server of its own, write its address in quotes; for the cloud, {EXAMPLE}")),
         });
     }
     let Some(tok) = c.peek().cloned() else {
@@ -395,6 +401,29 @@ fn parse_cloud(c: &mut Cursor) -> Result<SettingValue, Error> {
         let rest = address.strip_prefix("https://").or_else(|| address.strip_prefix("http://")).unwrap_or("");
         if rest.split('/').filter(|p| !p.is_empty()).count() < 2 || address.contains('?') {
             return Err(tok_error(&tok, "this is not the address of a container").help(EXAMPLE));
+        }
+    }
+    Ok(value)
+}
+
+/// `"https://shopdata.example.com?app=..."`, or `secret "shop-database"`
+fn parse_far(c: &mut Cursor) -> Result<SettingValue, Error> {
+    let tok = c.peek().cloned().expect("there is an address");
+    let value = parse_value(c, "Text")?;
+    if let SettingValue::Is(address) = &value {
+        if has_password(address) {
+            return Err(tok_error(&tok, "there is a key in this address, and others can read this file")
+                .help(format!("put the address in the vault, and its name here: `marteko secret \"shop-database\"`; for your own computer, put it in {LOCAL_FILE}: the name of the database, and below it `address = \"...\"`")));
+        }
+        if address.contains(".blob.core.windows.net") {
+            return Err(tok_error(&tok, "this is a container in Azure Blob Storage, and not a server").help("write `azure` before it: `marteko azure \"https://...\"`"));
+        }
+        if !address.starts_with("https://") && !address.starts_with("http://") {
+            return Err(tok_error(&tok, "this is not the address of a MartekoDB server").help("it looks like \"https://shopdata.example.com?app=...\""));
+        }
+        if !address.contains("?app=") && !address.contains("&app=") {
+            return Err(tok_error(&tok, "this does not say how the app logs in")
+                .help("in Azure: put `?app=` behind it, with the id of the app registration of the database; elsewhere, the address has a key in it, so put it in the vault: `marteko secret \"shop-database\"`"));
         }
     }
     Ok(value)

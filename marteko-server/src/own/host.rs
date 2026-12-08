@@ -56,6 +56,17 @@ pub enum Home {
 pub struct Asked {
     pub query: Query,
     pub values: Vec<Value<'static>>,
+    pub show: Show,
+}
+
+/// What someone gets to see of each row: the places of some values in it. The id is 0, and then
+/// come the columns. For a group it is what is the same, how many there are, and the sums.
+#[derive(Debug, PartialEq)]
+pub enum Show {
+    /// An object, with these names.
+    Fields(Vec<(String, usize)>),
+    /// Only this value.
+    One(usize),
 }
 
 /// A list, as someone who asks something in words sees it.

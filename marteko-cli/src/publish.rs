@@ -3,10 +3,13 @@
 use std::path::Path;
 
 use crate::image::{DATA, Image, Wanted};
-use crate::linux::{self, ARM, X64};
+use crate::linux::{self, ARM, Processor, X64};
 use crate::registry::{self, Address};
 
 const HOW: &str = "Like this: marteko publish shop.mko\nOr send it at once: marteko publish shop.mko to shop.azurecr.io/shop:1";
+
+/// `marteko publish martekodb`: not a program of yours, but the database as a server.
+const OWN: &str = "martekodb";
 
 pub fn run(args: &[String]) -> Result<(), String> {
     let arm = args.iter().any(|a| a == "--arm");
@@ -24,6 +27,19 @@ pub fn run(args: &[String]) -> Result<(), String> {
     // Before the long work: a wrong address is known at once.
     let to = to.map(Address::read).transpose()?;
 
+    let processor = if arm { ARM } else { X64 };
+    if path == OWN && !Path::new(path).exists() {
+        let root = crate::new::framework_path().with_file_name(OWN);
+        let target = root.with_file_name("target");
+        let program = linux::build(&root, OWN, "server", &target, processor)?;
+        let made = Made { program: &program, short: OWN, server: true, dist: Path::new("dist"), work: &target };
+        if made.send(processor, to.as_ref())? {
+            println!("    docker run --rm -p 8080:8080 -v {OWN}:{DATA} {OWN}:latest\n");
+        }
+        println!("  The data is in {DATA}. Keep that folder on a disk that stays, or set MARTEKO_AZURE. Run one copy.");
+        return Ok(());
+    }
+
     let start = crate::lang::find_start(Path::new(path))?;
     let files = crate::lang::read_files(&start)?;
     let compiled = marteko_lang::compile_app(&files).map_err(|e| {
@@ -35,44 +51,21 @@ pub fn run(args: &[String]) -> Result<(), String> {
     }
 
     let project = crate::lang::make_project(&start, "-publish", &compiled)?;
-    let processor = if arm { ARM } else { X64 };
-    let program = linux::build(&project.dir, &project.name, &project.target, processor)?;
-    let program = std::fs::read(&program).map_err(|e| format!("Cannot read {}: {e}", program.display()))?;
-
+    let program = linux::build(&project.dir, &project.name, "release", &project.target, processor)?;
     let short = image_name(&start);
-    let name = to.as_ref().map_or(format!("{short}:latest"), Address::full);
-    let wanted = Wanted {
-        name: &name,
-        processor: processor.name,
-        environment: environment(compiled.server),
-        server: compiled.server,
-    };
-    let image = Image::new(&program, &wanted)?;
-    let file = image.file(&wanted)?;
     let dist = crate::lang::folder_of(&start).join("dist");
-    std::fs::create_dir_all(&dist).map_err(|e| format!("Cannot make {}: {e}", dist.display()))?;
-    let place = dist.join(format!("{short}.tar"));
-    std::fs::write(&place, &file).map_err(|e| format!("Cannot write {}: {e}", place.display()))?;
-    println!("  {}: {:.1} MB, for Linux ({})", place.display(), file.len() as f64 / 1e6, processor.name);
-
-    if let Some(to) = to {
-        println!("  Sending it to {}...", to.full());
-        registry::push(&image, &to, &project.dir)?;
-        println!("  It is there: {}", to.full());
-        println!("  Exactly this one: {}", image.manifest.digest);
-    } else {
-        println!("\n  Try it with Docker:");
-        println!("    docker load -i {}", place.display());
+    let made = Made { program: &program, short: &short, server: compiled.server, dist: &dist, work: &project.dir };
+    if made.send(processor, to.as_ref())? {
         let port = if compiled.server { " -p 8080:8080" } else { "" };
         let data = if compiled.file { format!(" -v {short}:{DATA}") } else { String::new() };
         let environment = if compiled.environment.is_some() { " -e MARTEKO_ENV=..." } else { "" };
-        println!("    docker run --rm{port}{data}{environment} {name}\n");
+        println!("    docker run --rm{port}{data}{environment} {short}:latest\n");
     }
     if compiled.environment.is_some() {
         println!("  It wants to know where it runs: set MARTEKO_ENV to a name from app.settings.");
     }
     if compiled.file {
-        let far = compiled.postgres || compiled.sqlserver || compiled.mongodb || compiled.own_azure;
+        let far = compiled.postgres || compiled.sqlserver || compiled.mongodb || compiled.own_azure || compiled.own_far;
         let when = match (far, compiled.own) {
             (false, _) => "The",
             (true, false) => "With sqlite, the",
@@ -81,6 +74,44 @@ pub fn run(args: &[String]) -> Result<(), String> {
         println!("  {when} database is in {DATA}. Keep that folder on a disk that stays, and run one copy.");
     }
     Ok(())
+}
+
+/// A program that is ready to go into an image.
+struct Made<'a> {
+    program: &'a Path,
+    short: &'a str,
+    server: bool,
+    /// Where the image goes.
+    dist: &'a Path,
+    /// A folder for what is needed on the way.
+    work: &'a Path,
+}
+
+impl Made<'_> {
+    /// Makes the image, and sends it. `true`: it stays here, and the next line says how to run it.
+    fn send(&self, processor: Processor, to: Option<&Address>) -> Result<bool, String> {
+        let Made { program, short, server, dist, work } = *self;
+        let program = std::fs::read(program).map_err(|e| format!("Cannot read {}: {e}", program.display()))?;
+        let name = to.map_or(format!("{short}:latest"), Address::full);
+        let wanted = Wanted { name: &name, processor: processor.name, environment: environment(server), server };
+        let image = Image::new(&program, &wanted)?;
+        let file = image.file(&wanted)?;
+        std::fs::create_dir_all(dist).map_err(|e| format!("Cannot make {}: {e}", dist.display()))?;
+        let place = dist.join(format!("{short}.tar"));
+        std::fs::write(&place, &file).map_err(|e| format!("Cannot write {}: {e}", place.display()))?;
+        println!("  {}: {:.1} MB, for Linux ({})", place.display(), file.len() as f64 / 1e6, processor.name);
+
+        if let Some(to) = to {
+            println!("  Sending it to {}...", to.full());
+            registry::push(&image, to, work)?;
+            println!("  It is there: {}", to.full());
+            println!("  Exactly this one: {}", image.manifest.digest);
+        } else {
+            println!("\n  Try it with Docker:");
+            println!("    docker load -i {}", place.display());
+        }
+        Ok(to.is_none())
+    }
 }
 
 /// What the program gets when nobody says otherwise.

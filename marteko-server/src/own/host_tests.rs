@@ -9,14 +9,17 @@ use std::sync::{Arc, Barrier};
 use crate::http::{Request, Response};
 use crate::question::{Column, ColumnKind, Question, Table, Value, What};
 
+use super::fake_azure::Azure;
 use super::far::{self, Connection};
-use super::host::{Asked, Home, Host};
+use super::host::{Asked, Home, Host, Show};
 use super::query::Query;
 use super::tests::{NOTES, ONLY_TEXT, TEXT, note_table};
 use super::wire;
 
 pub(crate) struct Server {
     folder: PathBuf,
+    /// Then the data is there, and not in the folder.
+    azure: Option<Arc<Azure>>,
     host: Option<Arc<Host>>,
     place: String,
     key: String,
@@ -25,18 +28,36 @@ pub(crate) struct Server {
 /// Every question is "everything in this list".
 fn words(words: &str, _: &[(String, marteko::json::Json)], lists: &[super::host::Seen]) -> Result<Asked, String> {
     let list = lists.iter().find(|l| l.name == words).ok_or("no")?;
-    let columns = list.fields.iter().map(|f| f.0.clone()).collect();
-    Ok(Asked { query: Query { columns, ..Query::new(What::Items, words) }, values: Vec::new() })
+    let columns: Vec<String> = list.fields.iter().map(|f| f.0.clone()).collect();
+    let show = Show::Fields([("id".into(), 0)].into_iter().chain(columns.iter().cloned().zip(1..)).collect());
+    Ok(Asked { query: Query { columns, ..Query::new(What::Items, words) }, values: Vec::new(), show })
 }
 
 impl Server {
     pub fn start() -> Server {
+        Server::start_in(None)
+    }
+
+    /// In a folder, and in Azure.
+    fn both() -> [Server; 2] {
+        [Server::start(), Server::start_in(Some(Azure::start()))]
+    }
+
+    fn open(&self) -> Host {
+        let home = match &self.azure {
+            Some(azure) => Home::Azure(azure.address()),
+            None => Home::Folder(self.folder.clone(), None),
+        };
+        Host::open(home, words, None).unwrap()
+    }
+
+    fn start_in(azure: Option<Arc<Azure>>) -> Server {
         static NEXT: AtomicUsize = AtomicUsize::new(0);
         let next = NEXT.fetch_add(1, Ordering::Relaxed);
         let folder = std::env::temp_dir().join(format!("marteko-host-{}-{next}", std::process::id()));
-        let host = Host::open(Home::Folder(folder.clone(), None), words, None).unwrap();
-        let key = host.owner(None, false).unwrap().unwrap();
-        let mut server = Server { folder, host: None, place: String::new(), key };
+        let mut server = Server { folder, azure, host: None, place: String::new(), key: String::new() };
+        let host = server.open();
+        server.key = host.owner(None, false).unwrap().unwrap();
         server.listen(host);
         server
     }
@@ -57,7 +78,7 @@ impl Server {
 
     fn restart(&mut self) {
         self.host = None;
-        let host = Host::open(Home::Folder(self.folder.clone(), None), words, None).unwrap();
+        let host = self.open();
         assert_eq!(host.owner(None, false), Ok(None));
         self.listen(host);
     }
@@ -237,7 +258,10 @@ fn more_apps_with_their_own_fields() {
 
 #[test]
 fn a_unit_sees_one_moment() {
-    let server = Server::start();
+    Server::both().into_iter().for_each(a_unit_sees_one_moment_in);
+}
+
+fn a_unit_sees_one_moment_in(server: Server) {
     let app = server.app(&server.key);
     app.lists(&NOTES, Some(&Connection::collecting(&app))).unwrap();
     let other = &mut Connection::new(&app);
@@ -275,7 +299,10 @@ fn a_unit_sees_one_moment() {
 
 #[test]
 fn a_unit_never_happens_twice() {
-    let mut server = Server::start();
+    Server::both().into_iter().for_each(a_unit_never_happens_twice_in);
+}
+
+fn a_unit_never_happens_twice_in(mut server: Server) {
     let app = server.app(&server.key);
     app.lists(&NOTES, Some(&Connection::collecting(&app))).unwrap();
     let body = |number: u64, again: bool| {
@@ -352,7 +379,10 @@ fn anything_can_come_in() {
 
 #[test]
 fn lists_change_while_others_work() {
-    let server = Server::start();
+    Server::both().into_iter().for_each(lists_change_while_others_work_in);
+}
+
+fn lists_change_while_others_work_in(server: Server) {
     let app = server.app(&server.key);
     app.lists(&NOTES, Some(&Connection::collecting(&app))).unwrap();
     let go = Barrier::new(5);

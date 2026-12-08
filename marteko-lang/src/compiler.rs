@@ -401,6 +401,8 @@ pub struct Compiled {
     pub own: bool,
     /// The same, in Azure.
     pub own_azure: bool,
+    /// MartekoDB as a server of its own.
+    pub own_far: bool,
     /// The server has secrets in a vault: the same, with another feature.
     pub secrets: bool,
     /// The server asks other servers something: another feature.
@@ -745,6 +747,7 @@ fn compile_with(c: &mut Compiler, programs: &[(String, Program)]) -> Result<Comp
             mongodb: false,
             own: false,
             own_azure: false,
+            own_far: false,
             secrets: false,
             outside: false,
             environment: None,
@@ -779,6 +782,7 @@ fn compile_with(c: &mut Compiler, programs: &[(String, Program)]) -> Result<Comp
             mongodb: !c.testing && c.has_kind(DatabaseKind::MongoDb),
             own: !c.testing && c.has_kind(DatabaseKind::Marteko),
             own_azure: !c.testing && c.has_kind(DatabaseKind::MartekoAzure),
+            own_far: !c.testing && c.has_kind(DatabaseKind::MartekoFar),
             secrets: c.has_secrets(),
             outside: c.goes_outside,
             environment: c.settings.as_ref().and_then(|s| Some(s.environments.first()?.0.clone())),
@@ -804,6 +808,7 @@ fn compile_with(c: &mut Compiler, programs: &[(String, Program)]) -> Result<Comp
         mongodb: false,
         own: false,
         own_azure: false,
+        own_far: false,
         secrets: false,
         outside: false,
         environment: None,

@@ -141,7 +141,7 @@ pub use link::Row;
 #[cfg(feature = "own-server")]
 pub mod martekodb {
     pub use crate::http::{allow_body, listen};
-    pub use crate::own::host::{Asked, Home, Host, Seen, Words};
+    pub use crate::own::host::{Asked, Home, Host, Seen, Show, Words};
     pub use crate::own::query::{Query, Term, Want};
     pub use crate::own::wire::kind_name;
 }

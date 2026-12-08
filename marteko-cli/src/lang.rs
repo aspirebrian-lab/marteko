@@ -370,6 +370,7 @@ pub fn make_project(
                 ("mongodb", compiled.mongodb),
                 ("own", compiled.own),
                 ("own-azure", compiled.own_azure),
+                ("own-far", compiled.own_far),
                 ("secrets", compiled.secrets),
                 ("outside", compiled.outside),
                 ("telemetry", telemetry),

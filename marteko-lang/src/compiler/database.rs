@@ -391,8 +391,8 @@ impl Compiler {
 
     /// Is the database on another computer, in some environment?
     pub(super) fn is_far(&self) -> bool {
-        use DatabaseKind::{MartekoAzure, MongoDb, Postgres, SqlServer};
-        [Postgres, SqlServer, MongoDb, MartekoAzure].into_iter().any(|k| self.has_kind(k))
+        use DatabaseKind::{MartekoAzure, MartekoFar, MongoDb, Postgres, SqlServer};
+        [Postgres, SqlServer, MongoDb, MartekoAzure, MartekoFar].into_iter().any(|k| self.has_kind(k))
     }
 
     /// Does app.settings say where the database is?

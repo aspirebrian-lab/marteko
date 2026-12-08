@@ -34,7 +34,7 @@ pub const ARM: Processor =
     Processor { name: "arm64", rust: "aarch64-unknown-linux-musl", zig: "aarch64-linux-musl" };
 
 /// Builds the Rust project in `project`, and gives the place of the program.
-pub fn build(project: &Path, name: &str, target: &Path, to: Processor) -> Result<PathBuf, String> {
+pub fn build(project: &Path, name: &str, profile: &str, target: &Path, to: Processor) -> Result<PathBuf, String> {
     add_rust(to)?;
     let home = home()?;
     let zig = match std::env::var_os(ZIG_PATH) {
@@ -46,7 +46,7 @@ pub fn build(project: &Path, name: &str, target: &Path, to: Processor) -> Result
     let for_c = to.rust.replace('-', "_");
     println!("  Building for Linux. The first time takes a few minutes...");
     let status = Command::new("cargo")
-        .args(["build", "--release", "--quiet", "--target", to.rust, "--manifest-path"])
+        .args(["build", "--profile", profile, "--quiet", "--target", to.rust, "--manifest-path"])
         .arg(project.join("Cargo.toml"))
         .env("CARGO_TARGET_DIR", target)
         // It comes with Rust. The linker of this computer only knows its own system.
@@ -60,7 +60,7 @@ pub fn build(project: &Path, name: &str, target: &Path, to: Processor) -> Result
     if !status.success() {
         return Err("The program could not be built for Linux. If Rust reported a problem in main.rs, that is a bug in Marteko itself: please share it.".into());
     }
-    Ok(target.join(to.rust).join("release").join(name))
+    Ok(target.join(to.rust).join(profile).join(name))
 }
 
 /// Rust needs its own library for the other system, once.
