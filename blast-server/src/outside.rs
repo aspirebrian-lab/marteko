@@ -46,11 +46,11 @@ impl Call<'_> {
         let came = self.run()?;
         let json = if matches!(schema, Schema::Text) && !came.json {
             // A page or a plain text is a Text too.
-            Json::from(came.text.as_str())
-        } else if came.text.trim().is_empty() {
+            Json::from(&*came.text())
+        } else if came.text().trim().is_empty() {
             return Err(format!("{name} gives nothing back, and {} is needed", schema.a()));
         } else {
-            parse(&came.text).map_err(|e| format!("{name} gives something that is not JSON: {e}"))?
+            parse(&came.text()).map_err(|e| format!("{name} gives something that is not JSON: {e}"))?
         };
         fits(types, &json, schema, "")
             .map_err(|e| format!("{name} gives something else than expected: {e}"))?;
@@ -167,7 +167,7 @@ fn known(kind: ErrorKind) -> bool {
 
 /// What the other server says about a problem. They all do it in their own way.
 fn why(came: &Came) -> Option<String> {
-    let json = parse(&came.text).ok()?;
+    let json = parse(&came.text()).ok()?;
     let error = json.get("error");
     let places = [error.get("message"), error, json.get("message"), json.get("detail"), json.get("title")];
     let said = places.into_iter().find_map(|p| p.as_str())?;

@@ -131,19 +131,19 @@ pub(crate) fn elsewhere<T: Send>(work: impl FnOnce() -> T + Send) -> T {
 }
 
 /// Lets a fiber wait until another thread rings.
-#[cfg(feature = "far")]
+#[cfg(feature = "bell")]
 pub(crate) struct Bell {
     op: Op,
     thread: u32,
 }
 
 // SAFETY: only the thread that made it uses `op`. The others only tell that thread to do so.
-#[cfg(feature = "far")]
+#[cfg(feature = "bell")]
 unsafe impl Send for Bell {}
-#[cfg(feature = "far")]
+#[cfg(feature = "bell")]
 unsafe impl Sync for Bell {}
 
-#[cfg(feature = "far")]
+#[cfg(feature = "bell")]
 impl Bell {
     /// For this thread.
     pub(crate) fn new() -> Bell {

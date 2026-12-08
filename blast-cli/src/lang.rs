@@ -317,6 +317,8 @@ pub fn make_project(
                 ("postgres", compiled.postgres),
                 ("sqlserver", compiled.sqlserver),
                 ("mongodb", compiled.mongodb),
+                ("own", compiled.own),
+                ("own-azure", compiled.own_azure),
                 ("secrets", compiled.secrets),
                 ("outside", compiled.outside),
                 ("telemetry", telemetry),

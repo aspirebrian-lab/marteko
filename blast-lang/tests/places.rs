@@ -41,9 +41,17 @@ fn rules() {
     says(place("mysql"), "BLAST does not know mysql yet");
     says(place("mongodbb"), "did you mean `mongodb`?");
     says(place("sql"), "write `sql server`, also for Azure SQL");
-    says(place("5"), "it can be `sqlite`, `postgres`, `sql server` or `mongodb`");
+    says(place("5"), "it can be `sqlite`, `postgres`, `sql server`, `mongodb` or `blast`");
     says(place("sqlite \"shop.db\""), "SQLite has no address");
     says(place("postgres 5"), "this is not a Text");
+    says(place("blastt"), "did you mean `blast`?");
+    says(place("blast \"shop.data\""), "expected `azure` or nothing here");
+    says(place("blast s3 \"https://a.s3.amazonaws.com\""), "in a folder or in Azure only, for now");
+    says(place("blast azure"), "expected the address here");
+    says(place("blast azure \"https://shop.blob.core.windows.net\""), "this is not the address of a container");
+    let key = place("blast azure \"https://shop.blob.core.windows.net/data?sv=1&sig=hunter2\"");
+    says(key.clone(), "there is a key in this address");
+    assert!(!key.contains("hunter2"), "{key}");
     says(place("postgres secret \"a_b\""), "this cannot be the name of a secret");
     for address in ["postgres://me:hunter2@host/shop", "Server=a;User Id=me;Password=hunter2", "Server=a;PWD = x", "mongodb+srv://me:hunter2@a.mongodb.net/shop"] {
         let said = place(&format!("postgres \"{address}\""));
@@ -87,6 +95,13 @@ fn every_environment_has_its_own_place() {
     let compiled = blast_lang::compile_app(&files(&[("app.blast", APP), ("app.settings", "database ShopData = mongodb\n")])).unwrap();
     assert!(compiled.mongodb && compiled.rust.contains("::blast_server::Place::MongoDb"));
 
+    // BLAST's own, here and in the cloud.
+    let own = "environments: dev, tst, prd\ndatabase ShopData\n    dev = blast\n    tst = blast azure secret \"shop\"\n    prd = blast azure \"https://shop.blob.core.windows.net/data\"\n";
+    let compiled = blast_lang::compile_app(&files(&[("app.blast", APP), ("app.settings", own)])).unwrap();
+    assert!(compiled.file && compiled.own && compiled.own_azure && compiled.secrets);
+    let part = r#"&[(Some(::blast_server::Place::Blast), ::blast_server::Setting::Is("")), (Some(::blast_server::Place::BlastAzure), ::blast_server::Setting::Secret("shop")), (Some(::blast_server::Place::BlastAzure), ::blast_server::Setting::Is("https://shop.blob.core.windows.net/data"))]"#;
+    assert!(compiled.rust.contains(part), "{}", compiled.rust);
+
     // Without a place it is a file.
     let compiled = blast_lang::compile_app(&files(&[("app.blast", APP)])).unwrap();
     assert!(compiled.file && !compiled.postgres && !compiled.sqlserver);
@@ -111,6 +126,8 @@ fn memory_and_a_far_database() {
     };
     assert_eq!(begins("database ShopData = sqlite\n"), (1, 0));
     assert_eq!(begins("database ShopData = postgres\n"), (0, 1));
+    assert_eq!(begins("database ShopData = blast\n"), (1, 0));
+    assert_eq!(begins("database ShopData = blast azure\"https://a.net/b\"\n"), (0, 1));
 
     let locked = COUNTER.replace("keep:", "uses: ShopData\nkeep:").replace("size + 1", "count of pens");
     let list = |settings: &'static str| [("app.blast", both.clone()), ("counter.blast", locked.clone()), ("app.settings", settings.to_string())];
@@ -157,12 +174,15 @@ fn lists_where_units_search() {
     assert!(rust.contains("searched: true"));
 }
 
-/// Many visitors at once, in a real database. `BLAST_TEST_POSTGRES`,
-/// `BLAST_TEST_SQLSERVER` and `BLAST_TEST_MONGODB` say where it is.
+/// In a real database. `BLAST_TEST_POSTGRES`, `BLAST_TEST_SQLSERVER` and `BLAST_TEST_MONGODB`
+/// say where it is.
 fn in_a_real_one(kind: &str, outside: &str) {
-    let Ok(address) = std::env::var(outside) else {
-        return;
-    };
+    if let Ok(address) = std::env::var(outside) {
+        many_visitors(kind, Some(&address));
+    }
+}
+
+fn many_visitors(kind: &str, address: Option<&str>) {
     let pens = format!("pens_{}", std::process::id());
     let code = "answer post \"/sell/{wanted}\"
 input: Text wanted
@@ -196,14 +216,18 @@ returns: List of Pen
     let code = format!("{APP}{code}").replace("pens", &pens).replace(&format!("/{pens}"), "/pens");
     let settings = format!("database ShopData = {kind}\n");
     let exe = Running::build(&kind.replace(' ', "-"), &files(&[("app.blast", &code), ("app.settings", &settings)]));
-    let data = std::env::temp_dir();
+    let data = std::env::temp_dir().join(format!("blast-places-{pens}"));
+    std::fs::create_dir_all(&data).unwrap();
 
     // Without an address it says what is missing.
-    let out = Command::new(&exe).env_remove("ShopData__address").output().unwrap();
-    let said = String::from_utf8(out.stderr).unwrap();
-    assert!(said.contains("address of ShopData") && said.contains("ShopData__address"), "{said}");
+    if address.is_some() {
+        let out = Command::new(&exe).env_remove("ShopData__address").output().unwrap();
+        let said = String::from_utf8(out.stderr).unwrap();
+        assert!(said.contains("address of ShopData") && said.contains("ShopData__address"), "{said}");
+    }
 
-    let server = Running::launch_with(&exe, &data, &[("ShopData__address", &address)]);
+    let outside: Vec<(&str, &str)> = address.iter().map(|a| ("ShopData__address", *a)).collect();
+    let server = Running::launch_with(&exe, &data, &outside);
     std::thread::scope(|s| {
         for _ in 0..8 {
             s.spawn(|| {
@@ -217,11 +241,16 @@ returns: List of Pen
     assert!(server.ask("POST", "/break", "").starts_with("500 "));
     drop(server);
 
-    let server = Running::launch_with(&exe, &data, &[("ShopData__address", &address)]);
+    let server = Running::launch_with(&exe, &data, &outside);
     let all = server.ask("GET", "/pens", "");
     assert_eq!((all.matches("\"sold\":80").count(), all.matches("\"id\"").count()), (2, 2), "{all}");
     assert!(server.ask("GET", "/big?size=80", "").find("red") < server.ask("GET", "/big?size=80", "").find("blue"));
     assert_eq!(server.ask("GET", "/big?size=81", ""), "200 []");
+}
+
+#[test]
+fn in_blast_itself() {
+    many_visitors("blast", None);
 }
 
 #[test]

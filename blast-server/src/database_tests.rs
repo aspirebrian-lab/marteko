@@ -60,6 +60,10 @@ enum Temp {
     File(PathBuf),
     #[cfg(feature = "far")]
     Far(crate::place::Address, crate::sql::Dialect),
+    #[cfg(feature = "own")]
+    Own(PathBuf),
+    #[cfg(feature = "own-azure")]
+    Azure(std::sync::Arc<crate::own::fake_azure::Azure>),
 }
 
 fn next() -> usize {
@@ -77,8 +81,17 @@ impl Temp {
             Temp::File(file) => Database::open_file(file.to_str().unwrap(), tables),
             #[cfg(feature = "far")]
             Temp::Far(address, dialect) => Database::open_far(address.clone(), *dialect, tables),
+            #[cfg(feature = "own")]
+            Temp::Own(folder) => Database::open_own(folder, tables),
+            #[cfg(feature = "own-azure")]
+            Temp::Azure(azure) => Database::open_azure(&azure.address(), "ShopData", tables),
         };
         opened.map_err(|e| e.text)
+    }
+
+    #[cfg(feature = "own")]
+    fn own() -> Temp {
+        Temp::Own(std::env::temp_dir().join(format!("blast-{}-{}.data", std::process::id(), next())))
     }
 
     /// MongoDB makes a database when something is in it.
@@ -127,6 +140,10 @@ impl Drop for Temp {
                 let name = std::mem::replace(&mut address.database, dialect.first_database().into());
                 server(address, *dialect, &dialect.drop_database(&name));
             }
+            #[cfg(feature = "own")]
+            Temp::Own(folder) => drop(std::fs::remove_dir_all(folder)),
+            #[cfg(feature = "own-azure")]
+            Temp::Azure(_) => {}
         }
     }
 }
@@ -156,6 +173,10 @@ fn each() -> Vec<Temp> {
     all.extend(Temp::far("BLAST_TEST_SQLSERVER", crate::sql::Dialect::SqlServer));
     #[cfg(feature = "mongodb")]
     all.extend(Temp::mongo());
+    #[cfg(feature = "own")]
+    all.push(Temp::own());
+    #[cfg(feature = "own-azure")]
+    all.push(Temp::Azure(crate::own::fake_azure::Azure::start()));
     all
 }
 
@@ -618,7 +639,8 @@ fn a_lost_connection_comes_back() {
     for temp in each().into_iter().skip(1) {
         let db = temp.open(&NOTES).unwrap();
         add(&db, "a");
-        let Temp::Far(address, dialect) = &temp else { unreachable!() };
+        #[allow(irrefutable_let_patterns)]
+        let Temp::Far(address, dialect) = &temp else { continue };
         // It does not close them when someone asks: see the next test.
         if *dialect == crate::sql::Dialect::MongoDb {
             continue;

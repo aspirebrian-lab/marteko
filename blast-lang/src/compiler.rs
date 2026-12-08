@@ -378,12 +378,16 @@ pub struct Compiled {
     pub server: bool,
     /// The server has a database: `blast-server` needs its feature for that.
     pub database: bool,
-    /// Some environment keeps the database in a file.
+    /// Some environment keeps the database in a file or a folder.
     pub file: bool,
     /// Some environment has one of these: more features.
     pub postgres: bool,
     pub sqlserver: bool,
     pub mongodb: bool,
+    /// Some environment has BLAST's own database, in a folder.
+    pub own: bool,
+    /// The same, in Azure.
+    pub own_azure: bool,
     /// The server has secrets in a vault: the same, with another feature.
     pub secrets: bool,
     /// The server asks other servers something: another feature.
@@ -722,6 +726,8 @@ fn compile_with(c: &mut Compiler, programs: &[(String, Program)]) -> Result<Comp
             postgres: false,
             sqlserver: false,
             mongodb: false,
+            own: false,
+            own_azure: false,
             secrets: false,
             outside: false,
             environment: None,
@@ -750,10 +756,12 @@ fn compile_with(c: &mut Compiler, programs: &[(String, Program)]) -> Result<Comp
             page: false,
             server: true,
             database: c.database.is_some(),
-            file: c.database.is_some() && (!c.has_place() || c.has_kind(DatabaseKind::Sqlite)),
+            file: c.database.is_some() && (!c.has_place() || c.has_kind(DatabaseKind::Sqlite) || c.has_kind(DatabaseKind::Blast)),
             postgres: !c.testing && c.has_kind(DatabaseKind::Postgres),
             sqlserver: !c.testing && c.has_kind(DatabaseKind::SqlServer),
             mongodb: !c.testing && c.has_kind(DatabaseKind::MongoDb),
+            own: !c.testing && c.has_kind(DatabaseKind::Blast),
+            own_azure: !c.testing && c.has_kind(DatabaseKind::BlastAzure),
             secrets: c.has_secrets(),
             outside: c.goes_outside,
             environment: c.settings.as_ref().and_then(|s| Some(s.environments.first()?.0.clone())),
@@ -777,6 +785,8 @@ fn compile_with(c: &mut Compiler, programs: &[(String, Program)]) -> Result<Comp
         postgres: false,
         sqlserver: false,
         mongodb: false,
+        own: false,
+        own_azure: false,
         secrets: false,
         outside: false,
         environment: None,

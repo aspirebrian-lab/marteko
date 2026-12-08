@@ -5,7 +5,7 @@
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
 
-use crate::pool::Bell;
+use crate::bell::Bell;
 use crate::wire::lock;
 
 #[derive(Default)]

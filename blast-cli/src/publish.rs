@@ -72,7 +72,12 @@ pub fn run(args: &[String]) -> Result<(), String> {
         println!("  It wants to know where it runs: set BLAST_ENV to a name from app.settings.");
     }
     if compiled.file {
-        let when = if compiled.postgres || compiled.sqlserver || compiled.mongodb { "With sqlite, the" } else { "The" };
+        let far = compiled.postgres || compiled.sqlserver || compiled.mongodb || compiled.own_azure;
+        let when = match (far, compiled.own) {
+            (false, _) => "The",
+            (true, false) => "With sqlite, the",
+            (true, true) => "With only `blast` or sqlite, the",
+        };
         println!("  {when} database is in {DATA}. Keep that folder on a disk that stays, and run one copy.");
     }
     Ok(())

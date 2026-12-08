@@ -9,6 +9,7 @@
 //! like a small container in the cloud.
 //! `DATABASE=postgres`, `"sql server"` or `mongodb`, with an `ADDRESS` as .NET writes it, measures
 //! the database tasks there. It makes the databases `bench_blast` and `bench_dotnet` again.
+//! `DATABASE=blast` measures BLAST's own database, against SQLite in .NET.
 
 mod graphs;
 
@@ -54,21 +55,23 @@ fn run() -> Result<(), String> {
     // With names after it, only those: `blast-bench-server db one`.
     let wanted: Vec<String> = std::env::args().skip(1).collect();
     let mut wanted = wanted.join(" ");
-    let place = Elsewhere::find()?;
+    let own = std::env::var("DATABASE").is_ok_and(|kind| kind == "blast");
+    let place = if own { None } else { Elsewhere::find()? };
     let system = if cfg!(windows) { "" } else { "-linux" };
-    let of = place.as_ref().map(|p| format!("-{}", p.kind.replace(' ', "-"))).unwrap_or_default();
+    let kind = if own { Some("blast") } else { place.as_ref().map(|p| p.kind.as_str()) };
+    let of = kind.map(|k| format!("-{}", k.replace(' ', "-"))).unwrap_or_default();
     let (results, pictures) = (here.join(format!("results{system}{of}.csv")), here.join("graphs"));
     if wanted == "graphs" {
         return graphs::draw(here, &pictures);
     }
     let all = wanted.is_empty();
-    if all && place.is_some() {
+    if all && kind.is_some() {
         wanted = "db".into();
     }
     everyone_gets_a_turn();
     let out = here.parent().unwrap().join("target/bench/server");
     println!("\n  Building both servers...");
-    let blast = build_blast(here, &out.join("blast"), place.as_ref())?;
+    let blast = build_blast(here, &out.join("blast"), kind)?;
     let dotnet = build_dotnet(here, &out.join("dotnet"), place.as_ref())?;
     // A new database every time.
     let data = out.join("data");
@@ -300,16 +303,17 @@ fn build(command: &mut Command) -> Result<(), String> {
     Err(String::from_utf8_lossy(&text).into_owned())
 }
 
-fn build_blast(here: &Path, dir: &Path, place: Option<&Elsewhere>) -> Result<std::path::PathBuf, String> {
+fn build_blast(here: &Path, dir: &Path, kind: Option<&str>) -> Result<std::path::PathBuf, String> {
     let read = |name: &str| {
         let text = std::fs::read_to_string(here.join("server").join(name));
         text.map(|t| (name.to_string(), t)).map_err(|e| format!("{name}: {e}"))
     };
     let mut files = vec![read("server.blast")?, read("items.blast")?, read("shop.blast")?];
     let mut more = "";
-    if let Some(place) = place {
-        files.push(("app.settings".into(), format!("database BenchData = {}\n", place.kind)));
-        more = match place.kind.as_str() {
+    if let Some(kind) = kind {
+        files.push(("app.settings".into(), format!("database BenchData = {kind}\n")));
+        more = match kind {
+            "blast" => ", \"own\"",
             "postgres" => ", \"postgres\"",
             "mongodb" => ", \"mongodb\"",
             _ => ", \"sqlserver\"",

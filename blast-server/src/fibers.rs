@@ -32,7 +32,7 @@ use crate::together::{self, Context, Group};
 #[cfg(feature = "net")]
 #[path = "fibers_calls.rs"]
 mod calls;
-#[cfg(feature = "far")]
+#[cfg(feature = "bell")]
 pub(crate) use calls::Bell;
 #[cfg(feature = "net")]
 pub(crate) use calls::{elsewhere, read, write};

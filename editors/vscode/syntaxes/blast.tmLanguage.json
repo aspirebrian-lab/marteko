@@ -46,7 +46,7 @@
           "captures": { "1": { "name": "keyword.other.blast" } }
         },
         {
-          "match": "=\\s*(sqlite|postgres|mongodb|sql\\s+server)\\b",
+          "match": "=\\s*(sqlite|postgres|mongodb|blast|sql\\s+server)\\b",
           "captures": { "1": { "name": "keyword.other.blast" } }
         }
       ]

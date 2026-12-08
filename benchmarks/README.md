@@ -331,3 +331,23 @@ only draws the graphs again.
 - Windows gave a network error twice with 512 visitors, and the tool tried again after 2
   minutes: once for BLAST (`send`, 10055), once for .NET (`far slow`, no free port).
 - Memory is after all tasks with that many visitors.
+
+## BLAST's own database, 8 December 2026
+
+A short run (`QUICK=1`) on Windows, with few rounds. The official one still has to come. BLAST
+uses its own database, and .NET uses SQLite, because .NET has nothing like it in the box:
+
+```bash
+QUICK=1 DATABASE=blast cargo run -p blast-bench --release --bin blast-bench-server
+```
+
+| Task, in BLAST | 1 visitor | 64 visitors | 512 visitors | Against .NET with 64 |
+| --- | --- | --- | --- | --- |
+| db one | 26,953 | 317,116 | 246,967 | 4.9x |
+| db 20 | 24,633 | 288,403 | 222,267 | 4.5x |
+| db store | 21,521 | 218,358 | 186,122 | 92x |
+
+- **Most of the 92x is the other kind of database**, not the language. SQLite in BLAST stores
+  12,848 each second with 64 visitors, so the own database is 17x faster than that.
+- Neither of them waits for the disk at every store: a power cut can take the last moment.
+- .NET gave one error (500) in an earlier short run. It did not come back, and why is not known.

@@ -177,6 +177,8 @@ impl Compiler {
                 .iter()
                 .map(|(kind, address)| match kind {
                     DatabaseKind::Sqlite => format!("(None, {})", setting(address)),
+                    // It needs no address.
+                    DatabaseKind::Blast => "(Some(::blast_server::Place::Blast), ::blast_server::Setting::Is(\"\"))".into(),
                     kind => format!("(Some(::blast_server::Place::{kind:?}), {})", setting(address)),
                 })
                 .collect();

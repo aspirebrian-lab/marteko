@@ -1,4 +1,4 @@
-//! Secrets from Azure Key Vault.
+//! Secrets from Azure Key Vault, and who this server is for Azure.
 //!
 //! The server shows who it is with a token. On Azure, the platform gives one to the
 //! server itself (a managed identity), so there is no password anywhere. On your own
@@ -6,7 +6,7 @@
 
 use std::collections::HashMap;
 use std::process::Command;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use blast::json::{Json, parse};
 use crate::client::{Ask, query};
@@ -15,28 +15,40 @@ use crate::client::{Ask, query};
 const TRIES: u32 = 4;
 
 /// Gives a value from the environment, when it is there.
-type Outside = Box<dyn Fn(&str) -> Option<String>>;
+type Outside = Box<dyn Fn(&str) -> Option<String> + Send + Sync>;
 
-pub(crate) struct KeyVault {
-    address: String,
+/// Who this server is.
+pub(crate) struct Identity {
     web: Web,
-    /// What the environment says about who this is.
+    /// What the environment says about it.
     outside: Outside,
     /// The place that gives a token to a virtual machine.
     machine: String,
+}
+
+/// Shows who this is, until then.
+pub(crate) struct Token {
+    pub text: String,
+    #[cfg_attr(not(feature = "own-azure"), allow(dead_code))]
+    pub until: Instant,
+}
+
+#[cfg_attr(not(feature = "secrets"), allow(dead_code))]
+pub(crate) struct KeyVault {
+    address: String,
+    who: Identity,
     /// The token, once it was asked. An error stays one: asking again for every
     /// secret would only take time.
     token: Option<Result<String, String>>,
     known: HashMap<String, String>,
 }
 
+#[cfg_attr(not(feature = "secrets"), allow(dead_code))]
 impl KeyVault {
     pub fn new(address: &str) -> KeyVault {
         KeyVault {
             address: address.to_string(),
-            web: Web::new(Duration::from_millis(500)),
-            outside: Box::new(|name| std::env::var(name).ok().filter(|v| !v.is_empty())),
-            machine: "http://169.254.169.254".into(),
+            who: Identity::new(),
             token: None,
             known: HashMap::new(),
         }
@@ -56,11 +68,12 @@ impl KeyVault {
             ));
         }
         if self.token.is_none() {
-            self.token = Some(self.ask_token(&resource(host)));
+            self.token = Some(self.who.token(&resource(host)).map(|t| t.text));
         }
         let token = self.token.clone().expect("it was asked")?;
         let url = format!("{vault}/secrets/{name}?api-version=7.4");
         let (status, reply) = self
+            .who
             .web
             .get(&url, &[("Authorization", &format!("Bearer {token}"))], true)
             .map_err(|e| format!("cannot reach the vault {vault}: {e}"))?;
@@ -80,9 +93,19 @@ impl KeyVault {
             _ => Err(format!("{vault} answers {status}{}", why(&reply))),
         }
     }
+}
 
-    /// Who is this server? The same order as the libraries of Azure.
-    fn ask_token(&self, resource: &str) -> Result<String, String> {
+impl Identity {
+    pub fn new() -> Identity {
+        Identity {
+            web: Web::new(Duration::from_millis(500)),
+            outside: Box::new(|name| std::env::var(name).ok().filter(|v| !v.is_empty())),
+            machine: "http://169.254.169.254".into(),
+        }
+    }
+
+    /// A token for something in Azure. The same order as the libraries of Azure.
+    pub fn token(&self, resource: &str) -> Result<Token, String> {
         let outside = |name: &str| (self.outside)(name);
         let client = outside("AZURE_CLIENT_ID");
         if let (Some(tenant), Some(id)) = (outside("AZURE_TENANT_ID"), &client) {
@@ -130,6 +153,7 @@ impl KeyVault {
 
 /// `my-vault.vault.azure.net` belongs to `https://vault.azure.net`. China and the
 /// government of the US have their own.
+#[cfg_attr(not(feature = "secrets"), allow(dead_code))]
 fn resource(host: &str) -> String {
     match host.split_once('.') {
         Some((_, rest)) if rest.starts_with("vault.") => format!("https://{rest}"),
@@ -137,10 +161,19 @@ fn resource(host: &str) -> String {
     }
 }
 
-fn token_of(reply: Result<(u16, Json), String>) -> Result<String, String> {
+fn token_of(reply: Result<(u16, Json), String>) -> Result<Token, String> {
     let (status, reply) = reply.map_err(|e| format!("cannot get a token from Azure: {e}"))?;
     match reply.get("access_token").as_str() {
-        Some(token) if status == 200 => Ok(token.into()),
+        Some(text) if status == 200 => {
+            // Some give a number, and others a text.
+            let number = |name: &str| {
+                let value = reply.get(name);
+                value.as_str().and_then(|t| t.parse::<u64>().ok()).or_else(|| value.as_f64().map(|n| n as u64))
+            };
+            let now = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |t| t.as_secs());
+            let left = number("expires_in").or_else(|| number("expires_on").map(|on| on.saturating_sub(now)));
+            Ok(Token { text: text.into(), until: Instant::now() + Duration::from_secs(left.unwrap_or(300).min(86_400)) })
+        }
         _ => Err(format!("Azure gives no token: it answers {status}{}", why(&reply))),
     }
 }
@@ -157,7 +190,7 @@ fn why(reply: &Json) -> String {
 }
 
 /// The token of whoever is logged in on this computer.
-fn az_login(resource: &str) -> Result<String, String> {
+fn az_login(resource: &str) -> Result<Token, String> {
     let args = ["account", "get-access-token", "--output", "json", "--resource", resource];
     // On Windows it is a script.
     let mut az = Command::new(if cfg!(windows) { "az.cmd" } else { "az" });
@@ -166,6 +199,8 @@ fn az_login(resource: &str) -> Result<String, String> {
     let token = parse(&text).ok().and_then(|t| t.get("accessToken").as_str().map(String::from));
     token
         .filter(|_| out.status.success())
+        // It always has at least 5 minutes left.
+        .map(|text| Token { text, until: Instant::now() + Duration::from_secs(300) })
         .ok_or_else(|| "nobody is logged in with `az`".into())
 }
 
@@ -222,7 +257,7 @@ fn ask(method: &str, url: &str, headers: &[(&str, &str)], form: Option<&str>, fa
     };
     let came = ask.run().map_err(|e| e.to_string())?;
     // A proxy in between can answer with a page.
-    Ok((came.status, parse(&came.text).unwrap_or(Json::Null)))
+    Ok((came.status, parse(&came.text()).unwrap_or(Json::Null)))
 }
 
 #[cfg(test)]
@@ -274,12 +309,12 @@ mod tests {
     fn vault(address: &str, outside: &[(&str, &str)]) -> KeyVault {
         let outside: HashMap<String, String> =
             outside.iter().map(|(n, v)| (n.to_string(), v.replace("HERE", address))).collect();
-        KeyVault {
+        let who = Identity {
             web: Web::new(Duration::from_millis(1)),
             outside: Box::new(move |name| outside.get(name).cloned()),
             machine: address.to_string(),
-            ..KeyVault::new(address)
-        }
+        };
+        KeyVault { who, ..KeyVault::new(address) }
     }
 
     const APP_SERVICE: &[(&str, &str)] =

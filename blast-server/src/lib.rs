@@ -15,6 +15,7 @@
 //! - `question.rs` and `sql.rs`: what a program asks, and in the words of each database
 //! - `tables.rs`: makes the tables fit the types
 //! - `link.rs`, `sqlite.rs` and `postgres.rs`: one connection, for each kind of database
+//! - `own/`: BLAST's own database
 //! - `place.rs` and `pool.rs`: a database far away, and the connections to it
 //! - `login.rs`: who is it, and passwords
 //! - `log.rs`, `trace.rs` and `otlp.rs`: what happens, how long it takes, and who wants to know
@@ -28,12 +29,14 @@
 // Without a database nobody stores or logs in, and some parts have nothing to do.
 #![cfg_attr(not(any(windows, feature = "database")), allow(dead_code))]
 
-#[cfg(feature = "secrets")]
+#[cfg(feature = "azure")]
 mod azure;
 #[cfg(feature = "client")]
 mod client;
 #[cfg(feature = "mongodb")]
 mod bson;
+#[cfg(feature = "bell")]
+mod bell;
 mod clock;
 #[cfg(target_os = "linux")]
 mod crew;
@@ -61,6 +64,8 @@ mod numbers;
 mod otlp;
 #[cfg(feature = "outside")]
 mod outside;
+#[cfg(feature = "own")]
+mod own;
 #[cfg_attr(not(feature = "far"), allow(dead_code))]
 mod place;
 #[cfg(feature = "far")]

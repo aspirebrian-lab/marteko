@@ -17,7 +17,7 @@ use std::cell::{Cell, RefCell};
 use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 use std::path::Path;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
-#[cfg(feature = "far")]
+#[cfg(any(feature = "far", feature = "own-azure"))]
 use std::time::{Duration, Instant};
 
 use blast::json::JsonValue;
@@ -25,6 +25,8 @@ use blast::json::JsonValue;
 use crate::link::{Done, Link, Row, Trouble};
 use crate::live;
 use crate::login::Password;
+#[cfg(feature = "own")]
+use crate::own;
 use crate::place::Place;
 #[cfg(feature = "far")]
 use crate::{place::Address, pool::{Got, Pool}};
@@ -136,6 +138,7 @@ struct Inner {
 }
 
 /// Where the connections come from.
+#[allow(clippy::large_enum_variant)] // There is one for the whole program.
 enum From {
     File {
         file: String,
@@ -146,6 +149,9 @@ enum From {
     },
     #[cfg(feature = "far")]
     Far { address: Address, pool: Pool<Link> },
+    /// In this program. A connection costs nothing there.
+    #[cfg(feature = "own")]
+    Own(Arc<own::Store>),
 }
 
 const MEMORY: &str = ":memory:";
@@ -153,7 +159,7 @@ const MEMORY: &str = ":memory:";
 #[cfg(feature = "far")]
 const FRESH: Duration = Duration::from_secs(1);
 /// How long a server waits at its start for a database that is not there yet.
-#[cfg(feature = "far")]
+#[cfg(any(feature = "far", feature = "own-azure"))]
 const START: Duration = Duration::from_secs(30);
 
 thread_local! {
@@ -190,8 +196,8 @@ struct Again {
 }
 
 /// From this time on, a unit works alone, so nobody gets in its way.
-const ALONE_AFTER: u32 = 3;
-const MAX_TRIES: u32 = 6;
+pub(crate) const ALONE_AFTER: u32 = 3;
+pub(crate) const MAX_TRIES: u32 = 6;
 
 /// Does something that can start again when the database asks for that. Only what it does
 /// in the database counts, and that did not happen then.
@@ -288,9 +294,17 @@ fn prepare(c: &mut Link, all: &[Table], first_items: bool) -> Done<()> {
     for table in all {
         let new = tables::fit(c, table)?;
         // A test says itself what it needs.
-        if let Some(start) = table.start.filter(|_| new && first_items) {
-            start(&mut First(c)).map_err(|e| format!("the first items do not fit in `{}`: {e}", table.name))?;
+        if new && first_items {
+            start(c, table)?;
         }
+    }
+    Ok(())
+}
+
+/// Puts the first items in a new list.
+fn start(c: &mut Link, table: &Table) -> Done<()> {
+    if let Some(start) = table.start {
+        start(&mut First(c)).map_err(|e| format!("the first items do not fit in `{}`: {e}", table.name))?;
     }
     Ok(())
 }
@@ -325,7 +339,14 @@ impl Database {
                 .map_err(Trouble::from)
                 .and_then(|address| Database::open_far(address, Dialect::MongoDb, tables))
                 .unwrap_or_else(|e| stop(name.into(), e)),
-            #[cfg(not(all(feature = "postgres", feature = "sqlserver", feature = "mongodb")))]
+            #[cfg(feature = "own")]
+            Place::Blast(_) => {
+                let folder = Path::new(&std::env::var("BLAST_DATA").unwrap_or_default()).join(format!("{name}.data"));
+                Database::open_own(&folder, tables).unwrap_or_else(|e| stop(folder.display().to_string(), e))
+            }
+            #[cfg(feature = "own-azure")]
+            Place::BlastAzure(address) => Database::open_azure(address, name, tables).unwrap_or_else(|e| stop(name.into(), e)),
+            #[cfg(not(all(feature = "postgres", feature = "sqlserver", feature = "mongodb", feature = "own-azure")))]
             _ => stop(name.into(), "this program was made without that kind of database".to_string().into()),
         }
     }
@@ -351,25 +372,30 @@ impl Database {
 
     #[cfg(feature = "far")]
     pub(crate) fn open_far(address: Address, dialect: Dialect, tables: &[Table]) -> Done<Database> {
-        let until = Instant::now() + START;
-        let mut told = false;
-        // It can start at the same time as this server.
-        let link = loop {
-            match open_link(&address, dialect).and_then(|link| set_up(link, tables)) {
-                Err(e) if e.again && Instant::now() < until => {
-                    if !std::mem::replace(&mut told, true) {
-                        println!("Waiting for the database at {}: {}", address.host, e.text);
-                    }
-                    std::thread::sleep(Duration::from_secs(1));
-                }
-                opened => break opened?,
-            }
-        };
+        let link = patiently(&address.host, || open_link(&address, dialect).and_then(|link| set_up(link, tables)))?;
         let pool = Pool::new(address.most);
         // As if someone had opened it.
         pool.take();
         pool.give_back(link);
         Ok(Database(Arc::new(Inner { dialect, from: From::Far { address, pool } })))
+    }
+
+    #[cfg(feature = "own")]
+    pub(crate) fn open_own(folder: &Path, tables: &[Table]) -> Done<Database> {
+        Database::fill_own(own::Store::open(folder, tables)?)
+    }
+
+    #[cfg(feature = "own-azure")]
+    pub(crate) fn open_azure(address: &str, name: &str, tables: &[Table]) -> Done<Database> {
+        patiently("Azure", || own::Store::open_azure(address, name, tables).and_then(Database::fill_own))
+    }
+
+    #[cfg(feature = "own")]
+    fn fill_own(own::Opened { store, unit, new }: own::Opened) -> Done<Database> {
+        let mut link = Link::Own(unit);
+        new.into_iter().try_for_each(|table| start(&mut link, table))?;
+        link.commit()?;
+        Ok(Database(Arc::new(Inner { dialect: Dialect::Blast, from: From::Own(store) })))
     }
 
     /// For one use, or for a unit. Waits when others have all of them.
@@ -408,6 +434,8 @@ impl Database {
                 std::mem::forget(place);
                 Ok(link)
             }
+            #[cfg(feature = "own")]
+            From::Own(store) => Ok(Link::Own(own::Connection::new(store))),
         }
     }
 
@@ -427,11 +455,16 @@ impl Database {
                     pool.gone();
                 }
             }
+            #[cfg(feature = "own")]
+            From::Own(_) => drop(link),
         }
     }
 
     fn is_far(&self) -> bool {
-        !matches!(self.0.from, From::File { .. })
+        #[cfg(feature = "far")]
+        return matches!(self.0.from, From::Far { .. });
+        #[cfg(not(feature = "far"))]
+        false
     }
 
     /// The unit does not need its connection any more.
@@ -607,6 +640,24 @@ impl Database {
         let unit = unit(news);
         saved.unwrap_or_else(|trouble| self.give_up(trouble));
         unit
+    }
+}
+
+/// The database can start at the same time as this server.
+#[cfg(any(feature = "far", feature = "own-azure"))]
+fn patiently<T>(place: &str, open: impl Fn() -> Done<T>) -> Done<T> {
+    let until = Instant::now() + START;
+    let mut told = false;
+    loop {
+        match open() {
+            Err(e) if e.again && Instant::now() < until => {
+                if !std::mem::replace(&mut told, true) {
+                    println!("Waiting for the database at {place}: {}", e.text);
+                }
+                std::thread::sleep(Duration::from_secs(1));
+            }
+            opened => return opened,
+        }
     }
 }
 

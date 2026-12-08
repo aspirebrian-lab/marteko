@@ -4,7 +4,7 @@
 use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Mutex};
 
-use crate::pool::Bell;
+use crate::bell::Bell;
 use crate::wire::lock;
 
 /// For every list: who waits. A list is here while someone asks.

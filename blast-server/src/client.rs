@@ -50,9 +50,16 @@ pub(crate) struct Came {
     /// The other side says that it is JSON.
     #[cfg_attr(not(feature = "outside"), allow(dead_code))]
     pub json: bool,
-    #[cfg_attr(not(any(feature = "outside", feature = "secrets")), allow(dead_code))]
-    pub text: String,
+    #[cfg_attr(not(any(feature = "outside", feature = "azure")), allow(dead_code))]
+    pub body: Vec<u8>,
     location: Option<String>,
+}
+
+#[cfg_attr(not(any(feature = "outside", feature = "azure")), allow(dead_code))]
+impl Came {
+    pub fn text(&self) -> Cow<'_, str> {
+        String::from_utf8_lossy(&self.body)
+    }
 }
 
 #[derive(Debug)]
@@ -187,7 +194,7 @@ fn follow(url: &str, to: &str) -> Option<String> {
 }
 
 /// A value in an address, after the `?`.
-#[cfg_attr(not(any(feature = "outside", feature = "secrets")), allow(dead_code))]
+#[cfg_attr(not(any(feature = "outside", feature = "azure")), allow(dead_code))]
 pub fn query(value: impl Display) -> String {
     let mut out = String::new();
     for b in value.to_string().bytes() {
@@ -393,16 +400,15 @@ impl Line {
             }
             head = self.head()?;
         }
-        let text = |bytes: &[u8]| String::from_utf8_lossy(bytes).into_owned();
-        let text = if matches!(head.status, 204 | 304) {
-            String::new()
+        let body = if matches!(head.status, 204 | 304) {
+            Vec::new()
         } else if head.pieces {
-            text(&self.pieces()?)
+            self.pieces()?
         } else if let Some(length) = head.length {
             if length > MAX_REPLY {
                 return Err(Problem::TooMuch);
             }
-            text(self.next(length)?)
+            self.next(length)?.to_vec()
         } else {
             head.keep = false;
             loop {
@@ -416,14 +422,14 @@ impl Line {
                     return Err(Problem::TooMuch);
                 }
             }
-            text(self.there())
+            self.there().to_vec()
         };
         // When something came after it: whose is that?
         let keep = head.keep && self.there().is_empty();
         if keep {
             self.clear(KEEP_SPACE);
         }
-        Ok((Came { status: head.status, json: head.json, text, location: head.location }, keep))
+        Ok((Came { status: head.status, json: head.json, body, location: head.location }, keep))
     }
 }
 

@@ -102,12 +102,14 @@ impl Running {
         let postgres = if compiled.postgres { ", \"postgres\"" } else { "" };
         let sql_server = if compiled.sqlserver { ", \"sqlserver\"" } else { "" };
         let mongodb = if compiled.mongodb { ", \"mongodb\"" } else { "" };
+        let own = if compiled.own { ", \"own\"" } else { "" };
+        let own_azure = if compiled.own_azure { ", \"own-azure\"" } else { "" };
 
         let dir = std::env::temp_dir().join(format!("blast-server-test-{name}"));
         std::fs::create_dir_all(dir.join("src")).unwrap();
         std::fs::write(dir.join("src/main.rs"), compiled.rust).unwrap();
         let manifest = format!(
-            "[package]\nname = \"blast-server-test\"\nversion = \"0.1.0\"\nedition = \"2024\"\n[workspace]\n[dependencies]\nblast = {{ path = '{root}/blast' }}\nblast-server = {{ path = '{root}/blast-server', features = [\"database\"{outside}{telemetry}{postgres}{sql_server}{mongodb}] }}\n"
+            "[package]\nname = \"blast-server-test\"\nversion = \"0.1.0\"\nedition = \"2024\"\n[workspace]\n[dependencies]\nblast = {{ path = '{root}/blast' }}\nblast-server = {{ path = '{root}/blast-server', features = [\"database\"{outside}{telemetry}{postgres}{sql_server}{mongodb}{own}{own_azure}] }}\n"
         );
         std::fs::write(dir.join("Cargo.toml"), manifest).unwrap();
         let built = Command::new("cargo")

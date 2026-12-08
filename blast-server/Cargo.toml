@@ -32,11 +32,18 @@ mimalloc = { version = "0.1", default-features = false }
 postgres = ["far", "dep:aws-lc-rs"]
 sqlserver = ["far"]
 mongodb = ["far", "dep:aws-lc-rs"]
-far = ["database", "net"]
+own = ["database"]
+# BLAST's own database in Azure Blob Storage.
+own-azure = ["own", "azure", "bell"]
+far = ["database", "net", "bell"]
+# An answer can wait for another one.
+bell = []
 # Windows comes with SQLite. Elsewhere only a server with a `database` needs it.
 database = ["dep:libsqlite3-sys"]
 # Only a server with `secret "..."` in its settings needs it.
-secrets = ["client"]
+secrets = ["azure"]
+# Shows Azure who this server is.
+azure = ["client"]
 # Only a server that asks other servers something needs it.
 outside = ["client"]
 # Sends traces, numbers and the log to another program. `blast publish` always has it.

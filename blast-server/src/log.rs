@@ -120,7 +120,7 @@ pub fn log(level: Level, text: Arguments, values: &[(&'static str, &dyn Value)])
 /// The same in a test, which shows nothing.
 pub fn no_log(_: Level, _: Arguments, _: &[(&'static str, &dyn Value)]) {}
 
-#[cfg(any(feature = "outside", feature = "telemetry"))]
+#[cfg(any(feature = "outside", feature = "telemetry", feature = "own-azure"))]
 pub(crate) fn warning(text: Arguments) {
     log(Level::Warning, text, &[]);
 }
@@ -287,6 +287,17 @@ fn utc(time: SystemTime) -> String {
     format!("{year:04}-{month:02}-{date:02}T{h:02}:{m:02}:{s:02}.{:03}Z", since.subsec_millis())
 }
 
+/// `Mon, 07 Dec 2026 14:02:11 GMT`, as HTTP writes it.
+#[cfg(feature = "own-azure")]
+pub(crate) fn web_date(time: SystemTime) -> String {
+    const DAYS: [&str; 7] = ["Thu", "Fri", "Sat", "Sun", "Mon", "Tue", "Wed"];
+    const MONTHS: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+    let days = time.duration_since(UNIX_EPOCH).unwrap_or_default().as_secs() / 86_400;
+    let text = utc(time);
+    let month: usize = text[5..7].parse().expect("it is a number");
+    format!("{}, {} {} {} {} GMT", DAYS[days as usize % 7], &text[8..10], MONTHS[month - 1], &text[..4], &text[11..19])
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -340,5 +351,7 @@ mod tests {
         assert_eq!(at(951_782_400), "2000-02-29T00:00:00.000Z");
         assert_eq!(at(1_798_761_599), "2026-12-31T23:59:59.000Z");
         assert_eq!(at(1_798_761_600), "2027-01-01T00:00:00.000Z");
+        #[cfg(feature = "own-azure")]
+        assert_eq!(web_date(UNIX_EPOCH + Duration::from_secs(1_798_761_599)), "Thu, 31 Dec 2026 23:59:59 GMT");
     }
 }

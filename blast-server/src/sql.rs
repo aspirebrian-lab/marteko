@@ -9,7 +9,7 @@ use std::fmt::Write;
 use crate::question::{ColumnKind, Compare, Most, Question, Side, Table, Test, What};
 
 /// A program only has the kinds that its `app.settings` names.
-#[cfg_attr(not(all(feature = "postgres", feature = "sqlserver", feature = "mongodb")), allow(dead_code))]
+#[cfg_attr(not(all(feature = "postgres", feature = "sqlserver", feature = "mongodb", feature = "own")), allow(dead_code))]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum Dialect {
     Sqlite,
@@ -17,6 +17,8 @@ pub(crate) enum Dialect {
     SqlServer,
     /// Without SQL: see `mongodb.rs`.
     MongoDb,
+    /// BLAST's own, also without SQL: see `own/`.
+    Blast,
 }
 
 use Dialect::*;
@@ -48,6 +50,7 @@ impl Dialect {
             Postgres => "postgresql",
             SqlServer => "microsoft.sql_server",
             MongoDb => "mongodb",
+            Blast => "blast",
         }
     }
 
@@ -65,7 +68,7 @@ impl Dialect {
             Sqlite => format!("?{n}"),
             Postgres => format!("${n}"),
             SqlServer => format!("@p{n}"),
-            MongoDb => unreachable!("it has no SQL"),
+            MongoDb | Blast => unreachable!("it has no SQL"),
         }
     }
 
@@ -75,7 +78,9 @@ impl Dialect {
         if self == MongoDb {
             return crate::mongodb::words(q);
         }
-        self.words(q, false).text
+        // It has no words of its own, and everyone knows these.
+        let words = if self == Blast { Sqlite } else { self };
+        words.words(q, false).text
     }
 
     /// `own_id`: the id of a new item is not null. Only for [`What::Add`].
@@ -175,7 +180,7 @@ impl Writer<'_> {
                     insert
                 }
             }
-            MongoDb => unreachable!("it has no SQL"),
+            MongoDb | Blast => unreachable!("it has no SQL"),
         }
     }
 
@@ -340,7 +345,7 @@ impl Writer<'_> {
                     SqlServer => {
                         format!("(CHARINDEX({b}, {a} COLLATE {BINARY}) {end} OR DATALENGTH({b}) = 0)")
                     }
-                    MongoDb => unreachable!("it has no SQL"),
+                    MongoDb | Blast => unreachable!("it has no SQL"),
                 };
             }
         };
@@ -356,7 +361,7 @@ impl Writer<'_> {
                     let (yes, no) = if not { (0, 1) } else { (1, 0) };
                     format!("(CASE WHEN {a} {symbol} {b} THEN {yes} ELSE {no} END = 1)")
                 }
-                MongoDb => unreachable!("it has no SQL"),
+                MongoDb | Blast => unreachable!("it has no SQL"),
             };
         }
         let text = kind == ColumnKind::Text;

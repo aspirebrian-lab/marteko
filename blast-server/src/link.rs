@@ -10,6 +10,8 @@ use crate::postgres;
 use crate::sqlserver;
 #[cfg(feature = "mongodb")]
 use crate::mongodb;
+#[cfg(feature = "own")]
+use crate::own;
 use crate::sqlite;
 
 /// Why the database did not do it.
@@ -32,10 +34,10 @@ impl From<String> for Trouble {
 pub(crate) type Done<T> = Result<T, Trouble>;
 
 /// For a database on another computer.
-#[cfg(feature = "far")]
+#[cfg(any(feature = "postgres", feature = "sqlserver", feature = "mongodb"))]
 pub(crate) use far::*;
 
-#[cfg(feature = "far")]
+#[cfg(any(feature = "postgres", feature = "sqlserver", feature = "mongodb"))]
 mod far {
     use std::io::{self, ErrorKind};
     use std::time::Duration;
@@ -84,6 +86,8 @@ pub(crate) enum Link {
     SqlServer(Box<sqlserver::Connection>),
     #[cfg(feature = "mongodb")]
     MongoDb(Box<mongodb::Connection>),
+    #[cfg(feature = "own")]
+    Own(own::Connection),
 }
 
 /// Does the same with every kind.
@@ -97,6 +101,8 @@ macro_rules! each {
             Link::SqlServer($c) => $do,
             #[cfg(feature = "mongodb")]
             Link::MongoDb($c) => $do,
+            #[cfg(feature = "own")]
+            Link::Own($c) => $do,
         }
     };
 }
@@ -111,6 +117,8 @@ impl Link {
             Link::SqlServer(_) => Dialect::SqlServer,
             #[cfg(feature = "mongodb")]
             Link::MongoDb(_) => Dialect::MongoDb,
+            #[cfg(feature = "own")]
+            Link::Own(_) => Dialect::Blast,
         }
     }
 
@@ -124,6 +132,8 @@ impl Link {
             Link::SqlServer(c) => c.ask(q, values, |r| row(&Row::SqlServer(r))),
             #[cfg(feature = "mongodb")]
             Link::MongoDb(c) => c.ask(q, values, |r| row(&Row::MongoDb(r))),
+            #[cfg(feature = "own")]
+            Link::Own(c) => c.ask(q, values, |r| row(&Row::Own(r))),
         }
     }
 
@@ -147,6 +157,8 @@ impl Link {
             Link::SqlServer(c) => c.add_last(q, values),
             #[cfg(feature = "mongodb")]
             Link::MongoDb(c) => c.add_last(q, values),
+            #[cfg(feature = "own")]
+            Link::Own(_) => unreachable!("it is not far away"),
         }
     }
 
@@ -166,6 +178,8 @@ impl Link {
             Link::SqlServer(c) => c.run_once(sql, |r| row(&Row::SqlServer(r))),
             #[cfg(feature = "mongodb")]
             Link::MongoDb(_) => unreachable!("it has no SQL"),
+            #[cfg(feature = "own")]
+            Link::Own(_) => unreachable!("it has no SQL"),
         }
     }
 
@@ -234,6 +248,9 @@ pub enum Row<'a> {
     #[cfg(feature = "mongodb")]
     #[doc(hidden)]
     MongoDb(&'a mongodb::Row<'a>),
+    #[cfg(feature = "own")]
+    #[doc(hidden)]
+    Own(&'a own::Row<'a>),
 }
 
 macro_rules! read {
@@ -248,6 +265,8 @@ macro_rules! read {
                     Row::SqlServer(row) => row.$name(i),
                     #[cfg(feature = "mongodb")]
                     Row::MongoDb(row) => row.$name(i),
+                    #[cfg(feature = "own")]
+                    Row::Own(row) => row.$name(i),
                 }
             })*
         }

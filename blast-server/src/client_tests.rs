@@ -39,7 +39,7 @@ fn ask<'a>(method: &'a str, url: &'a str) -> Ask<'a> {
 }
 
 fn text(url: &str) -> Result<String, String> {
-    ask("GET", url).run().map(|c| c.text).map_err(|e| e.to_string())
+    ask("GET", url).run().map(|c| c.text().into_owned()).map_err(|e| e.to_string())
 }
 
 #[test]
@@ -148,7 +148,7 @@ fn a_connection_that_closed() {
     wait();
     assert_eq!(text(&url).as_deref(), Ok("1"));
     wait();
-    assert_eq!(ask("POST", &url).run().unwrap().text, "1");
+    assert_eq!(ask("POST", &url).run().unwrap().text(), "1");
 
     assert_eq!(lock(&seen).len(), 3);
 }
@@ -177,7 +177,7 @@ fn through_a_proxy() {
 
     let plain = Address::read("http://shop.com/a?b=1").unwrap();
     let mut line = Line::through(&plain, &proxy, until).unwrap();
-    assert_eq!(ask("GET", "").ask(&mut line, &plain).unwrap().0.text, "1");
+    assert_eq!(ask("GET", "").ask(&mut line, &plain).unwrap().0.text(), "1");
     let safe = Address::read("https://shop.com/a").unwrap();
     let no = Line::through(&safe, &proxy, until).err().unwrap();
 

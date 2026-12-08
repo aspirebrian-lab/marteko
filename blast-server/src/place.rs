@@ -10,6 +10,10 @@ pub enum Place {
     Postgres(String),
     SqlServer(String),
     MongoDb(String),
+    /// BLAST's own, in a folder on this computer. It has no address.
+    Blast(String),
+    /// The same, in Azure Blob Storage.
+    BlastAzure(String),
 }
 
 /// The password stays out of what is printed.

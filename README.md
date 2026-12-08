@@ -260,8 +260,8 @@ sends: Text
 
 A database: lists that stay when the server stops (Entity Framework Core). It is
 SQLite at first, so it is one file and there is nothing to install on Windows; other
-systems need the library `sqlite3`. It can also be
-[Postgres, SQL Server, Azure SQL or MongoDB](#where-the-database-is).
+systems need the library `sqlite3`. It can also be [BLAST's own database](#blasts-own-database),
+which is faster, or [Postgres, SQL Server, Azure SQL or MongoDB](#where-the-database-is).
 
 ```kotlin
 database ShopData
@@ -324,7 +324,8 @@ database ShopData
     prd = postgres secret "shop-database"
 ```
 
-- It can be `sqlite`, `postgres`, `mongodb` or `sql server`, which is also for Azure SQL.
+- It can be `sqlite`, `postgres`, `mongodb`, `sql server`, which is also for Azure SQL, or
+  `blast`, which is [below](#blasts-own-database).
   Without environments: `database ShopData = sql server secret "shop-database"`.
 - The secret is the address, as a URL (`postgres://me:password@server/shop`) or the way .NET
   and Azure write it (`Server=server,1433;User ID=me;Password=...;Database=shop`). An address without a
@@ -362,6 +363,56 @@ is a real list or document there too, so other programs can read it.
   that only look with `id is ...` do not wait for each other.
 - One thing is less strict than in the others. When an answer finds an item with `id is ...`, and changes
   only something else, that item can change or go in the same moment.
+
+#### BLAST's own database
+
+It is made for storing and finding very fast. There is nothing to install, and no database server
+to pay for:
+
+```kotlin
+environments: dev, prd
+
+database ShopData
+    dev = blast
+    prd = blast azure "https://shop.blob.core.windows.net/data"
+```
+
+Everything is in the memory of your server, so to find something, it asks nobody. Every change
+goes to the end of a log. A first, short measurement, with 64 visitors (Windows, 8 December 2026):
+
+| Answers each second | BLAST's own | SQLite in BLAST |
+| --- | --- | --- |
+| Find one note | 317,000 | 280,000 |
+| The last 20 of a shelf | 288,000 | 201,000 |
+| Store a note | 218,000 | 12,800 |
+
+With only `blast`, it is the folder `ShopData.data`, in the folder `BLAST_DATA` or where the server
+starts:
+
+- When the program stops, however that happens, nothing is lost. A power cut can take about the last
+  second, as with SQLite. It is never half: an answer is stored as a whole, or not at all.
+- One server at a time can use the folder. For a copy of it, stop the server first.
+
+With `azure`, it is in Azure Blob Storage, and the container needs no disk:
+
+- Give the managed identity of the server the role "Storage Blob Data Contributor". On your own
+  computer, `az login` is enough. An address with a key (SAS) also works: put it in the vault, and
+  write `blast azure secret "shop-data"`. The key must be able to read, write, add, remove and list.
+- A visitor only hears that something is stored when Azure has it. Everyone who waits goes together.
+  With an Azure that needs 10 ms, that was 95 each second with 1 visitor, and 5,500 with 64.
+- More copies of the server can use it. They all have everything in memory. When two change
+  something at the same time, one of them does it again. What one copy stores, the others show
+  within about a second.
+- Best is when one copy stores most of it. When many copies store something all the time, choose
+  Postgres or SQL Server.
+- When Azure does not answer, visitors can still read. Storing gives an error, until it works again.
+
+What to know before you choose it:
+
+- Everything must fit in memory. A million short notes take about 200 MB, and then a start takes a third of a second.
+- Other programs cannot read it.
+- It is new. It is tested by stopping it at any moment, and with an Azure that we made
+  ourselves, which often fails. It did not run in the real Azure yet.
 
 Logging in (Identity, cookies and `[Authorize]`):
 
@@ -690,9 +741,9 @@ In the container, the environment says what is different there:
 | `PORT` | Another port than 8080 |
 | `TZ` | The clock for `every day at 03:00`, like `CET-1CEST,M3.5.0,M10.5.0/3`. Otherwise it is UTC |
 
-With SQLite, the database is in `/data`. Keep that folder on a disk that stays, and run one
-copy of the server: SQLite is one file, and does not go well with a network disk such as Azure
-Files. With another database there is nothing to keep, and you can run more copies. Live news only
+With SQLite or only `blast`, the database is in `/data`. Keep that folder on a disk that stays, and
+run one copy of the server. A network disk such as Azure Files does not go well with it. With
+`blast azure` or another database there is nothing to keep, and you can run more copies. Live news only
 reaches the visitors of the same copy, and `every` runs on every copy.
 
 For Azure Container Apps, in Bicep:
@@ -842,9 +893,10 @@ Your own CSS always wins over BLAST's, without `!important`.
 - A server has no HTTPS of its own: put a web server in front of it.
 - OpenTelemetry goes over HTTP (`http/protobuf`), not over gRPC. On Windows, the last second
   is not sent when the server stops.
-- The database is SQLite, Postgres, SQL Server or MongoDB. Others, like Cosmos DB and MySQL, are
-  not there yet. The speed is only measured well with SQLite. The others are tested on one
-  computer, not yet in a real cloud.
+- The database is SQLite, BLAST's own, Postgres, SQL Server or MongoDB. Others, like Cosmos DB and
+  MySQL, are not there yet. The speed is only measured well with SQLite. The others are tested on
+  one computer, not yet in a real cloud.
+- BLAST's own database can be in a folder or in Azure, not in AWS or Google yet.
 - `blast publish` is tested with Docker and its registry, not yet on a real cloud.
 - Elements are builders (`div().class(...)`), not an HTML-like `view!` macro yet.
 - Web only; desktop and mobile renderers are future work.

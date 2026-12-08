@@ -49,6 +49,10 @@ pub enum DatabaseKind {
     Postgres,
     SqlServer,
     MongoDb,
+    /// BLAST's own, in a folder.
+    Blast,
+    /// The same, in Azure Blob Storage.
+    BlastAzure,
 }
 
 /// `settings Mail`. Its fields are also a `type`, in `Program::types`.
@@ -259,13 +263,15 @@ fn parse_place_of(lines: &[Line], i: &mut usize, environments: &[(String, Token)
 const SQLITE: &str = "sqlite";
 const FAR: &str = "postgres secret \"shop-database\"";
 
-/// `sqlite`, or `postgres secret "shop-database"`. There are more kinds than these.
+/// `sqlite`, `postgres secret "shop-database"` or `blast azure "https://..."`. There are more
+/// kinds than these.
 fn parse_place(c: &mut Cursor) -> Result<(DatabaseKind, Option<SettingValue>), Error> {
     let kind = match c.peek().and_then(Token::word) {
         Some("sqlite") => DatabaseKind::Sqlite,
         Some("postgres") => DatabaseKind::Postgres,
         Some("sql") => DatabaseKind::SqlServer,
         Some("mongodb") => DatabaseKind::MongoDb,
+        Some("blast") => DatabaseKind::Blast,
         other => {
             let others = ["mysql", "cosmos", "cosmosdb", "dynamodb", "oracle"];
             let message = match other {
@@ -273,9 +279,9 @@ fn parse_place(c: &mut Cursor) -> Result<(DatabaseKind, Option<SettingValue>), E
                 _ => "expected a kind of database here".into(),
             };
             let e = c.error(message);
-            return Err(match other.and_then(|w| closest(w, ["sqlite", "postgres", "mongodb"])) {
+            return Err(match other.and_then(|w| closest(w, ["sqlite", "postgres", "mongodb", "blast"])) {
                 Some(s) => e.help(format!("did you mean `{s}`?")),
-                None => e.help("it can be `sqlite`, `postgres`, `sql server` or `mongodb`"),
+                None => e.help("it can be `sqlite`, `postgres`, `sql server`, `mongodb` or `blast`"),
             });
         }
     };
@@ -290,6 +296,9 @@ fn parse_place(c: &mut Cursor) -> Result<(DatabaseKind, Option<SettingValue>), E
         return Err(c.error("SQLite has no address")
             .help("it is a file, in the folder that BLAST_DATA names; write only `sqlite`"));
     }
+    if kind == DatabaseKind::Blast {
+        return parse_cloud(c).map(|value| (DatabaseKind::BlastAzure, Some(value)));
+    }
     let tok = c.peek().cloned().expect("there is more");
     let value = parse_value(c, "Text")?;
     if let SettingValue::Is(address) = &value
@@ -299,6 +308,34 @@ fn parse_place(c: &mut Cursor) -> Result<(DatabaseKind, Option<SettingValue>), E
             .help(format!("put it in the vault, and its name here: `secret \"shop-database\"`; for your own computer, leave it out here, and put it in {LOCAL_FILE}: the name of the database, and below it `address = \"...\"`")));
     }
     Ok((kind, Some(value)))
+}
+
+/// `azure "https://shop.blob.core.windows.net/data"`, or `azure secret "shop-data"`
+fn parse_cloud(c: &mut Cursor) -> Result<SettingValue, Error> {
+    const EXAMPLE: &str = "write `blast azure \"https://shop.blob.core.windows.net/data\"`: the address of a container in Azure Blob Storage";
+    if !c.eat_word("azure") {
+        let other = c.peek().and_then(Token::word).is_some_and(|w| ["aws", "s3", "google", "gcp"].contains(&w));
+        return Err(match other {
+            true => c.error("BLAST keeps its own database in a folder or in Azure only, for now").help(EXAMPLE),
+            false => c.error("expected `azure` or nothing here").help(format!("only `blast` is a folder on this computer; for the cloud, {EXAMPLE}")),
+        });
+    }
+    let Some(tok) = c.peek().cloned() else {
+        return Err(c.error("expected the address here").help(EXAMPLE));
+    };
+    let value = parse_value(c, "Text")?;
+    if let SettingValue::Is(address) = &value {
+        // Whoever has this can change everything in it.
+        if address.contains("sig=") {
+            return Err(tok_error(&tok, "there is a key in this address, and others can read this file")
+                .help("put the address in the vault, and its name here: `blast azure secret \"shop-data\"`"));
+        }
+        let rest = address.strip_prefix("https://").or_else(|| address.strip_prefix("http://")).unwrap_or("");
+        if rest.split('/').filter(|p| !p.is_empty()).count() < 2 || address.contains('?') {
+            return Err(tok_error(&tok, "this is not the address of a container").help(EXAMPLE));
+        }
+    }
+    Ok(value)
 }
 
 /// `postgres://me:password@server/shop`, or `Server=...;Password=...`
