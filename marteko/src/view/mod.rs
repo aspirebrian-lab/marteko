@@ -36,9 +36,40 @@ use crate::reactive::{Memo, Owner, Signal, effect, memo, untrack};
 ///
 /// Views are cheap: the nodes already exist, a `View` only remembers which
 /// ones are at the top so a parent can attach them.
-#[derive(Default, Debug)]
+#[derive(Default)]
 pub struct View {
-    pub(crate) nodes: Vec<NodeId>,
+    pieces: Vec<Piece>,
+}
+
+/// Adds the nodes that a part has now.
+type Nodes = dyn Fn(&mut Vec<NodeId>);
+
+/// What is at the top of a view.
+#[derive(Clone)]
+enum Piece {
+    Node(NodeId),
+    /// A part that changes by itself. It says which nodes it has now; the marker comes after
+    /// them and stays.
+    Region(Rc<Nodes>, NodeId),
+}
+
+/// The nodes that are there now.
+fn nodes_of(pieces: &[Piece], out: &mut Vec<NodeId>) {
+    for piece in pieces {
+        match piece {
+            Piece::Node(node) => out.push(*node),
+            Piece::Region(nodes, marker) => {
+                nodes(out);
+                out.push(*marker);
+            }
+        }
+    }
+}
+
+impl std::fmt::Debug for View {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_tuple("View").field(&self.nodes()).finish()
+    }
 }
 
 impl View {
@@ -48,11 +79,27 @@ impl View {
     }
 
     pub(crate) fn one(node: NodeId) -> View {
-        View { nodes: vec![node] }
+        View { pieces: vec![Piece::Node(node)] }
     }
 
-    pub(crate) fn nodes(&self) -> &[NodeId] {
-        &self.nodes
+    fn region(nodes: impl Fn(&mut Vec<NodeId>) + 'static, marker: NodeId) -> View {
+        View { pieces: vec![Piece::Region(Rc::new(nodes), marker)] }
+    }
+
+    /// The first node. A row of a list always has one.
+    fn first(&self) -> NodeId {
+        match &self.pieces[0] {
+            Piece::Node(node) => *node,
+            Piece::Region(..) => self.nodes()[0],
+        }
+    }
+
+    /// The nodes that are there now. Something can change after this, so whoever wants to
+    /// remove or move a view asks again.
+    pub(crate) fn nodes(&self) -> Vec<NodeId> {
+        let mut nodes = Vec::with_capacity(self.pieces.len());
+        nodes_of(&self.pieces, &mut nodes);
+        nodes
     }
 }
 
@@ -121,11 +168,11 @@ impl<V: IntoView> IntoView for Option<V> {
 
 impl<V: IntoView> IntoView for Vec<V> {
     fn into_view(self) -> View {
-        let mut nodes = Vec::new();
+        let mut pieces = Vec::new();
         for v in self {
-            nodes.extend(v.into_view().nodes);
+            pieces.extend(v.into_view().pieces);
         }
-        View { nodes }
+        View { pieces }
     }
 }
 
@@ -135,9 +182,9 @@ macro_rules! tuples {
             #[allow(non_snake_case)]
             fn into_view(self) -> View {
                 let ($($name,)+) = self;
-                let mut nodes = Vec::new();
-                $(nodes.extend($name.into_view().nodes);)+
-                View { nodes }
+                let mut pieces = Vec::new();
+                $(pieces.extend($name.into_view().pieces);)+
+                View { pieces }
             }
         }
     };
@@ -198,14 +245,12 @@ pub fn reactive_text(f: impl Fn() -> String + 'static) -> View {
 /// new content can be inserted in the right place.
 pub fn dynamic<V: IntoView>(f: impl Fn() -> V + 'static) -> View {
     let marker = dom::create_comment();
-    let current: Rc<RefCell<Vec<NodeId>>> = Rc::new(RefCell::new(Vec::new()));
+    let current: Rc<RefCell<View>> = Rc::default();
     let text_node: Rc<RefCell<Option<NodeId>>> = Rc::new(RefCell::new(None));
-    let first_run: Rc<RefCell<Option<Vec<NodeId>>>> = Rc::new(RefCell::new(None));
     let is_first = Rc::new(std::cell::Cell::new(true));
 
     {
         let current = Rc::clone(&current);
-        let first_run = Rc::clone(&first_run);
         effect(move || {
             // Each run gets a fresh owner, so everything the previous view
             // created (components, requests, timers, streams) is disposed
@@ -215,7 +260,7 @@ pub fn dynamic<V: IntoView>(f: impl Fn() -> V + 'static) -> View {
             // Building the view must not subscribe this effect to signals the
             // children read; only `f` itself decides when to rebuild.
             // (`run` clears the observer, so this part is untracked.)
-            let new_nodes = owner.run(|| match value.into_text() {
+            let new = owner.run(|| match value.into_text() {
                 Ok(text) => {
                     let existing = *text_node.borrow();
                     match existing {
@@ -226,34 +271,30 @@ pub fn dynamic<V: IntoView>(f: impl Fn() -> V + 'static) -> View {
                         _ => {
                             let node = dom::create_text(&text);
                             *text_node.borrow_mut() = Some(node);
-                            Some(vec![node])
+                            Some(View::one(node))
                         }
                     }
                 }
                 Err(value) => {
                     *text_node.borrow_mut() = None;
-                    Some(value.into_view().nodes)
+                    Some(value.into_view())
                 }
             });
-            let Some(new_nodes) = new_nodes else { return };
-            if is_first.get() {
-                is_first.set(false);
-                *first_run.borrow_mut() = Some(new_nodes.clone());
-            } else {
-                for node in current.borrow().iter() {
-                    dom::remove(*node);
+            let Some(new) = new else { return };
+            // The first time, whoever asked for this view puts it on the screen.
+            if !is_first.replace(false) {
+                for node in current.borrow().nodes() {
+                    dom::remove(node);
                 }
-                for node in &new_nodes {
-                    dom::insert_before(*node, marker);
+                for node in new.nodes() {
+                    dom::insert_before(node, marker);
                 }
             }
-            *current.borrow_mut() = new_nodes;
+            *current.borrow_mut() = new;
         });
     }
 
-    let mut nodes = first_run.borrow_mut().take().unwrap_or_default();
-    nodes.push(marker);
-    View { nodes }
+    View::region(move |out| nodes_of(&current.borrow().pieces, out), marker)
 }
 
 /// Shows `view` while `when` is true.

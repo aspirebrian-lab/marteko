@@ -368,3 +368,49 @@ mod pages {
         assert!(!lists.contains("old"));
     }
 }
+
+/// What is inside an `if` or a list can change by itself, before the outside does.
+#[test]
+fn what_changed_inside_goes_too() {
+    let app = mount_test(|| {
+        let open = signal(0);
+        let names = signal(vec![1, 2]);
+        div().child((
+            button().class("next").on_click(move |_| open.update(|n| *n = (*n + 1) % 4)),
+            button().class("turn").on_click(move |_| names.update(|n| n.reverse())),
+            // `if`, `else if`, `else if` and `else`
+            show_else(
+                move || open.get() == 0,
+                || b().text("0"),
+                move || {
+                    show_else(
+                        move || open.get() == 1,
+                        || b().text("1"),
+                        move || show_else(move || open.get() == 2, || b().text("2"), || b().text("3")),
+                    )
+                },
+            ),
+            // Rows that are more than one element
+            section().child(show(
+                move || open.get() != 3,
+                move || each(move || names.get(), |n| *n, move |n| (i().text(n), show(move || open.get() == n, move || em().text(n)))),
+            )),
+        ))
+    });
+    let blocks = |app: &marteko::testing::TestApp| (app.count("b"), app.text_of("b"), app.text_of("section"));
+
+    for round in 0..3 {
+        assert_eq!(blocks(&app), (1, "0".into(), "12".into()), "{round}");
+        app.click(".next");
+        assert_eq!(blocks(&app), (1, "1".into(), "112".into()));
+        app.click(".turn");
+        assert_eq!(blocks(&app), (1, "1".into(), "211".into()));
+        app.click(".next");
+        assert_eq!(blocks(&app), (1, "2".into(), "221".into()));
+        app.click(".turn");
+        assert_eq!(blocks(&app), (1, "2".into(), "122".into()));
+        app.click(".next");
+        assert_eq!(blocks(&app), (1, "3".into(), "".into()));
+        app.click(".next");
+    }
+}

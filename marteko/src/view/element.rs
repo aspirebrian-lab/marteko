@@ -241,7 +241,7 @@ impl El {
 
     /// Adds a child: an element, text, a signal, a closure, or a tuple of those.
     pub fn child(self, child: impl IntoView) -> Self {
-        for node in child.into_view().nodes {
+        for node in child.into_view().nodes() {
             dom::append(self.node, node);
         }
         self
@@ -250,7 +250,7 @@ impl El {
     /// Adds several children from an iterator.
     pub fn children<V: IntoView>(self, children: impl IntoIterator<Item = V>) -> Self {
         for child in children {
-            for node in child.into_view().nodes {
+            for node in child.into_view().nodes() {
                 dom::append(self.node, node);
             }
         }

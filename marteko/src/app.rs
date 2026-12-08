@@ -15,7 +15,7 @@ pub fn mount<V: IntoView>(selector: &str, app: impl FnOnce() -> V) {
     let _ = root(move || {
         with_flush(move || {
             let view = app().into_view();
-            dom::mount(&selector, view.nodes());
+            dom::mount(&selector, &view.nodes());
         })
     });
 }

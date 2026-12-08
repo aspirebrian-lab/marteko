@@ -35,7 +35,7 @@ pub fn render_to_string<V: IntoView>(app: impl FnOnce() -> V) -> String {
     let (_, owner) = root(move || {
         with_flush(move || {
             let view = app().into_view();
-            dom::mount(&sel, view.nodes());
+            dom::mount(&sel, &view.nodes());
         })
     });
     let html = with_world(|w| {

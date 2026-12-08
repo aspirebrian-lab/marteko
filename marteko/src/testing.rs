@@ -52,7 +52,7 @@ pub fn mount_test<V: IntoView>(app: impl FnOnce() -> V) -> TestApp {
     let (_, owner) = root(move || {
         with_flush(move || {
             let view = app().into_view();
-            dom::mount(&sel, view.nodes());
+            dom::mount(&sel, &view.nodes());
         })
     });
     TestApp { selector, owner }

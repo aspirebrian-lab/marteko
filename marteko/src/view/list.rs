@@ -18,12 +18,12 @@ use std::rc::Rc;
 use crate::dom::{self, NodeId};
 use crate::reactive::{Owner, effect, untrack};
 
-use super::{IntoView, View};
+use super::{IntoView, View, nodes_of};
 
 struct Row<K, T> {
     key: K,
     value: T,
-    nodes: Vec<NodeId>,
+    view: View,
     owner: Owner,
 }
 
@@ -59,54 +59,42 @@ where
     let parent = Owner::current();
     let marker = dom::create_comment();
     let rows: Rc<RefCell<Vec<Row<K, T>>>> = Rc::new(RefCell::new(Vec::new()));
-    let first_nodes: Rc<RefCell<Option<Vec<NodeId>>>> = Rc::new(RefCell::new(None));
     let is_first = Rc::new(std::cell::Cell::new(true));
 
-    let build = Rc::new(move |value: T| -> (Vec<NodeId>, Owner) {
+    let build = Rc::new(move |value: T| -> (View, Owner) {
         let owner = match parent {
             Some(p) => p.run(Owner::new_child),
             None => crate::reactive::with_no_owner(Owner::new_child),
         };
-        let mut nodes = owner.run(|| row(value).into_view().nodes);
-        if nodes.is_empty() {
+        let mut view = owner.run(|| row(value).into_view());
+        if view.pieces.is_empty() {
             // Every row needs at least one node to act as its position.
-            nodes.push(dom::create_comment());
+            view = View::one(dom::create_comment());
         }
-        (nodes, owner)
+        (view, owner)
     });
 
     {
         let rows = Rc::clone(&rows);
-        let first_nodes = Rc::clone(&first_nodes);
         effect(move || {
             let new_items = items();
             untrack(|| {
                 let mut old_rows = rows.borrow_mut();
                 let first = is_first.get();
                 is_first.set(false);
-                let new_rows = reconcile(&mut old_rows, new_items, &key, &*build, marker, first);
-                if first {
-                    let nodes = new_rows
-                        .iter()
-                        .flat_map(|r| r.nodes.iter().copied())
-                        .collect();
-                    *first_nodes.borrow_mut() = Some(nodes);
-                }
-                *old_rows = new_rows;
+                *old_rows = reconcile(&mut old_rows, new_items, &key, &*build, marker, first);
             });
         });
     }
 
-    let mut nodes = first_nodes.borrow_mut().take().unwrap_or_default();
-    nodes.push(marker);
-    View { nodes }
+    View::region(move |out| rows.borrow().iter().for_each(|row| nodes_of(&row.view.pieces, out)), marker)
 }
 
 fn reconcile<T, K>(
     old_rows: &mut Vec<Row<K, T>>,
     new_items: Vec<T>,
     key: &impl Fn(&T) -> K,
-    build: &dyn Fn(T) -> (Vec<NodeId>, Owner),
+    build: &dyn Fn(T) -> (View, Owner),
     marker: NodeId,
     first: bool,
 ) -> Vec<Row<K, T>>
@@ -155,12 +143,12 @@ where
                 new_rows.push(row);
             }
             None => {
-                let (nodes, owner) = build(value.clone());
+                let (view, owner) = build(value.clone());
                 previous.push(None);
                 new_rows.push(Row {
                     key: k,
                     value,
-                    nodes,
+                    view,
                     owner,
                 });
             }
@@ -182,18 +170,18 @@ where
     let mut next = marker;
     for i in (0..new_rows.len()).rev() {
         if !stable[i] {
-            for node in &new_rows[i].nodes {
-                dom::insert_before(*node, next);
+            for node in new_rows[i].view.nodes() {
+                dom::insert_before(node, next);
             }
         }
-        next = new_rows[i].nodes[0];
+        next = new_rows[i].view.first();
     }
     new_rows
 }
 
 fn dispose_row<K, T>(row: Row<K, T>) {
-    for node in &row.nodes {
-        dom::remove(*node);
+    for node in row.view.nodes() {
+        dom::remove(node);
     }
     row.owner.dispose();
 }
