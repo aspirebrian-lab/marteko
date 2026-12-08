@@ -1,7 +1,8 @@
 //! MartekoDB: `database ShopData = marteko`.
 //!
-//! Everything is in memory, so a question never leaves the program. Every change goes to the
-//! end of a log (`file.rs`), which is read when the program starts.
+//! Every change goes to memory, and to the end of a log (`file.rs`), which is read when the
+//! program starts. When there are many changes, they go together to a part on the disk
+//! (`part.rs`). What is used often stays in memory, so most questions never leave the program.
 //!
 //! Units that change something go one after the other, from the first time that they use the
 //! database. What they change waits until they are done, or until they ask something. So
@@ -10,15 +11,14 @@
 //!
 //! In the cloud (`cloud.rs`) that takes longer, and another server can be first. So there is a
 //! second [`State`] for the units, and the one that others see only has what is stored. Both
-//! have the same items, so that costs little memory.
+//! have the same items, so that costs little memory. There, everything is in memory.
 
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::mem::transmute;
 use std::path::Path;
 use std::rc::Rc;
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError, RwLock, RwLockReadGuard, RwLockWriteGuard, Weak};
-use std::time::Duration;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError, RwLock, RwLockReadGuard, RwLockWriteGuard};
 
 use crate::database::{ALONE_AFTER, MAX_TRIES};
 use crate::link::Done;
@@ -33,13 +33,24 @@ mod cloud_tests;
 #[cfg(all(test, feature = "own-azure"))]
 pub(crate) mod fake_azure;
 mod file;
+mod memory;
+mod numbers;
+mod part;
+mod plan;
 mod record;
 mod state;
+mod tree;
+mod view;
+#[cfg(test)]
+mod part_tests;
 #[cfg(test)]
 mod tests;
 
-pub use state::Row;
-use state::{Before, Cell, Change, Field, Item, Login, Plan, Shape, State};
+pub use plan::Row;
+use part::{Load, Stop};
+use plan::Plan;
+use state::{Before, Change, Field, Item, List, Login, Shape, State};
+use view::{Seen, View};
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
@@ -58,7 +69,7 @@ pub(crate) struct Store {
 }
 
 enum Log {
-    File(file::Log),
+    File(Box<file::Log>),
     #[cfg(feature = "own-azure")]
     Cloud(Arc<cloud::Log>),
 }
@@ -74,16 +85,14 @@ pub(crate) struct Opened<'a> {
 impl Store {
     /// Opens the database in this folder, or makes it.
     pub fn open<'a>(folder: &Path, tables: &'a [Table]) -> Result<Opened<'a>, String> {
-        Store::open_with(folder, tables, file::LONG)
+        let opened = Store::open_with(folder, tables, file::Limits::of_this_computer())?;
+        file::start(&opened.store)?;
+        Ok(opened)
     }
 
-    fn open_with<'a>(folder: &Path, tables: &'a [Table], long: u64) -> Result<Opened<'a>, String> {
-        let mut state = State::default();
-        let log = file::Log::open(folder, &mut state, long)?;
-        let opened = Store::start(state, tables, Log::File(log))?;
-        let store = Arc::downgrade(&opened.store);
-        std::thread::Builder::new().name("marteko data".into()).spawn(move || tidy(&store)).map_err(|e| e.to_string())?;
-        Ok(opened)
+    fn open_with<'a>(folder: &Path, tables: &'a [Table], limits: file::Limits) -> Result<Opened<'a>, String> {
+        let (log, state) = file::Log::open(folder, limits)?;
+        Store::start(state, tables, Log::File(Box::new(log)))
     }
 
     /// Opens the database at this address in Azure, or makes it. `name`: the folder in there.
@@ -110,6 +119,10 @@ impl Store {
             state.change(shapes, None);
         }
         state.search_by(tables);
+        #[cfg_attr(not(feature = "own-azure"), allow(irrefutable_let_patterns))]
+        if let Log::File(log) = &log {
+            log.complete(&mut state, shapes.is_some())?;
+        }
         let newest = match log {
             Log::File(_) => None,
             #[cfg(feature = "own-azure")]
@@ -122,12 +135,11 @@ impl Store {
         Ok(Opened { store, unit, new })
     }
 
-    /// Once a second, for a folder.
-    fn tidy(&self) -> Result<(), String> {
+    fn file(&self) -> Option<&file::Log> {
         match &self.log {
-            Log::File(log) => log.tidy(&self.state),
+            Log::File(log) => Some(log),
             #[cfg(feature = "own-azure")]
-            Log::Cloud(_) => Ok(()),
+            Log::Cloud(_) => None,
         }
     }
 }
@@ -141,20 +153,21 @@ impl Drop for Store {
     }
 }
 
-/// Runs until nobody uses the store any more.
-fn tidy(store: &Weak<Store>) {
-    let mut told = String::new();
-    loop {
-        std::thread::sleep(Duration::from_secs(1));
-        let Some(store) = store.upgrade() else { return };
-        match store.tidy() {
-            Ok(()) => told.clear(),
-            Err(e) if e == told => {}
-            Err(e) => {
-                eprintln!("error: the database cannot go to the disk: {e}");
-                told = e;
-            }
-        }
+/// Is there an item like this?
+fn any(list: &List, like: &dyn Fn(Seen) -> bool) -> Result<bool, String> {
+    let mut any = false;
+    let done = list.walk(false, Load::Room, &mut |item| {
+        any = like(item);
+        !any
+    });
+    done.map(|()| any).map_err(text)
+}
+
+/// For someone who can wait.
+fn text(stop: Stop) -> String {
+    match stop {
+        Stop::Broken(text) => text,
+        Stop::Waits => unreachable!("it may wait for the disk"),
     }
 }
 
@@ -171,7 +184,7 @@ fn fit<'a>(state: &State, tables: &'a [Table]) -> Result<(Vec<Shape>, Vec<&'a Ta
             shapes.push(Shape { name: list.into(), fields });
             continue;
         };
-        let some = !old.items.is_empty();
+        let some = any(old, &|_| true)?;
         for field in &fields {
             let (name, before) = (&field.name, old.shape.position(&field.name));
             if some && before.is_some_and(|at| old.shape.fields[at].kind != field.kind) {
@@ -183,7 +196,9 @@ fn fit<'a>(state: &State, tables: &'a [Table]) -> Result<(Vec<Shape>, Vec<&'a Ta
             if some && before.is_none() {
                 return Err(format!("`{name}` is new, and what is in `{list}` already has no value for it; make it `optional`"));
             }
-            if before.is_some_and(|at| old.items.values().any(|item| item.cells[at] == Cell::Null)) {
+            if let Some(at) = before
+                && any(old, &|item| matches!(item.view(at), View::Null))?
+            {
                 return Err(format!("`{name}` is not optional any more, and something in `{list}` has no value for it"));
             }
         }
@@ -193,7 +208,7 @@ fn fit<'a>(state: &State, tables: &'a [Table]) -> Result<(Vec<Shape>, Vec<&'a Ta
         shapes.push(Shape { name: list.into(), fields });
     }
     let gone = state.lists.iter().filter(|l| tables.iter().all(|t| t.name != l.shape.name));
-    shapes.extend(gone.map(|l| l.shape.clone()));
+    shapes.extend(gone.map(|l| (*l.shape).clone()));
     Ok((shapes, new))
 }
 
@@ -334,6 +349,7 @@ impl Connection {
         self.make(matches!(self.store.log, Log::File(_)));
         match &self.store.log {
             Log::File(log) => {
+                log.weigh(self.with_state(|state| state.weight));
                 self.state = None;
                 let end = log.add(&bytes);
                 self.turn = None;
@@ -433,8 +449,42 @@ impl Connection {
 
     pub fn ask(&mut self, q: &'static Question, values: &[Value], mut row: impl FnMut(&Row)) -> Done<()> {
         self.make(false);
-        self.with_state(|state| plan(state, q).run(state, values, &mut |r| row(&r)));
-        Ok(())
+        let mut given = 0;
+        let waits = self.with_state(|state| {
+            let plan = plan(state, q);
+            let Some(list) = state.lists.get(plan.list) else { return Ok(None) };
+            let who = plan.who(state, values);
+            let done = plan.run(list, who, values, false, &mut |r| {
+                given += 1;
+                row(&r);
+            });
+            match done {
+                Ok(()) => Ok(None),
+                // Others go on while we read the disk. This list stays as it is now.
+                Err(Stop::Waits) => Ok(Some((plan, list.clone(), who))),
+                Err(Stop::Broken(text)) => Err(text),
+            }
+        })?;
+        let Some((plan, list, who)) = waits else { return Ok(()) };
+        // It had these already.
+        plan.run(&list, who, values, true, &mut |r| match given {
+            0 => row(&r),
+            _ => given -= 1,
+        }).map_err(|stop| text(stop).into())
+    }
+
+    fn find(&self, list: usize, id: i64) -> Done<Option<Arc<Item>>> {
+        let mut found = None;
+        let mut keep = |item: Seen| found = Some(item.item());
+        let waits = self.with_state(|state| match state.lists[list].with(id, Load::Never, &mut keep) {
+            Ok(()) => Ok(None),
+            Err(Stop::Waits) => Ok(Some(state.lists[list].clone())),
+            Err(Stop::Broken(text)) => Err(text),
+        })?;
+        if let Some(list) = waits {
+            list.with(id, Load::Keep, &mut keep).map_err(text)?;
+        }
+        Ok(found)
     }
 
     pub fn add(&mut self, q: &'static Question, values: &[Value]) -> Done<i64> {
@@ -443,7 +493,7 @@ impl Connection {
             let id = match values[0] {
                 Value::Whole(id) => {
                     c.make(false);
-                    if c.with_state(|state| state.lists[plan.list].items.contains_key(&id)) {
+                    if c.find(plan.list, id)?.is_some() {
                         return Err(format!("something in `{}` has the id {id} already", q.table.name).into());
                     }
                     id
@@ -480,9 +530,7 @@ impl Connection {
                 (What::Update, [Value::Whole(id), new @ ..]) => {
                     c.make(false);
                     let plan = c.plan(q);
-                    let Some(old) = c.with_state(|state| state.lists[plan.list].items.get(id).cloned()) else {
-                        return Ok(());
-                    };
+                    let Some(old) = c.find(plan.list, *id)? else { return Ok(()) };
                     Change::Put(plan.list, Arc::new(Item { id: *id, cells: plan.cells(new, Some(&old)) }))
                 }
                 (What::Remove, [Value::Whole(id)]) => Change::Remove(c.plan(q).list, *id),

@@ -4,6 +4,7 @@
 use std::sync::Arc;
 
 use super::state::{Cell, Change, Field, Item, Login, Shape};
+use super::view::View;
 use crate::question::ColumnKind;
 
 /// The length of what follows, and a number that shows whether it is whole.
@@ -32,7 +33,7 @@ const KINDS: [ColumnKind; 7] = [
     ColumnKind::Type,
 ];
 
-fn number(out: &mut Vec<u8>, mut n: u64) {
+pub(super) fn number(out: &mut Vec<u8>, mut n: u64) {
     while n >= 0x80 {
         out.push(n as u8 | 0x80);
         n >>= 7;
@@ -41,11 +42,11 @@ fn number(out: &mut Vec<u8>, mut n: u64) {
 }
 
 /// Small numbers below 0 are short too.
-fn whole(out: &mut Vec<u8>, n: i64) {
+pub(super) fn whole(out: &mut Vec<u8>, n: i64) {
     number(out, ((n << 1) ^ (n >> 63)) as u64);
 }
 
-fn text(out: &mut Vec<u8>, text: &str) {
+pub(super) fn text(out: &mut Vec<u8>, text: &str) {
     number(out, text.len() as u64);
     out.extend_from_slice(text.as_bytes());
 }
@@ -60,6 +61,27 @@ pub(super) fn write<'a>(out: &mut Vec<u8>, changes: impl IntoIterator<Item = &'a
     out[start..start + 4].copy_from_slice(&size.to_le_bytes());
     out[start + 4..start + HEAD].copy_from_slice(&check.to_le_bytes());
     Some(())
+}
+
+pub(super) fn cells(out: &mut Vec<u8>, cells: &[Cell]) {
+    for cell in cells {
+        match cell {
+            Cell::Null => out.push(0),
+            Cell::Boolean(b) => out.push(1 + u8::from(*b)),
+            Cell::Whole(n) => {
+                out.push(3);
+                whole(out, *n);
+            }
+            Cell::Real(n) => {
+                out.push(4);
+                out.extend(n.to_le_bytes());
+            }
+            Cell::Text(t) => {
+                out.push(5);
+                text(out, t);
+            }
+        }
+    }
 }
 
 fn add(out: &mut Vec<u8>, change: &Change) {
@@ -82,24 +104,7 @@ fn add(out: &mut Vec<u8>, change: &Change) {
             number(out, *list as u64);
             whole(out, item.id);
             number(out, item.cells.len() as u64);
-            for cell in &item.cells {
-                match cell {
-                    Cell::Null => out.push(0),
-                    Cell::Boolean(b) => out.push(1 + u8::from(*b)),
-                    Cell::Whole(n) => {
-                        out.push(3);
-                        whole(out, *n);
-                    }
-                    Cell::Real(n) => {
-                        out.push(4);
-                        out.extend(n.to_le_bytes());
-                    }
-                    Cell::Text(t) => {
-                        out.push(5);
-                        text(out, t);
-                    }
-                }
-            }
+            cells(out, &item.cells);
         }
         Change::Remove(list, id) | Change::Used(list, id) => {
             out.push(if matches!(change, Change::Used(..)) { USED } else { REMOVE });
@@ -133,20 +138,20 @@ fn add(out: &mut Vec<u8>, change: &Change) {
 }
 
 /// What was written, piece by piece. Every function gives `None` when it is not right.
-struct Reader<'a>(&'a [u8]);
+pub(super) struct Reader<'a>(pub &'a [u8]);
 
 impl<'a> Reader<'a> {
-    fn bytes(&mut self, count: usize) -> Option<&'a [u8]> {
+    pub fn bytes(&mut self, count: usize) -> Option<&'a [u8]> {
         let (bytes, rest) = self.0.split_at_checked(count)?;
         self.0 = rest;
         Some(bytes)
     }
 
-    fn byte(&mut self) -> Option<u8> {
+    pub fn byte(&mut self) -> Option<u8> {
         Some(self.bytes(1)?[0])
     }
 
-    fn number(&mut self) -> Option<u64> {
+    pub fn number(&mut self) -> Option<u64> {
         let mut out = 0;
         for shift in (0..64).step_by(7) {
             let byte = self.byte()?;
@@ -159,18 +164,60 @@ impl<'a> Reader<'a> {
     }
 
     /// How many of something follow. Each of them is at least a byte.
-    fn count(&mut self) -> Option<usize> {
+    pub fn count(&mut self) -> Option<usize> {
         usize::try_from(self.number()?).ok().filter(|n| *n <= self.0.len())
     }
 
-    fn whole(&mut self) -> Option<i64> {
+    /// 0 says that there is nothing, and every other number is one more than how many follow.
+    pub fn count_after_one(&mut self) -> Option<Option<usize>> {
+        let Some(count) = self.number()?.checked_sub(1) else { return Some(None) };
+        usize::try_from(count).ok().filter(|n| *n <= self.0.len()).map(Some)
+    }
+
+    pub fn whole(&mut self) -> Option<i64> {
         let n = self.number()?;
         Some((n >> 1) as i64 ^ -((n & 1) as i64))
     }
 
-    fn text(&mut self) -> Option<&'a str> {
+    pub fn text(&mut self) -> Option<&'a str> {
         let count = self.count()?;
         std::str::from_utf8(self.bytes(count)?).ok()
+    }
+
+    pub fn cells(&mut self, count: usize) -> Option<Box<[Cell]>> {
+        let mut cells = Vec::with_capacity(count);
+        for _ in 0..count {
+            cells.push(self.cell()?.cell());
+        }
+        Some(cells.into())
+    }
+
+    pub fn cell(&mut self) -> Option<View<'a>> {
+        Some(match self.byte()? {
+            0 => View::Null,
+            1 => View::Boolean(false),
+            2 => View::Boolean(true),
+            3 => View::Whole(self.whole()?),
+            4 => View::Real(f64::from_le_bytes(*self.bytes(8)?.first_chunk()?)),
+            5 => View::Text(self.text()?),
+            _ => return None,
+        })
+    }
+
+    /// One cell, without looking at the texts before it.
+    pub fn view(mut self, at: usize) -> Option<View<'a>> {
+        for _ in 0..at {
+            match self.byte()? {
+                3 => _ = self.number()?,
+                4 => _ = self.bytes(8)?,
+                5 => {
+                    let count = self.count()?;
+                    self.bytes(count)?;
+                }
+                _ => {}
+            }
+        }
+        self.cell()
     }
 
     fn change(&mut self) -> Option<Change> {
@@ -192,19 +239,7 @@ impl<'a> Reader<'a> {
             PUT => {
                 let (list, id) = (self.number()? as usize, self.whole()?);
                 let count = self.count()?;
-                let mut cells = Vec::with_capacity(count);
-                for _ in 0..count {
-                    cells.push(match self.byte()? {
-                        0 => Cell::Null,
-                        1 => Cell::Boolean(false),
-                        2 => Cell::Boolean(true),
-                        3 => Cell::Whole(self.whole()?),
-                        4 => Cell::Real(f64::from_le_bytes(*self.bytes(8)?.first_chunk()?)),
-                        5 => Cell::Text(self.text()?.into()),
-                        _ => return None,
-                    });
-                }
-                Change::Put(list, Arc::new(Item { id, cells: cells.into() }))
+                Change::Put(list, Arc::new(Item { id, cells: self.cells(count)? }))
             }
             REMOVE => Change::Remove(self.number()? as usize, self.whole()?),
             USED => Change::Used(self.number()? as usize, self.whole()?),
@@ -250,7 +285,7 @@ fn read(record: &[u8], mut on: impl FnMut(Change) -> Option<()>) -> Option<()> {
 }
 
 /// CRC-32C: it sees whether something changed by accident.
-fn check(bytes: &[u8]) -> u32 {
+pub(super) fn check(bytes: &[u8]) -> u32 {
     #[cfg(target_arch = "x86_64")]
     if std::arch::is_x86_feature_detected!("sse4.2") {
         // SAFETY: the processor can do it.

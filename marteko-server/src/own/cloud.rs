@@ -17,11 +17,10 @@
 //! away for a while could go on in a log that nobody reads any more.
 
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
-use std::sync::{Arc, Condvar, Mutex, PoisonError, Weak};
+use std::sync::{Arc, Condvar, Mutex, PoisonError, RwLock, Weak};
 use std::time::{Duration, Instant};
 
 use super::blob::{Container, MOST, No, PIECE};
-use super::file::{LONG, everything};
 use super::record::{self, START};
 use super::state::{Before, Change, State};
 use super::{Store, lock, look};
@@ -42,6 +41,10 @@ const RENEW: Duration = Duration::from_secs(10);
 const PATIENCE: Duration = Duration::from_secs(30);
 /// When Azure does not answer for so long, nobody has to start something new.
 const TROUBLE: Duration = Duration::from_secs(5);
+/// A log that is shorter than this is never too long.
+const LONG: u64 = 64 << 20;
+/// How many items are written before others can change something again.
+const ITEMS: usize = 2000;
 
 /// A log that gets this many bytes ends, and everything is written again.
 pub(super) struct Limits {
@@ -860,6 +863,45 @@ fn write_items(store: &Store, blobs: &Container, at: &At, shapes: u64) -> Result
     old.sort();
     let _ = old.iter().try_for_each(|(_, name)| patiently(&|| blobs.remove(name)));
     Ok(size)
+}
+
+/// Gives records with everything that is there. Others can change it meanwhile, but not
+/// what the lists look like.
+fn everything(state: &RwLock<State>, on: &mut dyn FnMut(&[u8]) -> Result<(), String>) -> Result<(), String> {
+    let mut out = Vec::new();
+    let mut give = |changes: &[Change]| {
+        out.clear();
+        record::write(&mut out, changes).ok_or("too much is in a few items")?;
+        on(&out)
+    };
+    let (number, shapes, logins) = {
+        let state = look(state);
+        let logins = state.logins.walk(None, false).map(|(token, login)| Change::LogIn(token.clone(), login.clone()));
+        (state.number, state.shapes(), logins.collect::<Vec<_>>())
+    };
+    let lists = shapes.len();
+    give(&[Change::Shapes(shapes)])?;
+    logins.chunks(ITEMS).try_for_each(&mut give)?;
+    for list in 0..lists {
+        let mut from = Some(i64::MIN);
+        while let Some(first) = from {
+            let part: Vec<Change> = {
+                let state = look(state);
+                if state.number != number {
+                    return Err("a new version of the program started".into());
+                }
+                let list_now = &state.lists[list];
+                let items = list_now.fresh.items.walk(Some(&first), false).take(ITEMS).filter_map(|(_, item)| Some(Change::Put(list, item.clone()?)));
+                items.chain([Change::Used(list, list_now.last)]).collect()
+            };
+            give(&part)?;
+            from = match part.iter().nth_back(1) {
+                Some(Change::Put(_, item)) if part.len() > ITEMS => item.id.checked_add(1),
+                _ => None,
+            };
+        }
+    }
+    Ok(())
 }
 
 /// A new name for a lease: Azure wants a GUID.

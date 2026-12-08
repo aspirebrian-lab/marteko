@@ -1,14 +1,14 @@
-//! Everything that is in a Marteko database, in memory, and how to find something in it.
+//! Everything that is in a Marteko database: what changed lately is in memory, and below that
+//! are the parts on the disk. The newest one that knows an item is right.
 
-use std::borrow::Cow;
-use std::cmp::Ordering;
-use std::collections::{BTreeMap, BTreeSet, HashMap};
-use std::hash::{BuildHasher, Hash, Hasher, RandomState};
-use std::ops::Bound;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 
-use crate::question::{ColumnKind, Compare, Most, Question, Side, Table, Test, Value, What};
+use super::numbers::Numbers;
+use super::part::{self, Key, Load, Map, Place, Stop, weight};
+use super::tree::{self, Tree};
+use super::view::Seen;
+use crate::question::{ColumnKind, Table, Value};
 
 #[derive(Clone, Debug, PartialEq)]
 pub(super) enum Cell {
@@ -83,40 +83,77 @@ pub(super) struct Login {
     pub until: i64,
 }
 
+/// What memory knows about an item. `None`: it is gone, and a part can still have it.
+pub(super) type Entry = Option<Arc<Item>>;
+
+/// The changes of a list that are not in a part yet.
 #[derive(Clone, Default)]
-pub(super) struct List {
-    pub shape: Shape,
-    pub items: BTreeMap<i64, Arc<Item>>,
-    pub last: i64,
-    indexes: Vec<Index>,
+pub(super) struct Fresh {
+    pub items: Tree<i64, Entry>,
+    /// For every search: the number of what is searched, and the id. Two kinds can have the
+    /// same number, so whoever uses this still looks at the items.
+    pub indexes: Vec<Tree<Key, ()>>,
 }
 
-/// Finds items by some of their fields. Two kinds can have the same number, so whoever
-/// uses this still looks at the items.
+/// What one part has of a list.
 #[derive(Clone)]
-struct Index {
-    fields: Vec<usize>,
-    /// In the order of their ids, for every kind.
-    found: BTreeSet<(u64, i64)>,
+pub(super) struct Layer {
+    pub items: Place,
+    /// Where to find them by some fields. `None`: it has nothing to find.
+    pub indexes: Vec<(Vec<String>, Option<Place>)>,
+    /// For every search of the list: which one of these.
+    by: Vec<Option<usize>>,
+}
+
+impl Layer {
+    pub fn new(items: Place, indexes: Vec<(Vec<String>, Option<Place>)>) -> Layer {
+        Layer { items, indexes, by: Vec::new() }
+    }
+
+    fn search_by(&mut self, searches: &[Search]) {
+        self.by = searches.iter().map(|s| self.indexes.iter().position(|(names, _)| *names == s.names)).collect();
+    }
+}
+
+/// Some fields that the program searches by.
+#[derive(Clone, Debug)]
+pub(super) struct Search {
+    pub names: Vec<String>,
+    pub fields: Vec<usize>,
+}
+
+/// A copy of it costs almost nothing, and stays as it is.
+#[derive(Clone, Default)]
+pub(super) struct List {
+    pub shape: Arc<Shape>,
+    pub last: i64,
+    pub searches: Arc<Vec<Search>>,
+    pub numbers: Numbers,
+    pub fresh: Fresh,
+    /// On its way to a part.
+    pub frozen: Option<Arc<Fresh>>,
+    /// The newest first.
+    pub layers: Arc<Vec<Layer>>,
 }
 
 #[derive(Clone)]
 pub(super) struct State {
     pub lists: Vec<List>,
-    pub logins: HashMap<Box<str>, Login>,
+    pub logins: Tree<Box<str>, Login>,
     /// Another one when the lists look different. So a plan that has this number is right.
     pub number: u64,
+    /// About how many bytes of memory what is fresh needs.
+    pub weight: usize,
     /// What the program searches by, in every list.
     searches: Vec<(&'static str, Searches)>,
-    numbers: RandomState,
+    pub numbers: Numbers,
 }
 
 type Searches = &'static [&'static [&'static str]];
 
 impl Default for State {
     fn default() -> State {
-        let numbers = RandomState::new();
-        State { lists: Vec::new(), logins: HashMap::new(), number: next_number(), searches: Vec::new(), numbers }
+        State::with(Numbers::default())
     }
 }
 
@@ -127,12 +164,16 @@ fn next_number() -> u64 {
 
 /// What was there before a change.
 pub(super) enum Before {
-    /// Also the last id of the list.
-    Item(usize, i64, Option<Arc<Item>>, i64),
+    /// What memory knew about it, and the last id of the list.
+    Item(usize, i64, Option<Entry>, i64),
     Login(Box<str>, Option<Login>),
 }
 
 impl State {
+    pub fn with(numbers: Numbers) -> State {
+        State { lists: Vec::new(), logins: Tree::default(), number: next_number(), weight: 0, searches: Vec::new(), numbers }
+    }
+
     /// Makes one change. `before` gets what is needed to undo it.
     pub fn change(&mut self, change: &Change, mut before: Option<&mut Vec<Before>>) {
         let mut remember = |b: Before| {
@@ -144,12 +185,14 @@ impl State {
             Change::Shapes(shapes) => self.adopt(shapes),
             Change::Put(list, item) => {
                 let last = self.lists[*list].last;
-                let old = self.lists[*list].put(item.id, Some(item.clone()), &self.numbers);
+                let old = self.set(*list, item.id, Some(Some(item.clone())));
+                self.lists[*list].last = last.max(item.id);
                 remember(Before::Item(*list, item.id, old, last));
             }
             Change::Remove(list, id) => {
-                let last = self.lists[*list].last;
-                let old = self.lists[*list].put(*id, None, &self.numbers);
+                let found = &self.lists[*list];
+                let (last, older) = (found.last, found.has_older());
+                let old = self.set(*list, *id, older.then_some(None));
                 remember(Before::Item(*list, *id, old, last));
             }
             Change::Used(list, id) => self.lists[*list].last = self.lists[*list].last.max(*id),
@@ -161,13 +204,13 @@ impl State {
                 let old = self.logins.remove(token);
                 remember(Before::Login(token.clone(), old));
             }
-            Change::CleanLogins(until) => self.logins.retain(|token, login| {
-                let stays = login.until > *until;
-                if !stays {
-                    remember(Before::Login(token.clone(), Some(login.clone())));
+            Change::CleanLogins(until) => {
+                let done = self.logins.walk(None, false).filter(|(_, login)| login.until <= *until);
+                for token in done.map(|(token, _)| token.clone()).collect::<Vec<_>>() {
+                    let old = self.logins.remove(&token);
+                    remember(Before::Login(token, old));
                 }
-                stays
-            }),
+            }
             Change::Mark(_) | Change::End(_) => {}
         }
     }
@@ -185,7 +228,7 @@ impl State {
     pub fn undo(&mut self, before: Before) {
         match before {
             Before::Item(list, id, old, last) => {
-                self.lists[list].put(id, old, &self.numbers);
+                self.set(list, id, old);
                 self.lists[list].last = last;
             }
             Before::Login(token, Some(old)) => drop(self.logins.insert(token, old)),
@@ -193,34 +236,43 @@ impl State {
         }
     }
 
+    /// What memory knows about an item from now on. Gives what it knew.
+    fn set(&mut self, list: usize, id: i64, new: Option<Entry>) -> Option<Entry> {
+        let heavy = |entry: &Option<Entry>| entry.as_ref().map_or(0, |e| 64 + e.as_ref().map_or(0, |item| weight(item)));
+        self.weight += heavy(&new);
+        let old = self.lists[list].set(id, new);
+        self.weight = self.weight.saturating_sub(heavy(&old));
+        old
+    }
+
     pub fn shapes(&self) -> Vec<Shape> {
-        self.lists.iter().map(|l| l.shape.clone()).collect()
+        self.lists.iter().map(|l| (*l.shape).clone()).collect()
     }
 
     /// Makes everything that is there fit these shapes: fields move, and a field that an item
     /// does not have gets an empty value.
     fn adopt(&mut self, shapes: &[Shape]) {
-        if self.lists.iter().map(|l| &l.shape).eq(shapes) {
+        if self.lists.iter().map(|l| &*l.shape).eq(shapes) {
             return;
         }
         let mut old = std::mem::take(&mut self.lists);
         for shape in shapes {
             let mut list = match old.iter().position(|l| l.shape.name == shape.name) {
                 Some(at) => old.swap_remove(at),
-                None => List::default(),
+                None => List { numbers: self.numbers, ..List::default() },
             };
-            list.indexes.clear();
             if list.shape.fields != shape.fields {
                 list.adopt(shape);
             }
-            list.shape = shape.clone();
+            list.shape = Arc::new(shape.clone());
             self.lists.push(list);
         }
         self.number = next_number();
         self.make_indexes();
     }
 
-    /// From now on, it can search by what these need.
+    /// From now on, it can search by what these need. Not yet in the parts that have no such
+    /// index: see [`List::missing`].
     pub fn search_by(&mut self, tables: &[Table]) {
         self.searches = tables.iter().map(|t| (t.name, t.indexes)).collect();
         self.number = next_number();
@@ -236,14 +288,24 @@ impl State {
     }
 
     fn make_indexes(&mut self) {
-        for (name, searches) in &self.searches {
-            let Some(list) = self.lists.iter_mut().find(|l| l.shape.name == *name) else { continue };
-            list.indexes = searches.iter().map(|names| {
-                let fields: Vec<usize> = names.iter().filter_map(|n| list.shape.position(n)).collect();
-                let found = list.items.values().map(|item| (number(&self.numbers, item, &fields), item.id)).collect();
-                Index { fields, found }
-            }).collect();
+        for list in &mut self.lists {
+            let searches = self.searches.iter().find(|(name, _)| list.shape.name == *name).map_or(&[][..], |(_, s)| *s);
+            let search = |names: &&'static [&'static str]| Search {
+                names: names.iter().map(|n| n.to_string()).collect(),
+                fields: names.iter().filter_map(|n| list.shape.position(n)).collect(),
+            };
+            list.search_by(searches.iter().map(search).collect());
         }
+    }
+
+    /// What is fresh goes to a part now. It stays where everyone finds it.
+    pub fn freeze(&mut self) {
+        for list in &mut self.lists {
+            let next = Fresh { items: Tree::default(), indexes: vec![Tree::default(); list.searches.len()] };
+            let fresh = std::mem::replace(&mut list.fresh, next);
+            list.frozen = (!fresh.items.is_empty()).then(|| Arc::new(fresh));
+        }
+        self.weight = 0;
     }
 }
 
@@ -266,42 +328,112 @@ pub(super) fn empty(kind: ColumnKind) -> Option<Cell> {
     })
 }
 
-/// A number for what is in these fields.
-fn number(numbers: &RandomState, item: &Item, fields: &[usize]) -> u64 {
-    number_of(numbers, fields.iter().map(|f| View::of(&item.cells[*f])))
+impl Field {
+    /// The cell for something that has no value for this field.
+    pub fn blank(&self) -> Cell {
+        if self.optional { Cell::Null } else { empty(self.kind).unwrap_or(Cell::Null) }
+    }
 }
 
-fn number_of<'a>(numbers: &RandomState, views: impl Iterator<Item = View<'a>>) -> u64 {
-    let mut hasher = numbers.build_hasher();
-    for view in views {
-        match view {
-            View::Whole(n) => n.hash(&mut hasher),
-            View::Text(text) => text.hash(&mut hasher),
-            View::Boolean(b) => b.hash(&mut hasher),
-            // The compiler never asks for an index on these. They only have to be the same.
-            View::Null | View::Real(_) => 0u8.hash(&mut hasher),
+/// Where someone looks for something: in memory, or in a part.
+enum Source<'a> {
+    Items(Option<&'a (i64, Entry)>, tree::Walk<'a, i64, Entry>),
+    Index(Option<&'a (Key, ())>, tree::Walk<'a, Key, ()>),
+    Part(part::Walk<'a>),
+}
+
+impl<'a> Source<'a> {
+    fn items(tree: &'a Tree<i64, Entry>, from: Option<&i64>, down: bool) -> Source<'a> {
+        let mut walk = tree.walk(from, down);
+        Source::Items(walk.next(), walk)
+    }
+
+    fn index(tree: &'a Tree<Key, ()>, from: &Key, down: bool) -> Source<'a> {
+        let mut walk = tree.walk(Some(from), down);
+        Source::Index(walk.next(), walk)
+    }
+
+    fn key(&self) -> Option<Key> {
+        match self {
+            Source::Items(now, _) => now.map(|(id, _)| (0, *id)),
+            Source::Index(now, _) => now.map(|(key, ())| *key),
+            Source::Part(walk) => walk.key(),
         }
     }
-    hasher.finish()
+
+    fn item(&self) -> Option<Seen<'_>> {
+        match self {
+            Source::Items(now, _) => now.and_then(|(_, entry)| entry.as_ref()).map(Seen::Item),
+            Source::Index(..) => None,
+            Source::Part(walk) => walk.item(),
+        }
+    }
+
+    fn step(&mut self) -> Result<(), Stop> {
+        match self {
+            Source::Items(now, walk) => *now = walk.next(),
+            Source::Index(now, walk) => *now = walk.next(),
+            Source::Part(walk) => walk.step()?,
+        }
+        Ok(())
+    }
+}
+
+/// Walks through all of them at once, in order. The newest is first, and with the same key it
+/// is the one that counts.
+struct Together<'a> {
+    sources: Vec<Source<'a>>,
+    down: bool,
+}
+
+impl Together<'_> {
+    fn first(&self) -> Option<(Key, &Source<'_>)> {
+        let mut best: Option<(Key, &Source)> = None;
+        for source in &self.sources {
+            let Some(key) = source.key() else { continue };
+            if best.is_none_or(|(b, _)| if self.down { key > b } else { key < b }) {
+                best = Some((key, source));
+            }
+        }
+        best
+    }
+
+    fn pass(&mut self, key: Key) -> Result<(), Stop> {
+        self.sources.iter_mut().filter(|s| s.key() == Some(key)).try_for_each(Source::step)
+    }
+}
+
+/// Gives everything in these parts, in order. An entry that is gone comes too.
+pub(super) fn merge(places: &[&Place], load: Load, mut on: impl FnMut(i64, Option<Seen<'_>>) -> Result<(), Stop>) -> Result<(), Stop> {
+    let sources = places.iter().map(|p| Ok(Source::Part(p.walk(None, false, load)?))).collect::<Result<_, Stop>>()?;
+    let mut all = Together { sources, down: false };
+    while let Some((key, source)) = all.first() {
+        on(key.1, source.item())?;
+        all.pass(key)?;
+    }
+    Ok(())
 }
 
 impl List {
-    /// Puts an item in the place of the one with this id. Gives the old one.
-    fn put(&mut self, id: i64, item: Option<Arc<Item>>, numbers: &RandomState) -> Option<Arc<Item>> {
-        let new = item.clone();
-        let old = match item {
-            Some(item) => {
-                self.last = self.last.max(id);
-                self.items.insert(id, item)
-            }
-            None => self.items.remove(&id),
+    /// Can something that is removed still be in a part?
+    fn has_older(&self) -> bool {
+        self.frozen.is_some() || !self.layers.is_empty()
+    }
+
+    fn set(&mut self, id: i64, new: Option<Entry>) -> Option<Entry> {
+        let item = |entry: &Option<Entry>| entry.clone().flatten();
+        let after = item(&new);
+        let old = match new {
+            Some(entry) => self.fresh.items.insert(id, entry),
+            None => self.fresh.items.remove(&id),
         };
-        for index in &mut self.indexes {
-            let before = old.as_ref().map(|i| number(numbers, i, &index.fields));
-            let after = new.as_ref().map(|i| number(numbers, i, &index.fields));
+        let before = item(&old);
+        for (index, search) in self.fresh.indexes.iter_mut().zip(&*self.searches) {
+            let number = |item: &Arc<Item>| search.number(self.numbers, Seen::Item(item));
+            let (before, after) = (before.as_ref().map(number), after.as_ref().map(number));
             if before != after {
-                before.map(|n| index.found.remove(&(n, id)));
-                after.map(|n| index.found.insert((n, id)));
+                before.map(|n| index.remove(&(n, id)));
+                after.map(|n| index.insert((n, id), ()));
             }
         }
         old
@@ -311,445 +443,126 @@ impl List {
         let from: Vec<Option<(usize, bool)>> = shape.fields.iter()
             .map(|f| self.shape.position(&f.name).map(|at| (at, self.shape.fields[at].optional)))
             .collect();
-        for item in self.items.values_mut() {
-            let cells = shape.fields.iter().zip(&from).map(|(field, from)| {
-                match from.map(|(at, optional)| (&item.cells[at], optional)) {
-                    // What is not a number stays that.
-                    Some((cell, false)) => cell.clone(),
-                    Some((cell, true)) if *cell != Cell::Null || field.optional => cell.clone(),
-                    _ if field.optional => Cell::Null,
-                    _ => empty(field.kind).unwrap_or(Cell::Null),
+        // What is there when nothing was: that can only change for a field that was optional.
+        let none = |field: &Field, old: Cell, optional: bool| if optional && old == Cell::Null { field.blank() } else { old };
+        let mut fresh = Tree::default();
+        for (id, entry) in self.fresh.items.walk(None, false) {
+            let item = |item: &Arc<Item>| {
+                let cells = shape.fields.iter().zip(&from).map(|(field, from)| match from {
+                    Some((at, optional)) => none(field, item.cells[*at].clone(), *optional),
+                    None => field.blank(),
+                });
+                Arc::new(Item { id: *id, cells: cells.collect() })
+            };
+            fresh.insert(*id, entry.as_ref().map(item));
+        }
+        self.fresh.items = fresh;
+        for layer in Arc::make_mut(&mut self.layers) {
+            let map = &layer.items.map;
+            let old = |at: usize| map.fields.as_ref().map_or((Some(at), Cell::Null), |fields| fields[at].clone());
+            let fields = shape.fields.iter().zip(&from).map(|(field, from)| match from {
+                Some((at, optional)) => {
+                    let (place, value) = old(*at);
+                    (place, none(field, value, *optional))
                 }
+                None => (None, field.blank()),
             });
-            *item = Arc::new(Item { id: item.id, cells: cells.collect() });
-        }
-    }
-}
-
-// ----------------------------------------------------------------------
-// Questions
-// ----------------------------------------------------------------------
-
-#[derive(Clone, Copy, Debug)]
-enum View<'a> {
-    Null,
-    Whole(i64),
-    Real(f64),
-    Boolean(bool),
-    Text(&'a str),
-}
-
-impl<'a> View<'a> {
-    fn of(cell: &'a Cell) -> View<'a> {
-        match cell {
-            Cell::Null => View::Null,
-            Cell::Whole(n) => View::Whole(*n),
-            Cell::Real(n) => View::Real(*n),
-            Cell::Boolean(b) => View::Boolean(*b),
-            Cell::Text(text) => View::Text(text),
+            let fields: Vec<_> = fields.collect();
+            // An index is wrong when something else is there now for what had no value.
+            layer.indexes.retain(|(names, _)| names.iter().all(|name| {
+                let (before, after) = (self.shape.position(name), shape.position(name));
+                before.zip(after).is_some_and(|(before, after)| old(before).1 == fields[after].1)
+            }));
+            layer.items.map = Arc::new(Map { width: map.width, fields: Some(fields) });
+            layer.items.part.forget();
         }
     }
 
-    fn given(value: &'a Value) -> View<'a> {
-        match value {
-            Value::Null => View::Null,
-            Value::Whole(n) => View::Whole(*n),
-            Value::Real(n) => View::Real(*n),
-            Value::Boolean(b) => View::Boolean(*b),
-            Value::Text(text) => View::Text(text),
-        }
-    }
-
-    fn cell(self) -> Cell {
-        match self {
-            View::Null => Cell::Null,
-            View::Whole(n) => Cell::Whole(n),
-            View::Real(n) => Cell::Real(n),
-            View::Boolean(b) => Cell::Boolean(b),
-            View::Text(text) => Cell::Text(text.into()),
-        }
-    }
-
-    fn real(self) -> f64 {
-        match self {
-            View::Whole(n) => n as f64,
-            View::Real(n) => n,
-            _ => f64::NAN,
-        }
-    }
-
-    /// `None`: one of them is not a number.
-    fn compare(self, other: View) -> Option<Ordering> {
-        match (self, other) {
-            (View::Whole(a), View::Whole(b)) => Some(a.cmp(&b)),
-            (View::Text(a), View::Text(b)) => Some(a.cmp(b)),
-            (View::Boolean(a), View::Boolean(b)) => Some(a.cmp(&b)),
-            (a, b) => a.real().partial_cmp(&b.real()),
-        }
-    }
-
-    /// For `sort by`: what is missing, or is not a number, comes first.
-    fn order(self, other: View) -> Ordering {
-        match (self, other) {
-            (View::Null, View::Null) => Ordering::Equal,
-            (View::Null, _) => Ordering::Less,
-            (_, View::Null) => Ordering::Greater,
-            (a, b) => a.compare(b).unwrap_or(Ordering::Equal),
-        }
-    }
-}
-
-/// One side of a test, with the places of fields and values instead of their names.
-#[derive(Clone, Copy)]
-enum Part {
-    Id,
-    Cell(usize),
-    Given(usize),
-    Whole(i64),
-    Boolean(bool),
-    Empty,
-}
-
-impl Part {
-    fn view<'a>(self, item: &'a Item, values: &'a [Value]) -> View<'a> {
-        match self {
-            Part::Id => View::Whole(item.id),
-            Part::Cell(at) => View::of(&item.cells[at]),
-            fixed => fixed.fixed(values),
-        }
-    }
-
-    /// The same for every item.
-    fn fixed<'a>(self, values: &'a [Value]) -> View<'a> {
-        match self {
-            Part::Given(at) => View::given(&values[at]),
-            Part::Whole(n) => View::Whole(n),
-            Part::Boolean(b) => View::Boolean(b),
-            Part::Empty => View::Text(""),
-            Part::Id | Part::Cell(_) => unreachable!("every item has its own"),
-        }
-    }
-
-    fn is_fixed(self) -> bool {
-        !matches!(self, Part::Id | Part::Cell(_))
-    }
-}
-
-enum Check {
-    And(Box<Check>, Box<Check>),
-    Or(Box<Check>, Box<Check>),
-    Not(Box<Check>),
-    Compare(Compare, Part, Part),
-}
-
-impl Check {
-    fn holds(&self, item: &Item, values: &[Value]) -> bool {
-        match self {
-            Check::And(a, b) => a.holds(item, values) && b.holds(item, values),
-            Check::Or(a, b) => a.holds(item, values) || b.holds(item, values),
-            Check::Not(a) => !a.holds(item, values),
-            Check::Compare(how, a, b) => {
-                let (a, b) = (a.view(item, values), b.view(item, values));
-                if let (Compare::Contains | Compare::StartsWith, View::Text(a), View::Text(b)) = (how, a, b) {
-                    return if *how == Compare::Contains { a.contains(b) } else { a.starts_with(b) };
-                }
-                let order = a.compare(b);
-                match how {
-                    Compare::Is => order == Some(Ordering::Equal),
-                    Compare::IsNot => order != Some(Ordering::Equal),
-                    Compare::MoreThan => order == Some(Ordering::Greater),
-                    Compare::LessThan => order == Some(Ordering::Less),
-                    Compare::AtLeast => matches!(order, Some(Ordering::Greater | Ordering::Equal)),
-                    Compare::AtMost => matches!(order, Some(Ordering::Less | Ordering::Equal)),
-                    Compare::Contains | Compare::StartsWith => false,
-                }
+    fn search_by(&mut self, searches: Vec<Search>) {
+        self.fresh.indexes = searches.iter().map(|search| {
+            let mut index = Tree::default();
+            for (id, entry) in self.fresh.items.walk(None, false) {
+                entry.as_ref().map(|item| index.insert((search.number(self.numbers, Seen::Item(item)), *id), ()));
             }
-        }
-    }
-}
-
-/// Where to look.
-enum From {
-    Everything,
-    Id(Part),
-    Index(usize, Vec<Part>),
-    /// Whose token this is.
-    Token,
-}
-
-/// How to answer a question, while the lists look like this.
-pub(super) struct Plan {
-    pub list: usize,
-    what: What,
-    from: From,
-    checks: Vec<Check>,
-    sort: Option<(Part, bool)>,
-    take: Option<Part>,
-    skip: Option<Part>,
-    /// For `What::Groups`.
-    by: Option<Part>,
-    sums: Vec<Part>,
-    /// Where the columns of the question are in an item.
-    columns: Vec<usize>,
-    /// What a new item has where the program gives no value.
-    blank: Box<[Cell]>,
-}
-
-struct Planner<'a> {
-    shape: &'a Shape,
-    given: usize,
-}
-
-impl Planner<'_> {
-    fn part(&mut self, side: Side) -> Part {
-        match side {
-            Side::Field("id") => Part::Id,
-            Side::Field(name) => Part::Cell(self.shape.position(name).expect("the list has this field")),
-            Side::Given => self.next(),
-            Side::Whole(n) => Part::Whole(n),
-            Side::Boolean(b) => Part::Boolean(b),
-            Side::Empty => Part::Empty,
-        }
-    }
-
-    fn next(&mut self) -> Part {
-        self.given += 1;
-        Part::Given(self.given - 1)
-    }
-
-    fn check(&mut self, test: &Test) -> Check {
-        match test {
-            Test::And(a, b) => Check::And(Box::new(self.check(a)), Box::new(self.check(b))),
-            Test::Or(a, b) => Check::Or(Box::new(self.check(a)), Box::new(self.check(b))),
-            Test::Not(a) => Check::Not(Box::new(self.check(a))),
-            Test::Compare(how, a, b, _) => Check::Compare(*how, self.part(*a), self.part(*b)),
-            Test::Is(name) => Check::Compare(Compare::Is, self.part(Side::Field(name)), Part::Boolean(true)),
-            Test::LoggedIn => unreachable!("`Plan::new` does this"),
-        }
-    }
-}
-
-impl Plan {
-    pub fn new(state: &State, q: &Question) -> Plan {
-        let list = state.lists.iter().position(|l| l.shape.name == q.table.name).unwrap_or(0);
-        let mut plan = Plan { list, what: q.what, from: From::Everything, checks: Vec::new(), sort: None, take: None, skip: None, by: None, sums: Vec::new(), columns: Vec::new(), blank: Box::default() };
-        // Who is logged in is not in a list.
-        let Some(found) = state.lists.get(list).filter(|l| l.shape.name == q.table.name) else {
-            return plan;
-        };
-        plan.columns = q.table.columns.iter().map(|c| found.shape.position(c.name).expect("the list has this field")).collect();
-        let blank = |f: &Field| if f.optional { Cell::Null } else { empty(f.kind).unwrap_or(Cell::Null) };
-        plan.blank = found.shape.fields.iter().map(blank).collect();
-        let mut planner = Planner { shape: &found.shape, given: 0 };
-        if let [Test::LoggedIn] = q.tests {
-            plan.from = From::Token;
-            return plan;
-        }
-        plan.checks = q.tests.iter().map(|t| planner.check(t)).collect();
-        plan.from = plan.best(&found.indexes);
-        plan.sort = q.sort.map(|(name, down)| (planner.part(Side::Field(name)), down));
-        if q.what == What::Groups {
-            plan.by = Some(planner.part(Side::Field(q.by)));
-            plan.sums = q.sums.iter().map(|name| planner.part(Side::Field(name))).collect();
-        }
-        plan.take = match q.most {
-            Most::All => None,
-            Most::One => Some(Part::Whole(1)),
-            Most::Given => Some(planner.next()),
-        };
-        plan.skip = q.skip.then(|| planner.next());
-        plan
-    }
-
-    /// The cells for these values. What the program does not know stays as it was.
-    pub fn cells(&self, values: &[Value], old: Option<&Item>) -> Box<[Cell]> {
-        // Mostly it knows everything, in this order.
-        if self.columns.iter().copied().eq(0..self.blank.len()) {
-            return values.iter().map(Cell::of).collect();
-        }
-        let mut cells = old.map_or(&self.blank, |old| &old.cells).clone();
-        for (at, value) in self.columns.iter().zip(values) {
-            cells[*at] = Cell::of(value);
-        }
-        cells
-    }
-
-    fn best(&self, indexes: &[Index]) -> From {
-        // The fields that must be the same as something fixed.
-        let same: Vec<(Part, Part)> = self.checks.iter().filter_map(|check| match check {
-            Check::Compare(Compare::Is, a, b) if b.is_fixed() && !a.is_fixed() => Some((*a, *b)),
-            Check::Compare(Compare::Is, a, b) if a.is_fixed() && !b.is_fixed() => Some((*b, *a)),
-            _ => None,
+            index
         }).collect();
-        if let Some((_, id)) = same.iter().find(|(field, _)| matches!(field, Part::Id)) {
-            return From::Id(*id);
-        }
-        let value = |field: usize| same.iter().find(|(f, _)| matches!(f, Part::Cell(at) if *at == field)).map(|(_, v)| *v);
-        let usable = indexes.iter().enumerate().filter_map(|(i, index)| {
-            let values: Option<Vec<Part>> = index.fields.iter().map(|f| value(*f)).collect();
-            values.filter(|v| !v.is_empty()).map(|values| (i, values))
-        });
-        // The one that says the most.
-        usable.max_by_key(|(_, values)| values.len()).map_or(From::Everything, |(i, values)| From::Index(i, values))
+        Arc::make_mut(&mut self.layers).iter_mut().for_each(|layer| layer.search_by(&searches));
+        self.searches = Arc::new(searches);
     }
 
-    /// Calls `on` for every item that it finds, or once with a number.
-    pub fn run(&self, state: &State, values: &[Value], on: &mut dyn FnMut(Row)) {
-        let Some(list) = state.lists.get(self.list) else { return };
-        let down = matches!(self.sort, Some((Part::Id, true)));
-        match &self.from {
-            From::Token => {
-                let [Value::Text(token), Value::Whole(now)] = values else { unreachable!("a token and the time") };
-                let login = state.logins.get(&**token).filter(|l| l.until > *now && *l.list == *list.shape.name);
-                self.pick(login.and_then(|l| list.items.get(&l.user)).into_iter(), values, on);
-            }
-            From::Id(id) => match id.fixed(values) {
-                View::Whole(id) => self.pick(list.items.get(&id).into_iter(), values, on),
-                _ => self.pick(std::iter::empty(), values, on),
-            },
-            From::Index(at, parts) => {
-                let number = number_of(&state.numbers, parts.iter().map(|p| p.fixed(values)));
-                let found = list.indexes[*at].found.range((Bound::Included((number, i64::MIN)), Bound::Included((number, i64::MAX))));
-                let item = |(_, id): &(u64, i64)| &list.items[id];
-                if down { self.pick(found.rev().map(item), values, on) } else { self.pick(found.map(item), values, on) }
-            }
-            From::Everything if down => self.pick(list.items.values().rev(), values, on),
-            From::Everything => self.pick(list.items.values(), values, on),
-        }
+    /// The layers that cannot search by something yet, and what that is.
+    pub fn missing(&self) -> Vec<(usize, Vec<Search>)> {
+        let missing = |layer: &Layer| layer.by.iter().zip(&*self.searches).filter(|(by, _)| by.is_none()).map(|(_, s)| s.clone()).collect();
+        self.layers.iter().map(missing).enumerate().filter(|(_, m): &(_, Vec<_>)| !m.is_empty()).collect()
     }
 
-    fn pick<'a>(&self, items: impl Iterator<Item = &'a Arc<Item>>, values: &[Value], on: &mut dyn FnMut(Row)) {
-        let mut fits = items.filter(|item| self.checks.iter().all(|c| c.holds(item, values)));
-        match self.what {
-            What::Count => return on(Row::Number(fits.count() as i64)),
-            What::Any => return on(Row::Number(fits.next().is_some().into())),
-            What::Groups => return self.groups(fits, on),
-            _ => {}
-        }
-        let many = |part: Option<Part>, none: usize| match part.map(|p| p.fixed(values)) {
-            Some(View::Whole(n)) => usize::try_from(n).unwrap_or(0),
-            _ => none,
-        };
-        let (take, skip) = (many(self.take, usize::MAX), many(self.skip, 0));
-        let mut show = |item: &Arc<Item>| on(Row::Item(item, &self.columns));
-        let Some((by, down)) = self.sort.filter(|(by, _)| !matches!(by, Part::Id)) else {
-            return fits.skip(skip).take(take).for_each(show);
-        };
-        let mut all: Vec<&Arc<Item>> = fits.collect();
-        let order = |a: &&Arc<Item>, b: &&Arc<Item>| {
-            let order = by.view(a, values).order(by.view(b, values));
-            (if down { order.reverse() } else { order }).then(a.id.cmp(&b.id))
-        };
-        let end = skip.saturating_add(take);
-        if end == 0 {
-            return;
-        }
-        if end < all.len() {
-            all.select_nth_unstable_by(end - 1, order);
-            all.truncate(end);
-        }
-        all.sort_unstable_by(order);
-        all.into_iter().skip(skip).for_each(&mut show);
+    pub fn set_layers(&mut self, mut layers: Vec<Layer>) {
+        layers.iter_mut().for_each(|layer| layer.search_by(&self.searches));
+        self.layers = Arc::new(layers);
     }
-}
 
-impl Plan {
-    fn groups<'a>(&self, items: impl Iterator<Item = &'a Arc<Item>>, on: &mut dyn FnMut(Row)) {
-        let Some(by) = self.by else { return };
-        let mut places = HashMap::new();
-        // What is the same, how many there are, and the sums.
-        let mut groups: Vec<Vec<Cell>> = Vec::new();
-        for item in items {
-            let same = by.view(item, &[]);
-            let at = *places.entry(Same::of(same)).or_insert_with(|| {
-                groups.push(vec![same.cell(), Cell::Whole(0)]);
-                groups.len() - 1
-            });
-            let group = &mut groups[at];
-            group.resize(2 + self.sums.len(), Cell::Null);
-            if let Cell::Whole(n) = &mut group[1] {
-                *n += 1;
-            }
-            for (sum, part) in group[2..].iter_mut().zip(&self.sums) {
-                *sum = match (&*sum, part.view(item, &[])) {
-                    (Cell::Null, number) => number.cell(),
-                    (Cell::Whole(a), View::Whole(b)) => Cell::Whole(a + b),
-                    (Cell::Real(a), View::Real(b)) => Cell::Real(a + b),
-                    // What is not a number is null, and that reads as 0.
-                    (same, _) => same.clone(),
-                };
+    fn memory(&self) -> impl Iterator<Item = &Fresh> {
+        [Some(&self.fresh), self.frozen.as_deref()].into_iter().flatten()
+    }
+
+    /// Calls `on` with the item that has this id, when it is there.
+    pub fn with(&self, id: i64, load: Load, on: &mut dyn FnMut(Seen)) -> Result<(), Stop> {
+        if let Some(entry) = self.memory().find_map(|fresh| fresh.items.get(&id)) {
+            entry.iter().map(Seen::Item).for_each(on);
+            return Ok(());
+        }
+        for layer in &*self.layers {
+            if layer.items.with(id, load, |item| item.into_iter().for_each(&mut *on))?.is_some() {
+                break;
             }
         }
-        groups.iter().for_each(|group| on(Row::Group(group)));
+        Ok(())
     }
-}
 
-/// What is the same in a group. The compiler never groups by a Decimal here.
-#[derive(PartialEq, Eq, Hash)]
-enum Same<'a> {
-    Nothing,
-    Whole(i64),
-    Boolean(bool),
-    Text(&'a str),
-}
-
-impl<'a> Same<'a> {
-    fn of(view: View<'a>) -> Same<'a> {
-        match view {
-            View::Whole(n) => Same::Whole(n),
-            View::Boolean(b) => Same::Boolean(b),
-            View::Text(text) => Same::Text(text),
-            View::Null | View::Real(_) => Same::Nothing,
+    /// Calls `on` with every item, in the order of their ids, until it gives `false`.
+    pub fn walk(&self, down: bool, load: Load, on: &mut dyn FnMut(Seen) -> bool) -> Result<(), Stop> {
+        if !self.has_older() {
+            let _ = self.fresh.items.walk(None, down).filter_map(|(_, entry)| entry.as_ref()).map(Seen::Item).all(on);
+            return Ok(());
         }
-    }
-}
-
-/// What a question gives.
-#[derive(Clone, Copy)]
-pub enum Row<'a> {
-    #[doc(hidden)]
-    #[allow(private_interfaces)]
-    Item(&'a Item, &'a [usize]),
-    #[doc(hidden)]
-    Number(i64),
-    #[doc(hidden)]
-    #[allow(private_interfaces)]
-    Group(&'a [Cell]),
-}
-
-impl Row<'_> {
-    fn view(&self, i: usize) -> View<'_> {
-        match self {
-            Row::Number(n) => View::Whole(*n),
-            Row::Group(cells) => View::of(&cells[i]),
-            Row::Item(item, _) if i == 0 => View::Whole(item.id),
-            Row::Item(item, columns) => View::of(&item.cells[columns[i - 1]]),
+        let mut sources: Vec<Source> = self.memory().map(|fresh| Source::items(&fresh.items, None, down)).collect();
+        for layer in &*self.layers {
+            sources.push(Source::Part(layer.items.walk(None, down, load)?));
         }
-    }
-
-    pub fn is_null(&self, i: usize) -> bool {
-        matches!(self.view(i), View::Null)
-    }
-
-    pub fn whole(&self, i: usize) -> i64 {
-        match self.view(i) {
-            View::Whole(n) => n,
-            View::Boolean(b) => b.into(),
-            _ => 0,
+        let mut all = Together { sources, down };
+        while let Some((key, source)) = all.first() {
+            if source.item().is_some_and(|item| !on(item)) {
+                break;
+            }
+            all.pass(key)?;
         }
+        Ok(())
     }
 
-    pub fn real(&self, i: usize) -> f64 {
-        match self.view(i) {
-            View::Real(n) => n,
-            _ => 0.0,
+    /// The same for the items that can have this number. Not all of them have it.
+    pub fn search(&self, search: usize, number: u64, down: bool, load: Load, on: &mut dyn FnMut(Seen) -> bool) -> Result<(), Stop> {
+        let from = (number, if down { i64::MAX } else { i64::MIN });
+        if !self.has_older() {
+            let found = self.fresh.indexes[search].walk(Some(&from), down).take_while(|((n, _), ())| *n == number);
+            let _ = found.filter_map(|((_, id), ())| self.fresh.items.get(id)?.as_ref()).map(Seen::Item).all(on);
+            return Ok(());
         }
-    }
-
-    pub fn text(&self, i: usize) -> Cow<'_, str> {
-        match self.view(i) {
-            View::Text(text) => text.into(),
-            _ => "".into(),
+        let mut sources: Vec<Source> = self.memory().map(|fresh| Source::index(&fresh.indexes[search], &from, down)).collect();
+        for layer in &*self.layers {
+            let at = layer.by[search].expect("every part has an index for it");
+            if let Some(place) = layer.indexes[at].1.as_ref().filter(|place| place.can_have(number)) {
+                sources.push(Source::Part(place.walk(Some(from), down, load)?));
+            }
         }
+        let mut all = Together { sources, down };
+        while let Some((key, _)) = all.first().filter(|(key, _)| key.0 == number) {
+            let mut go_on = true;
+            self.with(key.1, load, &mut |item| go_on = on(item))?;
+            if !go_on {
+                break;
+            }
+            all.pass(key)?;
+        }
+        Ok(())
     }
 }

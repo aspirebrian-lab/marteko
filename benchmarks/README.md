@@ -441,6 +441,7 @@ Linux:
 - **Compare it with SQLite in Marteko**, above: then only the database is different. With 64 visitors
   on Windows, finding one is 1.1x, the last 20 is 1.5x, and storing is 14x faster.
 - Storing on Linux is 3x slower than on Windows (84,000 and 254,000 with 64 visitors). Why is not known yet.
+- This was before the data went to the disk (later on 8 December 2026).
 - Everything is in memory, and the notes of this test stay. At the end the server used 2.7 GB on
   Windows and 1.2 GB on Linux, with millions of notes.
 - Neither of them waits for the disk at every store: a power cut can take the last moment.

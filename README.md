@@ -447,8 +447,9 @@ database ShopData
     prd = marteko azure "https://shop.blob.core.windows.net/data"
 ```
 
-Everything is in the memory of your server, so to find something, it asks nobody. Every change
-goes to the end of a log. With 64 visitors (Windows, 8 December 2026):
+What is used often is in the memory of your server, so mostly it asks nobody. In a folder, the
+rest is on the disk. Every change goes to the end of a log. With 64 visitors (Windows, 8 December
+2026):
 
 | Answers each second | MartekoDB | SQLite in Marteko |
 | --- | --- | --- |
@@ -461,11 +462,23 @@ goes to the end of a log. With 64 visitors (Windows, 8 December 2026):
   <img alt="Three line graphs with requests per second for 1 to 512 visitors, MartekoDB and SQLite, both in Marteko" src="benchmarks/graphs/martekodb-light.svg">
 </picture>
 
+These are from just before the data went to the disk. A short run after that gave 336,019,
+320,842 and 227,022, and the server used 33 MB of memory instead of 1,602 MB.
+
 With only `marteko`, it is the folder `ShopData.data`, in the folder `MARTEKO_DATA` or where the server
 starts:
 
 - When the program stops, however that happens, nothing is lost. A power cut can take about the last
   second, as with SQLite. It is never half: an answer is stored as a whole, or not at all.
+- The data can be much larger than the memory. Ten million notes (708 MB) worked with 104 MB, and
+  opened in 31 ms. Finding one by its id took 12 microseconds then, with the files still in the
+  memory of Windows. From a slow disk, it takes longer.
+- It uses about a quarter of the memory of the computer or container. `MARTEKO_MEMORY=500` makes
+  that 500 MB. It also keeps a small list of where everything is, which grows with the data.
+- What you search by with `is` has an index. Everything else reads the whole list, also from
+  the disk.
+- A folder from an older version is changed when the server starts. An older version cannot read
+  it after that.
 - One server at a time can use the folder. For a copy of it, stop the server first.
 
 With `azure`, it is in Azure Blob Storage, and the container needs no disk:
@@ -475,7 +488,9 @@ With `azure`, it is in Azure Blob Storage, and the container needs no disk:
   write `marteko azure secret "shop-data"`. The key must be able to read, write, add, remove and list.
 - A visitor only hears that something is stored when Azure has it. Everyone who waits goes together.
   With an Azure that needs 10 ms, that was 95 each second with 1 visitor, and 5,500 with 64.
-- More copies of the server can use it. They all have everything in memory. When two change
+- Here, everything must fit in memory. A million short notes take about 200 MB, and then a start
+  takes a third of a second.
+- More copies of the server can use it. When two change
   something at the same time, one of them does it again. What one copy stores, the others show
   within about a second.
 - Best is when one copy stores most of it. When many copies store something all the time, choose
@@ -484,10 +499,9 @@ With `azure`, it is in Azure Blob Storage, and the container needs no disk:
 
 What to know before you choose it:
 
-- Everything must fit in memory. A million short notes take about 200 MB, and then a start takes a third of a second.
 - Other programs cannot read it.
 - In Azure you pay for every write (about 5 euro for a million, in December 2026), and for the memory of
-  every copy. So it is cheap for a small app that mostly reads. For a lot of data, or when something is
+  every copy. So it is cheap for a small app that mostly reads. For a lot of data in Azure, or when something is
   stored all day, choose another one.
 - It is new. It is tested by stopping it at any moment, and with an Azure that we made
   ourselves, which often fails. It did not run in the real Azure yet.

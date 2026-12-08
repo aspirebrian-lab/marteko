@@ -39,22 +39,25 @@ show
             paragraph "You ask it like every other database."
             link "Asking the database" to Asking
             heading "How it works"
-            use Graph with name "how", tall "330", says "A visitor asks your server. To find something, your code only looks in the memory of the server. To store something, the change also goes to the end of a log. The log is in a folder on disk, or in Azure Blob Storage. When the server starts, it reads everything back into memory."
+            use Graph with name "how", tall "330", says "A visitor asks your server. To find something, your code looks in the memory of the server first. To store something, the change also goes to the end of a log. The log is in a folder on disk, or in Azure Blob Storage. When the server starts, it reads the log."
             list
-                item "Everything is in the memory of your server. To find something, it asks nobody."
+                item "What is used often is in the memory of your server. So mostly it asks nobody."
                 item "Every change goes to the end of a log. An answer is stored as a whole, or not at all."
-                item "When the server starts, it reads everything back. With a million short notes, that takes a third of a second."
+                item "In a folder, all data is on the disk. Ten million notes, 708 MB, worked with 104 MB of memory."
             heading "How fast it is"
-            paragraph "Against SQLite, and both servers are in Marteko. With 64 visitors, storing is 14 times faster. Finding one is about level. Measured with a folder on disk, on 8 December 2026."
+            paragraph "Against SQLite, and both servers are in Marteko. With 64 visitors, storing is 14 times faster. Finding one is about level. Measured with a folder on disk, on 8 December 2026, just before the data itself went to the disk. A short run after that was 1 to 11% slower with 64 visitors, with far less memory."
             use Graph with name "martekodb", tall "342", says "Three line graphs with requests per second for 1 to 512 visitors on Windows. With 64 visitors, MartekoDB finds one note 351,124 times each second, and SQLite 314,106. MartekoDB stores 254,231 notes each second, and SQLite 18,675."
             link "All measurements" to Speed
             heading "In a folder"
             list
                 item "With only marteko, it is a folder next to your server."
                 item "When the program stops, however that happens, nothing is lost. A power cut can take about the last second."
+                item "The data can be much larger than the memory. For that, it uses about a quarter of the memory of your computer. MARTEKO_MEMORY=500 makes that 500 MB."
+                item "What you search by with is has an index. Everything else reads the whole list, also from the disk."
                 item "One server at a time can use the folder. To copy it, stop the server first."
             heading "In Azure Blob Storage"
             list
+                item "Here, everything must fit in memory. With a million short notes, a start takes a third of a second."
                 item "Your container needs no disk. More copies of your server can use the same data."
                 item "A visitor only hears that something is stored when Azure has it. So storing takes longer than in a folder."
                 item "What one copy stores, the others show within about a second."
@@ -74,7 +77,10 @@ show
                         th "One server that stores very often, in a folder" with scope "row"
                         td "MartekoDB"
                     tr
-                        th "More data than fits in memory" with scope "row"
+                        th "More data than fits in memory, in a folder" with scope "row"
+                        td "MartekoDB"
+                    tr
+                        th "More data than fits in memory, in Azure Blob Storage" with scope "row"
                         td "Postgres or SQL Server"
                     tr
                         th "Many copies of the server that store all day" with scope "row"
@@ -86,7 +92,7 @@ show
                         th "Data that you cannot lose" with scope "row"
                         td "Not MartekoDB yet"
             heading "What it costs"
-            paragraph "There is no database server to pay for. In Azure you pay for every write, about 5 euro for a million in December 2026, and for the memory of every copy of your server. A million short notes take about 200 MB."
+            paragraph "There is no database server to pay for. In Azure you pay for every write, about 5 euro for a million in December 2026, and for the memory of every copy of your server. There, a million short notes take about 200 MB."
             heading "What is not sure yet"
             list
                 item "It is new. It did not run in the real Azure yet, only with an Azure that we made ourselves, which often fails on purpose."

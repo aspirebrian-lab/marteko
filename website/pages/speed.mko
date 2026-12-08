@@ -120,7 +120,7 @@ show
                     td "14,540"
                     td "6,061"
         heading "MartekoDB"
-        paragraph "The database of Marteko itself, against SQLite. Both servers are in Marteko here. With 64 visitors, storing is 14 times faster. Everything must fit in memory."
+        paragraph "The database of Marteko itself, against SQLite. Both servers are in Marteko here. With 64 visitors, storing is 14 times faster."
         use Graph with name "martekodb", tall "342", says "Three line graphs with requests per second for 1 to 512 visitors on Windows, MartekoDB and SQLite. With 64 visitors, MartekoDB stores 254,231 notes each second, and SQLite 18,675."
         heading "Programs, against Rust and C"
         paragraph "Time to finish, so lower is better. Measured on Linux."

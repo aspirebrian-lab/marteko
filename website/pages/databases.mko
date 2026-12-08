@@ -92,7 +92,7 @@ show
                         prd = postgres secret "shop-database"
             paragraph "You can use sqlite, postgres, sql server, mongodb and marteko. Azure SQL is sql server."
             heading "MartekoDB"
-            paragraph "The database of Marteko itself. Everything is in the memory of your server, so storing and finding is very fast. It is new: do not use it yet for what you cannot lose."
+            paragraph "The database of Marteko itself. What is used often is in the memory of your server, so storing and finding is very fast. It is new: do not use it yet for what you cannot lose."
             link "How MartekoDB works" to OwnDatabase
             link "Next: asking the database" to Asking with class "next"
     use Foot
