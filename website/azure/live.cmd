@@ -17,7 +17,8 @@ call az account show --query name -o tsv || exit /b 1
 choice /m "Everyone can see the site then. Go on"
 if errorlevel 2 exit /b 1
 
-call marteko build || exit /b 1
+rem Build with the compiler from this checkout so it knows the syntax used by the site.
+call cargo run --quiet --release --manifest-path "..\marteko-cli\Cargo.toml" --bin marteko -- build || exit /b 1
 call az group create --name %GROUP% --location westeurope -o none || exit /b 1
 call az deployment group create --resource-group %GROUP% --name site --template-file azure\main.bicep --parameters name=%SITE% -o none || exit /b 1
 
