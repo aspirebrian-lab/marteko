@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 330" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif">
+<defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#efefef"/></marker></defs>
+<rect width="960" height="330" fill="#191919"/>
+<rect x="190" y="24" width="430" height="282" rx="12" fill="none" stroke="#4a4a4a" stroke-width="2"/><text x="210" y="52" font-size="16" font-weight="600" fill="#efefef">Your server</text>
+<rect x="20" y="130" width="120" height="70" rx="8" fill="#242424" stroke="#4a4a4a"/><text x="80" y="161" text-anchor="middle" font-weight="600" font-size="18" fill="#efefef">Visitor</text><text x="80" y="183" text-anchor="middle" font-size="15" fill="#9c9c9c">asks</text>
+<rect x="214" y="130" width="130" height="70" rx="8" fill="#242424" stroke="#4a4a4a"/><text x="279" y="161" text-anchor="middle" font-weight="600" font-size="18" fill="#efefef">Your code</text><text x="279" y="183" text-anchor="middle" font-size="15" fill="#9c9c9c">answers</text>
+<rect x="450" y="74" width="146" height="70" rx="8" fill="#f5e30f" stroke="#4a4a4a"/><text x="523" y="105" text-anchor="middle" font-weight="600" font-size="18" fill="#191919">Memory</text><text x="523" y="127" text-anchor="middle" font-size="15" fill="#191919">has everything</text>
+<rect x="450" y="214" width="146" height="70" rx="8" fill="#242424" stroke="#4a4a4a"/><text x="523" y="245" text-anchor="middle" font-weight="600" font-size="18" fill="#efefef">Log</text><text x="523" y="267" text-anchor="middle" font-size="15" fill="#9c9c9c">every change</text>
+<rect x="740" y="74" width="200" height="70" rx="8" fill="#242424" stroke="#4a4a4a"/><text x="840" y="105" text-anchor="middle" font-weight="600" font-size="18" fill="#efefef">A folder</text><text x="840" y="127" text-anchor="middle" font-size="15" fill="#9c9c9c">on disk</text>
+<rect x="740" y="214" width="200" height="70" rx="8" fill="#242424" stroke="#4a4a4a"/><text x="840" y="245" text-anchor="middle" font-weight="600" font-size="18" fill="#efefef">Azure</text><text x="840" y="267" text-anchor="middle" font-size="15" fill="#9c9c9c">Blob Storage</text>
+<path d="M140 165H210" fill="none" stroke="#efefef" stroke-width="2" marker-end="url(#a)"/>
+<path d="M344 150L446 112" fill="none" stroke="#efefef" stroke-width="2" marker-end="url(#a)"/>
+<path d="M344 182L446 240" fill="none" stroke="#efefef" stroke-width="2" marker-end="url(#a)"/>
+<text x="388" y="116" text-anchor="middle" font-size="15" fill="#efefef">find</text>
+<text x="380" y="232" text-anchor="middle" font-size="15" fill="#efefef">store</text>
+<path d="M523 214V148" fill="none" stroke="#efefef" stroke-width="2" marker-end="url(#a)" stroke-dasharray="6 5"/>
+<text x="533" y="186" text-anchor="start" font-size="15" fill="#efefef">at the start</text>
+<path d="M596 240L736 122" fill="none" stroke="#efefef" stroke-width="2" marker-end="url(#a)"/>
+<path d="M596 252H736" fill="none" stroke="#efefef" stroke-width="2" marker-end="url(#a)"/>
+<text x="690" y="194" text-anchor="start" font-size="15" fill="#efefef">or</text>
+</svg>

@@ -1,0 +1,11 @@
+// The same question in SQL and in C#, below an example.
+part Same with Text sql, Text linq
+
+show
+    section with class "same"
+        figure
+            figcaption "SQL"
+            pre sql with class "mk-code", tabindex "0"
+        figure
+            figcaption "C# with LINQ"
+            pre linq with class "mk-code", tabindex "0"

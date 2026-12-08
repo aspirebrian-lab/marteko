@@ -34,6 +34,10 @@ show
 
                     type Link
                         Id id
+                        Text address
+
+                    // What a visitor sends: the database gives the id
+                    type NewLink
                         Text address starts with "https://"
 
                     database LinkData
@@ -41,10 +45,11 @@ show
 
                     // Keep an address
                     answer post "/api/links"
-                    input: Link link
+                    input: NewLink wish
                     uses: LinkData
                     at most: 20 per minute
                     returns: Id
+                        Link link = new Link from wish
                         add link to links
                         return id of link
 

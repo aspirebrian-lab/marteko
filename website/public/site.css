@@ -83,6 +83,9 @@ article p, article ul { max-width: var(--site-text); }
 article .lead { max-width: 46ch; }
 article ul { display: grid; gap: 6px; padding-inline-start: 22px; }
 .files { display: grid; gap: 16px; min-width: 0; }
+.same { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.same figure { display: grid; grid-template-rows: auto 1fr; gap: 4px; margin: 0; min-width: 0; }
+.same figcaption { color: var(--mk-ink-3); font-size: 14px; }
 .next { justify-self: start; margin-top: 32px; font-weight: 650; text-decoration-thickness: 2px; }
 
 /* The graphs: the picture for the colours of this screen */
@@ -92,6 +95,7 @@ article ul { display: grid; gap: 6px; padding-inline-start: 22px; }
 .speed h3 { margin-top: 28px; }
 .graph { margin: 12px 0 0; overflow-x: auto; border: 1px solid var(--mk-line); border-radius: var(--mk-radius); }
 .graph img { display: block; width: 100%; min-width: 760px; height: auto; }
+.docs .graph img { min-width: 640px; }
 .graph .dark { display: none; }
 @media (prefers-color-scheme: dark) {
   .graph .light { display: none; }
@@ -104,6 +108,7 @@ article ul { display: grid; gap: 6px; padding-inline-start: 22px; }
 
 @media (max-width: 860px) {
   .hero, .split, .kinds, .docs { grid-template-columns: minmax(0, 1fr); }
+  .same { grid-template-columns: minmax(0, 1fr); }
   .choose { display: flex; flex-wrap: wrap; }
   .kinds { gap: 16px; }
   .menu { position: static; max-height: none; padding-bottom: 20px; border-bottom: 1px solid var(--mk-line); }

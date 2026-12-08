@@ -15,13 +15,18 @@ show
                     Id id
                     Text colour
 
+                // What a visitor sends: the database gives the id
+                type NewPen
+                    Text colour
+
                 database ShopData
                     List of Pen pens
 
                 answer post "/api/pens"
-                input: Pen pen
+                input: NewPen wish
                 uses: ShopData
                 returns: Pen
+                    Pen pen = new Pen from wish
                     add pen to pens
                     return pen
 
@@ -87,7 +92,7 @@ show
                         prd = postgres secret "shop-database"
             paragraph "You can use sqlite, postgres, sql server, mongodb and marteko. Azure SQL is sql server."
             heading "MartekoDB"
-            paragraph "With marteko, everything is in the memory of your server, and every change goes to a log: a folder, or Azure Blob Storage. It is made for storing and finding very fast. It is new, and everything must fit in memory. Use it for small and fast things, not yet for what you cannot lose."
-            link "See how fast it is" to Speed
-            link "Next: settings and secrets" to Settings with class "next"
+            paragraph "The database of Marteko itself. Everything is in the memory of your server, so storing and finding is very fast. It is new: do not use it yet for what you cannot lose."
+            link "How MartekoDB works" to OwnDatabase
+            link "Next: asking the database" to Asking with class "next"
     use Foot

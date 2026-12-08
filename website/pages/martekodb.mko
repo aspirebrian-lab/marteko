@@ -1,0 +1,97 @@
+page OwnDatabase at "/docs/martekodb"
+about "MartekoDB, the database of Marteko itself: how it works, how fast it is, and when to choose it."
+
+show
+    use Top
+    section with class "wide docs"
+        use Menu
+        article
+            title "MartekoDB"
+            paragraph "The database of Marteko itself. It lives inside your server, so there is nothing to install." with class "lead"
+            section with class "files"
+                code with file "shop.mko"
+                    server Shop
+
+                    type Pen
+                        Id id
+                        Text colour
+
+                    // What a visitor sends: the database gives the id
+                    type NewPen
+                        Text colour
+
+                    database ShopData
+                        List of Pen pens
+
+                    answer post "/api/pens"
+                    input: NewPen wish
+                    uses: ShopData
+                    returns: Pen
+                        Pen pen = new Pen from wish
+                        add pen to pens
+                        return pen
+                code with file "app.settings"
+                    environments: dev, prd
+
+                    database ShopData
+                        dev = marteko
+                        prd = marteko azure "https://shop.blob.core.windows.net/data"
+            paragraph "You ask it like every other database."
+            link "Asking the database" to Asking
+            heading "How it works"
+            use Graph with name "how", tall "330", says "A visitor asks your server. To find something, your code only looks in the memory of the server. To store something, the change also goes to the end of a log. The log is in a folder on disk, or in Azure Blob Storage. When the server starts, it reads everything back into memory."
+            list
+                item "Everything is in the memory of your server. To find something, it asks nobody."
+                item "Every change goes to the end of a log. An answer is stored as a whole, or not at all."
+                item "When the server starts, it reads everything back. With a million short notes, that takes a third of a second."
+            heading "How fast it is"
+            paragraph "Against SQLite, and both servers are in Marteko. With 64 visitors, storing is 14 times faster. Finding one is about level. Measured with a folder on disk, on 8 December 2026."
+            use Graph with name "martekodb", tall "342", says "Three line graphs with requests per second for 1 to 512 visitors on Windows. With 64 visitors, MartekoDB finds one note 351,124 times each second, and SQLite 314,106. MartekoDB stores 254,231 notes each second, and SQLite 18,675."
+            link "All measurements" to Speed
+            heading "In a folder"
+            list
+                item "With only marteko, it is a folder next to your server."
+                item "When the program stops, however that happens, nothing is lost. A power cut can take about the last second."
+                item "One server at a time can use the folder. To copy it, stop the server first."
+            heading "In Azure Blob Storage"
+            list
+                item "Your container needs no disk. More copies of your server can use the same data."
+                item "A visitor only hears that something is stored when Azure has it. So storing takes longer than in a folder."
+                item "What one copy stores, the others show within about a second."
+                item "When Azure does not answer, visitors can still read. Storing gives an error, until it works again."
+                item "Give the managed identity of your server the role Storage Blob Data Contributor."
+            heading "When to choose it"
+            table
+                thead
+                    tr
+                        th "What you have" with scope "col"
+                        th "Choose" with scope "col"
+                tbody
+                    tr
+                        th "A small app that mostly reads" with scope "row"
+                        td "MartekoDB"
+                    tr
+                        th "One server that stores very often, in a folder" with scope "row"
+                        td "MartekoDB"
+                    tr
+                        th "More data than fits in memory" with scope "row"
+                        td "Postgres or SQL Server"
+                    tr
+                        th "Many copies of the server that store all day" with scope "row"
+                        td "Postgres or SQL Server"
+                    tr
+                        th "Other programs must read the data too" with scope "row"
+                        td "Postgres, SQL Server or MongoDB"
+                    tr
+                        th "Data that you cannot lose" with scope "row"
+                        td "Not MartekoDB yet"
+            heading "What it costs"
+            paragraph "There is no database server to pay for. In Azure you pay for every write, about 5 euro for a million in December 2026, and for the memory of every copy of your server. A million short notes take about 200 MB."
+            heading "What is not sure yet"
+            list
+                item "It is new. It did not run in the real Azure yet, only with an Azure that we made ourselves, which often fails on purpose."
+                item "It is tested by stopping it at any moment."
+                item "There is no tool yet to look at your data, or to make a copy while the server runs."
+                item "AWS and Google are not there yet."
+            link "Next: settings and secrets" to Settings with class "next"
+    use Foot

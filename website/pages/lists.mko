@@ -50,7 +50,7 @@ show
 
                 for each Text colour in colours
                     print colour
-            paragraph "There are also skip, distinct and group by."
+            paragraph "There are also skip and distinct. You ask a database in the same way."
             heading "Count, any and all"
             code
                 List of Number ages = list 12, 30, 41

@@ -1,0 +1,137 @@
+page Asking at "/docs/asking"
+about "Ask a database in Marteko, next to the same question in SQL and in LINQ."
+
+show
+    use Top
+    section with class "wide docs"
+        use Menu
+        article
+            title "Asking the database"
+            paragraph "You ask a database the same way as a list. There is no other language to learn." with class "lead"
+            paragraph "All examples on this page are one server. This is how it begins:"
+            code with file "shop.mko"
+                server Shop
+
+                type Pen
+                    Id id
+                    Text colour
+                    Decimal price
+                    Boolean sold
+
+                database ShopData
+                    List of Pen pens
+            heading "A few, in order"
+            paragraph "One step on every line: from, where, sort by, skip and take."
+            code with file "cheap.mko"
+                // The second page of pens that cost less than this
+                answer load "/api/cheap"
+                input: Decimal most
+                uses: ShopData
+                returns: List of Pen
+                    List of Pen found =
+                        from pens
+                        where price is less than most and not sold
+                        sort by price, lowest first
+                        skip 20
+                        take 20
+                    return found
+            use Same with sql "SELECT * FROM pens\nWHERE price < @most AND sold = 0\nORDER BY price\nLIMIT 20 OFFSET 20", linq "await db.Pens\n    .Where(p => p.Price < most && !p.Sold)\n    .OrderBy(p => p.Price)\n    .Skip(20).Take(20)\n    .ToListAsync()"
+            paragraph "You can sort lowest first, highest first, newest first, oldest first, a to z and z to a."
+            heading "Exactly one"
+            paragraph "It may not be there. You must say what happens then, or Marteko does not run your server."
+            code with file "one.mko"
+                answer load "/api/pens/{number}"
+                input: Id number
+                uses: ShopData
+                returns: Pen
+                can fail
+                    Pen pen = find in pens where id is number
+                        if nothing
+                            fail "there is no pen {number}"
+                    return pen
+            use Same with sql "SELECT * FROM pens\nWHERE id = @number", linq "await db.Pens\n    .FirstOrDefaultAsync(\n        p => p.Id == number)"
+            heading "A part of a text"
+            code with file "search.mko"
+                answer load "/api/search"
+                input: Text part
+                uses: ShopData
+                returns: List of Pen
+                    List of Pen found =
+                        from pens
+                        where colour contains part
+                        take 10
+                    return found
+            use Same with sql "SELECT * FROM pens\nWHERE colour LIKE '%' || @part || '%'\nLIMIT 10", linq "await db.Pens\n    .Where(p => p.Colour.Contains(part))\n    .Take(10)\n    .ToListAsync()"
+            heading "Only one field, and no doubles"
+            code with file "colours.mko"
+                answer load "/api/colours"
+                uses: ShopData
+                returns: List of Text
+                    List of Text colours =
+                        from pens
+                        where not sold
+                        select colour
+                        distinct
+                    return colours
+            use Same with sql "SELECT DISTINCT colour FROM pens\nWHERE sold = 0", linq "await db.Pens\n    .Where(p => !p.Sold)\n    .Select(p => p.Colour)\n    .Distinct()\n    .ToListAsync()"
+            paragraph "The database does the where. Your server does select and distinct, with the pens it gets. So when there are very many, let where leave only a few."
+            heading "Count"
+            code with file "count.mko"
+                answer load "/api/count"
+                input: Text wanted
+                uses: ShopData
+                returns: Number
+                    return count of pens where colour is wanted
+            use Same with sql "SELECT COUNT(*) FROM pens\nWHERE colour = @wanted", linq "await db.Pens\n    .CountAsync(p => p.Colour == wanted)"
+            heading "Is there one? Are they all?"
+            code with file "any.mko"
+                answer load "/api/empty"
+                uses: ShopData
+                returns: Boolean
+                    if any in pens where price is less than 1
+                        return false
+                    return all in pens where sold
+            use Same with sql "SELECT EXISTS\n  (SELECT 1 FROM pens WHERE price < 1);\nSELECT NOT EXISTS\n  (SELECT 1 FROM pens WHERE sold = 0)", linq "await db.Pens.AnyAsync(p => p.Price < 1)\nawait db.Pens.AllAsync(p => p.Sold)"
+            heading "Add, change and remove"
+            paragraph "There is no SaveChanges. An answer stores everything when it is done, or nothing when it fails."
+            code with file "change.mko"
+                // What a visitor sends: the database gives the id
+                type NewPen
+                    Text colour
+                    Decimal price
+
+                answer post "/api/pens"
+                input: NewPen wish
+                uses: ShopData
+                returns: Pen
+                    Pen pen = new Pen from wish with sold false
+                    add pen to pens
+                    return pen
+
+                answer post "/api/pens/{number}/sell"
+                input: Id number
+                uses: ShopData
+                can fail
+                    Pen pen = find in pens where id is number
+                        if nothing
+                            fail "there is no pen {number}"
+                    set sold of pen to true
+                    update pen in pens
+
+                answer post "/api/pens/{number}/remove"
+                input: Id number
+                uses: ShopData
+                can fail
+                    Pen pen = find in pens where id is number
+                        if nothing
+                            fail "there is no pen {number}"
+                    remove pen from pens
+            use Same with sql "INSERT INTO pens (colour, price, sold)\nVALUES (@colour, @price, 0);\nUPDATE pens SET sold = 1\nWHERE id = @number;\nDELETE FROM pens WHERE id = @number", linq "db.Pens.Add(pen);\npen.Sold = true;\ndb.Pens.Remove(pen);\nawait db.SaveChangesAsync();"
+            heading "What to know"
+            list
+                item "This works for SQLite, Postgres, SQL Server, MongoDB and MartekoDB. Your code stays the same."
+                item "What a visitor sends is never part of the SQL text, so nobody can put their own SQL in it."
+                item "Marteko sees which fields you search by with is, and makes the indexes."
+                item "Not there yet: group by, sum, and joining two lists in one question. Ask two questions instead."
+            link "Next: MartekoDB" to OwnDatabase with class "next"
+    use Foot

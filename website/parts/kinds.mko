@@ -50,6 +50,10 @@ show
 
                 type Pen
                     Id id
+                    Text colour
+
+                // What a visitor sends: the database gives the id
+                type NewPen
                     Text colour is not empty
 
                 // This stays when the server stops
@@ -57,9 +61,10 @@ show
                     List of Pen pens
 
                 answer post "/api/pens"
-                input: Pen pen
+                input: NewPen wish
                 uses: ShopData
                 returns: Pen
+                    Pen pen = new Pen from wish
                     add pen to pens
                     return pen
         else
