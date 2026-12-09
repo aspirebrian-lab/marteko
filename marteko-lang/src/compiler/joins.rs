@@ -2,6 +2,35 @@
 
 use super::*;
 
+struct SqlSource {
+    alias: String,
+    table: String,
+    item: String,
+    optional: bool,
+    fields: Vec<(String, Type)>,
+}
+
+fn quote(name: &str) -> String {
+    format!("\"{}\"", name.replace('"', "\"\""))
+}
+
+fn join_column<'a>(expr: &'a Expr, sources: &[SqlSource]) -> Option<(usize, &'a str, Type)> {
+    let ExprKind::Field(base, field) = &expr.kind else {
+        return None;
+    };
+    let ExprKind::Name(alias) = &base.kind else {
+        return None;
+    };
+    let index = sources
+        .iter()
+        .position(|source| &source.alias == alias && !source.optional)?;
+    let (_, ty) = sources[index]
+        .fields
+        .iter()
+        .find(|(name, _)| name == field)?;
+    matches!(ty, Type::Id | Type::Number).then(|| (index, field.as_str(), ty.clone()))
+}
+
 impl Compiler {
     pub(super) fn join_query(
         &mut self,
@@ -54,7 +83,9 @@ impl Compiler {
         let result = self.join_rows(id, matches, &lists, selected);
         self.closures -= 1;
         self.scopes.pop();
-        let (loops, ty) = result?;
+        let (mut loops, select, ty) = result?;
+        write!(loops, "__joined.push({select});").unwrap();
+        loops.push_str(&"}".repeat(matches.len()));
 
         let mut code =
             format!("{{ let __left_list = &({left_list}); let mut __joined = Vec::new();");
@@ -66,6 +97,14 @@ impl Compiler {
             "for {left_row} in __left_list.iter() {{ {loops} }} __joined }}"
         )
         .unwrap();
+        if let Some(sqlite) = self.sqlite_join(source, left, matches, id) {
+            let (query, bindings) = sqlite;
+            code = format!(
+                "{{ if let Some(__rows) = {query} {{
+                __rows.into_iter().map(|({bindings})| {{ {select} }}).collect::<Vec<_>>()
+            }} else {{ {code} }} }}"
+            );
+        }
         Ok((code, Type::List(Box::new(ty))))
     }
 
@@ -75,7 +114,7 @@ impl Compiler {
         matches: &[Step],
         lists: &[(String, Type)],
         selected: &Expr,
-    ) -> Result<(String, Type), Error> {
+    ) -> Result<(String, String, Type), Error> {
         let mut loops = String::new();
         for (i, (step, (_, item))) in matches.iter().zip(lists).enumerate() {
             let StepKind::Match {
@@ -123,8 +162,117 @@ impl Compiler {
             }
         }
         let (select, ty) = self.expr(selected, None)?;
-        write!(loops, "__joined.push({select});").unwrap();
-        loops.push_str(&"}".repeat(matches.len()));
-        Ok((loops, ty))
+        Ok((loops, select, ty))
+    }
+
+    fn sqlite_join(
+        &mut self,
+        source: &Expr,
+        left: &str,
+        steps: &[Step],
+        id: usize,
+    ) -> Option<(String, String)> {
+        if steps.len() >= 64 {
+            return None;
+        }
+        let (table, item) = self.stored_list(source)?;
+        let mut from = format!("FROM {} AS t0", quote(&table));
+        let mut sources = vec![SqlSource {
+            alias: left.into(),
+            table,
+            fields: self.stored_fields(&item),
+            item,
+            optional: false,
+        }];
+        let mut indexes = Vec::new();
+        for (i, step) in steps.iter().enumerate() {
+            let StepKind::Match {
+                list,
+                name,
+                condition,
+                optional,
+                ..
+            } = &step.kind
+            else {
+                return None;
+            };
+            let ExprKind::Compare(Cmp::Is, a, b) = &condition.kind else {
+                return None;
+            };
+            let (table, item) = self.stored_list(list)?;
+            // Inside its own condition the new row always exists.
+            sources.push(SqlSource {
+                alias: name.clone(),
+                table,
+                fields: self.stored_fields(&item),
+                item,
+                optional: false,
+            });
+            let (a, a_field, a_type) = join_column(a, &sources)?;
+            let (b, b_field, b_type) = join_column(b, &sources)?;
+            let current = i + 1;
+            if a_type != b_type || (a == current) == (b == current) {
+                return None;
+            }
+            let source = &mut sources[current];
+            source.optional = *optional;
+            let kind = if *optional { "LEFT JOIN" } else { "JOIN" };
+            write!(
+                from,
+                " {kind} {} AS t{current} ON t{a}.{} = t{b}.{}",
+                quote(&source.table),
+                quote(a_field),
+                quote(b_field)
+            )
+            .unwrap();
+            let key = if a == current { a_field } else { b_field };
+            if key != "id" {
+                indexes.push((source.table.clone(), vec![key.to_string()]));
+            }
+        }
+        let mut columns = Vec::new();
+        let mut order = Vec::new();
+        let mut read = String::new();
+        let mut bindings = String::new();
+        for (i, source) in sources.iter().enumerate() {
+            let offset = columns.len();
+            columns.extend(
+                source
+                    .fields
+                    .iter()
+                    .map(|(field, _)| format!("t{i}.{}", quote(field))),
+            );
+            order.push(format!("t{i}.\"id\""));
+            let item = &source.item;
+            write!(read, "__sql_row.sqlite_item::<{item}>({offset})").unwrap();
+            if source.optional {
+                write!(bindings, "__match{id}_{},", i - 1).unwrap();
+            } else {
+                let row = if i == 0 {
+                    format!("__left{id}")
+                } else {
+                    format!("__right{id}_{}", i - 1)
+                };
+                read.push_str(".unwrap()");
+                write!(bindings, "ref {row},").unwrap();
+            }
+            read.push(',');
+        }
+        if columns.len() > 2000 {
+            return None;
+        }
+        self.indexes.extend(indexes);
+        let sql = format!(
+            "SELECT {} {from} ORDER BY {}",
+            columns.join(", "),
+            order.join(", ")
+        );
+        Some((
+            format!(
+                "self.{}.sqlite_match({sql:?}, |__sql_row| ({read}))",
+                database::DATA
+            ),
+            bindings,
+        ))
     }
 }

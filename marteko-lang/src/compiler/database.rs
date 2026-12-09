@@ -251,7 +251,7 @@ impl Compiler {
     }
 
     /// The fields of a stored type: `id` first.
-    fn stored_fields(&self, item: &str) -> Vec<(String, Type)> {
+    pub(super) fn stored_fields(&self, item: &str) -> Vec<(String, Type)> {
         let mut fields = self.types[item].clone();
         let id = fields.iter().position(|(n, _)| n == "id").expect("checked in check_stored");
         fields[..=id].rotate_right(1);

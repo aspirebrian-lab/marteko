@@ -98,7 +98,8 @@ show
                         match active as entry where entry is customer
                         select order
                 print count of activeOrders
-            paragraph "Filter or sort an input in a separate query before matching. Apply where, sort by, skip and take to the selected rows in a separate query after matching. In a server, Marteko reads each database list and matches the rows in memory."
+            paragraph "Filter or sort an input in a separate query before matching. Apply where, sort by, skip and take to the selected rows in a separate query after matching."
+            paragraph "In builds from source, SQLite can match stored lists directly when each condition compares a Number or Id field of the new row with a field of an earlier required row of the same type. This includes match if found. Other conditions, in-memory lists and other databases use the in-memory path."
             heading "Change everything that fits"
             code
                 type Pen

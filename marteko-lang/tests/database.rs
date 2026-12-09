@@ -639,6 +639,80 @@ uses: ShopData
 }
 
 #[test]
+fn sqlite_match_agrees_with_in_memory_rows() {
+    let app = r#"server Shop
+type Order
+    Id id
+    Number key
+type Customer
+    Id id
+    Number key
+    Number region
+type Region
+    Id id
+    Number key
+type ResultRow
+    Number customer
+    optional Region region
+database ShopData
+    List of Order orders
+    List of Customer customers
+    List of Region regions
+action FindMatches
+uses: ShopData
+returns: List of ResultRow
+    List of ResultRow rows =
+        from orders as order
+            match customers as customer where key of customer is key of order
+            match if found regions as region where region of customer is key of region
+            select new ResultRow with customer region of customer, region region
+    return rows
+action FindInMemory
+uses: ShopData
+returns: List of ResultRow
+    List of Order plain = orders
+    List of ResultRow rows =
+        from plain as order
+            match customers as customer where key of customer is key of order
+            match if found regions as region where region of customer is key of region
+            select new ResultRow with customer region of customer, region region
+    return rows
+answer load "/matches"
+returns: List of ResultRow
+    return run FindMatches
+"#;
+    let compiled = marteko_lang::compile(app, "app.mko").unwrap();
+    assert_eq!(compiled.matches(".sqlite_match(").count(), 1);
+    assert!(compiled.contains("LEFT JOIN"));
+    let test = r#"test "orders, duplicates and left misses agree"
+uses: ShopData
+    arrange
+        add new Order with key 8 to orders
+        add new Order with key 9 to orders
+        add new Customer with key 8, region 1 to customers
+        add new Customer with key 8, region 2 to customers
+        add new Region with key 1 to regions
+        add new Region with key 1 to regions
+        List of ResultRow expected = run FindInMemory
+    act
+        List of ResultRow actual = run FindMatches
+    assert
+        count of actual is 3
+        actual is expected
+test "empty inputs agree"
+    arrange
+        List of ResultRow expected = run FindInMemory
+    act
+        List of ResultRow actual = run FindMatches
+    assert
+        actual has no items
+        actual is expected
+"#;
+    let (said, code) = run("sqlite-match-parity", &[("app.mko", app), ("match.mko", test)]);
+    assert_eq!(code, 0, "{said}");
+}
+
+#[test]
 fn numeric_aggregates_read_stored_lists_and_groups() {
     let app = r#"server Shop
 type Sale

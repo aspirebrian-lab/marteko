@@ -617,6 +617,20 @@ impl Database {
         })
     }
 
+    /// Runs a compiler-generated SQLite join on the current database connection.
+    /// Other backends use the generated in-memory query.
+    #[doc(hidden)]
+    pub fn sqlite_match<T>(&self, sql: &'static str, read: impl Fn(&Row) -> T) -> Option<Vec<T>> {
+        if self.0.dialect != Dialect::Sqlite {
+            return None;
+        }
+        Some(self.with(false, |c| {
+            let mut found = Vec::new();
+            c.run_once(sql, |row| found.push(read(row)))?;
+            Ok(found)
+        }))
+    }
+
     /// The first item, if there is one.
     pub fn find<T: Stored>(&self, q: &'static Question, values: &[Value]) -> Option<T> {
         let _span = trace::database(self.0.dialect, q);

@@ -92,7 +92,7 @@ fn parts<'a>(cond: &'a Expr, out: &mut Vec<&'a Expr>) {
 impl Compiler {
     /// Is this expression a list of the database? Gives its name, and the type of
     /// what is in it.
-    fn stored_list(&self, expr: &Expr) -> Option<(String, String)> {
+    pub(in crate::compiler) fn stored_list(&self, expr: &Expr) -> Option<(String, String)> {
         let ExprKind::Name(n) = &expr.kind else {
             return None;
         };

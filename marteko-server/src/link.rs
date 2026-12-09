@@ -297,3 +297,17 @@ read!(
     real: f64,
     text: Cow<'_, str>
 );
+
+impl Row<'_> {
+    /// Reads one table's columns in a compiler-generated SQLite join.
+    #[doc(hidden)]
+    pub fn sqlite_item<T: crate::Stored>(&self, offset: usize) -> Option<T> {
+        #[allow(unreachable_patterns)]
+        let row = match self {
+            Row::File(row) => row,
+            _ => unreachable!("SQLite match rows are local"),
+        };
+        let part = row.at(offset);
+        (!part.is_null(0)).then(|| T::read(&Row::File(&part)))
+    }
+}
