@@ -729,6 +729,7 @@ pub enum ExprKind {
     All(Box<Expr>, Box<Expr>),
     /// A query block: `from` a list, then steps.
     Query(Box<Expr>, Vec<Step>),
+    Aggregate(String, Box<Expr>, Box<Expr>),
     Call(String, Vec<Expr>),
     /// `count + 1`
     Math(MathOp, Box<Expr>, Box<Expr>),
@@ -3433,6 +3434,15 @@ impl<'a> Cursor<'a> {
                     self.next();
                     let list = Box::new(self.value()?);
                     expr(ExprKind::NextId(list))
+                }
+                "highest" | "lowest" | "average" if self.eat_word("of") => {
+                    let value = Box::new(self.value()?);
+                    if self.eat_word("in") {
+                        let list = Box::new(self.value()?);
+                        expr(ExprKind::Aggregate(w.clone(), value, list))
+                    } else {
+                        expr(ExprKind::Field(value, w.clone()))
+                    }
                 }
                 "count" | "first" | "last" if self.peek().is_some_and(|t| t.is("of")) => {
                     self.next();

@@ -629,3 +629,56 @@ uses: ShopData
     let (said, code) = run("match-stored", &[("app.mko", app), ("match.mko", test)]);
     assert_eq!(code, 0, "{said}");
 }
+
+#[test]
+fn numeric_aggregates_read_stored_lists_and_groups() {
+    let app = r#"server Shop
+type Sale
+    Id id
+    Text day
+    Number price
+type Daily
+    Text day
+    optional Number high
+    optional Number low
+    optional Decimal mean
+database ShopData
+    List of Sale sales
+action DailySales
+uses: ShopData
+returns: List of Daily
+    List of Daily found =
+        from sales
+        group by day
+        select new Daily with day day, high highest of price in group, low lowest of price in group, mean average of price in group
+    return found
+action AverageSale
+uses: ShopData
+returns: Decimal
+    Decimal result = average of price in sales
+        if nothing
+            return 0
+    return result
+answer load "/daily"
+uses: ShopData
+returns: List of Daily
+    return run DailySales
+"#;
+    let test = r#"test "daily sales aggregates"
+uses: ShopData
+    arrange
+        Decimal emptyAverage = run AverageSale
+        add new Sale with day "Mon", price 2 to sales
+        add new Sale with day "Mon", price 5 to sales
+        Decimal overall = run AverageSale
+    act
+        List of Daily found = run DailySales
+    assert
+        emptyAverage is 0
+        overall is 3.5
+        count of found is 1
+        found contains new Daily with day "Mon", high 5, low 2, mean 3.5
+"#;
+    let (said, code) = run("numeric-aggregates", &[("app.mko", app), ("aggregate.mko", test)]);
+    assert_eq!(code, 0, "{said}");
+}

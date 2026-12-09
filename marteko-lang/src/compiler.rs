@@ -2355,7 +2355,7 @@ impl Compiler {
 
     /// Is this an optional field, which can be missing?
     fn is_optional(&mut self, expr: &Expr) -> bool {
-        matches!(expr.kind, ExprKind::Field(..))
+        matches!(expr.kind, ExprKind::Field(..) | ExprKind::Aggregate(..))
             && matches!(self.expr(expr, None), Ok((_, Type::Maybe(_))))
     }
 
@@ -2704,6 +2704,15 @@ impl Compiler {
                 list,
                 format!("{what} needs a list, and this is a {}", ty.show()),
             )),
+        }
+    }
+
+    fn query_list(&mut self, list: &Expr, what: &str) -> Result<(String, Type), Error> {
+        if let Some(stored) = self.stored_query(list, &[]) {
+            let (code, item, _) = stored?;
+            Ok((code, item))
+        } else {
+            self.list_of(list, what)
         }
     }
 
@@ -3076,6 +3085,11 @@ impl Compiler {
                 if field == "sum" && let Some(sum) = self.sum_of(expr, base) {
                     return sum;
                 }
+                if matches!(field.as_str(), "highest" | "lowest" | "average")
+                    && let Some(aggregate) = self.aggregate_of(expr, field, base)
+                {
+                    return aggregate;
+                }
                 if let Some(call) = self.service_call(expr, base, field, &[], want) {
                     return call;
                 }
@@ -3139,6 +3153,7 @@ impl Compiler {
                 Ok((format!("{lcode}.iter().{word}(|{v}| {c})"), Type::Boolean))
             }
             ExprKind::Query(source, steps) => self.query(source, steps),
+            ExprKind::Aggregate(how, value, list) => self.aggregate_in(expr, how, value, list),
             ExprKind::Math(op, left, right) => {
                 let (l, lty) = self.expr(left, None)?;
                 let (r, rty) = self.expr(right, None)?;

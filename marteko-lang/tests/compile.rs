@@ -99,6 +99,52 @@ for each OrderMatch row in rows
     assert_eq!(run(source).lines().collect::<Vec<_>>(), ["Ada", "Lin", "Ada", "Lin", "unmatched 2"]);
 }
 
+#[test]
+fn numeric_aggregates_on_lists_and_groups() {
+    let source = r#"type Sale
+    Text day
+    Number price
+type Daily
+    Text day
+    optional Decimal mean
+
+List of Number scores = list -4, 1, 3
+Number high = highest of scores
+    if nothing
+        stop
+Number low = lowest of scores
+    if nothing
+        stop
+Decimal mean = average of scores
+    if nothing
+        stop
+print "{high}, {low}, {mean}"
+List of Sale sales = list new Sale with day "Monday", price 2, new Sale with day "Monday", price 5
+Decimal overall = average of price in sales
+    if nothing
+        stop
+print overall
+List of Daily daily =
+    from sales
+    group by day
+    select new Daily with day day, mean average of price in group
+for each Daily row in daily
+    Decimal value = mean of row
+        if nothing
+            stop
+    print value
+List of Decimal emptyScores = empty list
+Decimal missing = lowest of emptyScores
+    if nothing
+        print "empty"
+        stop
+print missing
+"#;
+    let output = run(source);
+    let lines: Vec<_> = output.lines().collect();
+    assert_eq!(lines, ["3, -4, 0", "3.5", "3.5", "empty"]);
+}
+
 /// Compiles and expects an error; returns "message | help".
 fn error(source: &str) -> String {
     match marteko_lang::compile(source, "test.mko") {

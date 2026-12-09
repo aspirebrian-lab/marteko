@@ -31,7 +31,7 @@ const ANYWHERE: &[&str] = &[
 const AFTER_IS: &[&str] = &["not", "empty", "more", "less", "than", "at", "least", "most", "a", "an"];
 
 /// Only right before `of`: `count of notes`.
-const BEFORE_OF: &[&str] = &["count", "first", "last", "any", "all", "round", "down", "up", "highest", "lowest", "sum"];
+const BEFORE_OF: &[&str] = &["count", "first", "last", "any", "all", "round", "down", "up", "highest", "lowest", "average", "sum"];
 
 /// A piece of the text, and what it is: `word`, `type`, `text`, `number`, `note` or nothing.
 pub type Part = (&'static str, String);

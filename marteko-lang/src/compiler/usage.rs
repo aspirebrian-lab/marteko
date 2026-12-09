@@ -39,7 +39,8 @@ pub(super) fn visit_expr(expr: &Expr, f: &mut dyn FnMut(&Expr)) {
             }
             visit_expr(url, f);
         }
-        ExprKind::Find(a, b)
+        ExprKind::Aggregate(_, a, b)
+        | ExprKind::Find(a, b)
         | ExprKind::CountWhere(a, b)
         | ExprKind::Any(a, b)
         | ExprKind::All(a, b)

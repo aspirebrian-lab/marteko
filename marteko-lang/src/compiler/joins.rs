@@ -3,15 +3,6 @@
 use super::*;
 
 impl Compiler {
-    fn join_source(&mut self, list: &Expr, keyword: &str) -> Result<(String, Type), Error> {
-        if let Some(stored) = self.stored_query(list, &[]) {
-            let (code, item, _) = stored?;
-            Ok((code, item))
-        } else {
-            self.list_of(list, keyword)
-        }
-    }
-
     pub(super) fn join_query(
         &mut self,
         source: &Expr,
@@ -48,8 +39,8 @@ impl Compiler {
         if self.lookup(left).is_some() {
             return Err(tok_err(left_at, format!("`{left}` exists already")));
         }
-        let (left_list, left_type) = self.join_source(source, "`from`")?;
-        let (right_list, right_type) = self.join_source(list, "`match`")?;
+        let (left_list, left_type) = self.query_list(source, "`from`")?;
+        let (right_list, right_type) = self.query_list(list, "`match`")?;
 
         self.next_item += 1;
         let id = self.next_item;

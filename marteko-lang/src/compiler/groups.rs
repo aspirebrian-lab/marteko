@@ -158,6 +158,26 @@ impl Compiler {
         counted.then(|| ("(*__count)".into(), Type::Number))
     }
 
+    /// `average of price in pens`, with the same item scope as `where`.
+    pub(super) fn aggregate_in(&mut self, expr: &Expr, how: &str, value: &Expr, list: &Expr) -> Result<(String, Type), Error> {
+        let (list, item) = self.query_list(list, "an aggregate")?;
+        let row = self.enter_item(&item);
+        let selected = self.expr(value, None);
+        self.leave_item();
+        let (selected, ty) = selected?;
+        let (code, ty) = aggregate(expr, how, &format!("__aggregate_source.iter().map(|{row}| {selected})"), ty)?;
+        Ok((format!("{{ let __aggregate_source = &({list}); {code} }}"), ty))
+    }
+
+    /// `highest of scores`. Other records can still have a field with that name.
+    pub(super) fn aggregate_of(&mut self, expr: &Expr, how: &str, of: &Expr) -> Option<Result<(String, Type), Error>> {
+        let (list, ty) = self.place_or_value(of).ok()?;
+        let Type::List(item) = ty else { return None };
+        Some(aggregate(expr, how, "__aggregate_source.iter().copied()", *item).map(|(code, ty)| {
+            (format!("{{ let __aggregate_source = &({list}); {code} }}"), ty)
+        }))
+    }
+
     /// `sum of price` below `group by`, or `sum of prices` for a list. `None` when it is a field
     /// with the name `sum`.
     pub(super) fn sum_of(&mut self, expr: &Expr, of: &Expr) -> Option<Result<(String, Type), Error>> {
@@ -234,4 +254,17 @@ fn needs_items(select: &Expr) -> bool {
 /// The first one starts from 0: without that, Rust gives -0 for no Decimals.
 fn added(numbers: &str, ty: &Type) -> String {
     format!("{numbers}.fold(0 as {}, |__a, __b| __a + __b)", ty.rust())
+}
+
+fn aggregate(expr: &Expr, how: &str, numbers: &str, ty: Type) -> Result<(String, Type), Error> {
+    if !matches!(ty, Type::Number | Type::Decimal) {
+        return Err(err(expr, format!("`{how} of` needs numbers, and this gives {}", a(&ty.show()))));
+    }
+    let order = if how == "highest" { "max" } else { "min" };
+    let (code, result) = match how {
+        "average" => (format!("{{ let __values = {numbers}; let __count = __values.len() as f64; (__count > 0.0).then(|| __values.map(|__value| (__value as f64) / __count).sum::<f64>()) }}"), Type::Decimal),
+        _ if ty == Type::Number => (format!("{numbers}.{order}()"), ty),
+        _ => (format!("{numbers}.{order}_by(f64::total_cmp)"), ty),
+    };
+    Ok((code, Type::Maybe(Box::new(result))))
 }

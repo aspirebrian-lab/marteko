@@ -100,5 +100,15 @@ show
                     print "There is a child"
                 if all in ages where item is more than 0
                     print "These are real ages"
+            heading "Highest, lowest and average" with id "aggregates"
+            paragraph "Use highest of, lowest of, or average of on a list of numbers. Use average of price in sales to pick a field from each item, or average of price in group inside a grouped select."
+            code
+                List of Number scores = list 5, 8, 10
+                Decimal averageScore = average of scores
+                    if nothing
+                        print "No scores yet"
+                        stop
+                print averageScore
+            paragraph "Highest and lowest preserve the numeric type. Average gives a Decimal. All three give nothing for an empty list. For database queries, Marteko calculates these values after reading the matching rows. Available in builds from source."
             link "Next: types and choices" to Types with class "next"
     use Foot
