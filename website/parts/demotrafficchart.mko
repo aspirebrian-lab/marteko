@@ -1,0 +1,12 @@
+type DemoTrafficDay
+    Text day
+    Number visits
+
+part DemoTrafficChart with Number monday, Number tuesday, Number wednesday
+
+List of DemoTrafficDay points = list new DemoTrafficDay with day "Mon", visits monday, new DemoTrafficDay with day "Tue", visits tuesday, new DemoTrafficDay with day "Wed", visits wednesday
+
+show
+    bar chart of points
+        across day
+        bar "Visits" with visits

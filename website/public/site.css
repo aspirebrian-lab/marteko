@@ -90,6 +90,13 @@ article ul { display: grid; gap: 6px; padding-inline-start: 22px; }
 .same figure { display: grid; grid-template-rows: auto 1fr; gap: 4px; margin: 0; min-width: 0; }
 .same figcaption { color: var(--mk-ink-3); font-size: 14px; }
 .next { justify-self: start; margin-top: 32px; font-weight: 650; text-decoration-thickness: 2px; }
+.openui-demo { display: grid; gap: 12px; min-width: 0; padding: clamp(14px, 3vw, 24px);
+  border: 1px solid var(--mk-line-2); border-radius: var(--mk-radius); background: var(--mk-surface); }
+.openui-prompts { display: flex; flex-wrap: wrap; gap: 8px; }
+.openui-reply, .openui-answer, .openui-answer .mk-openui-stack { display: grid; gap: 12px; min-width: 0; }
+.openui-reply:empty { display: none; }
+.openui-question { justify-self: end; padding: 8px 14px; border-radius: var(--mk-radius); background: var(--mk-spark-soft); }
+.openui-answer { padding: 12px 14px; border: 1px solid var(--mk-line-2); border-radius: var(--mk-radius); background: var(--mk-paper); }
 
 /* The graphs: the picture for the colours of this screen */
 .speed { padding-block: 36px var(--site-band); max-width: calc(960px + 40px); }

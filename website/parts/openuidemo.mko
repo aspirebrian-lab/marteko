@@ -1,0 +1,27 @@
+part OpenUiDemo
+
+Text question = ""
+Text response = ""
+
+show
+    section with class "openui-demo", aria_label "OpenUI chat demo"
+        subheading "Try the chat demo"
+        paragraph "Choose a question. The replies use sample data."
+        section with class "openui-prompts", aria_label "Example questions"
+            button "Summarize the week" with id "openui-summary"
+                when clicked
+                    set question to "How did traffic look this week?"
+                    set response to "root = DemoTrafficSummary(\"We had 440 visits over three days. Tuesday was busiest with 190.\", [])"
+            button "Show the chart" with id "openui-chart"
+                when clicked
+                    set question to "Can you chart visits by day?"
+                    set response to "root = Stack([DemoTrafficSummary(\"Tuesday had the most visits.\", []), DemoTrafficChart(120, 190, 130)])"
+            button "List daily totals" with id "openui-totals"
+                when clicked
+                    set question to "How many visits did each day get?"
+                    set response to "root = DemoTrafficSummary(\"Here are the daily totals.\", [\"Monday: 120\", \"Tuesday: 190\", \"Wednesday: 130\"])"
+        section with class "openui-reply", aria_live "polite"
+            if question is not empty
+                paragraph question with class "openui-question"
+                section with class "openui-answer", aria_label "Demo assistant reply"
+                    openui response with DemoTrafficSummary, DemoTrafficChart

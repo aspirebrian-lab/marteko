@@ -1,0 +1,8 @@
+part DemoTrafficSummary with Text message, List of Text details
+
+show
+    paragraph message
+    if details is not empty
+        list
+            for each Text detail in details
+                item detail
