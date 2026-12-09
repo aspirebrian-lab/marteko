@@ -1169,8 +1169,7 @@ show
   that does not exist.
 - `link ... to Lists` goes to a page, and the compiler checks that it exists. It is shown at once:
   the browser loads nothing. A link to the page where you are has `aria-current="page"`, for your CSS.
-- What a part got follows whoever uses it. The part cannot change it, and cannot tell the page
-  something yet.
+- What a part got follows whoever uses it. The part can send an event back with a value.
 - `about` is for search engines. The title in the browser is the first `title` of the page, and
   then the `<title>` of `index.html`.
 - `marteko build` writes the HTML of every page: `dist/docs/lists/index.html`. So it is there before the
@@ -1178,6 +1177,32 @@ show
 - `code` shows an example in colours. The compiler checks it: it must be a whole program.
   `code with file "shop.mko"` also shows the name, and files next to each other are one program.
   For other text there is `pre "..."`.
+
+### Events from a part
+
+Declare an event with `sends:` and send its value with `send ... to`.
+
+```text
+part PenPicker
+sends: Number chosen
+
+show
+    button "Choose pen 3"
+        when clicked
+            send 3 to chosen
+```
+
+In the page that keeps `Number selected`, handle the event below `use`:
+
+```text
+use PenPicker
+    when chosen Number id
+        set selected to id
+```
+
+Marteko checks the event name and the type on both sides. Each use of a part
+has its own handler. A part can also handle events from a part it uses.
+If there is no handler, sending the event has no effect on the page.
 
 ### Values in page addresses
 

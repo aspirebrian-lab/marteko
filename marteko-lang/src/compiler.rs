@@ -1993,7 +1993,8 @@ impl Compiler {
             Stmt::Note { level, value, tok } => self.note(*level, value, tok, &pad),
             Stmt::Log { user, tok } => self.log(user.as_ref(), tok, &pad),
             Stmt::Announce { event, value, tok } => self.announce(event, value, tok, depth),
-            Stmt::Send { value, tok } => self.send(value, tok, depth),
+            Stmt::Send { value, event: Some((name, at)), .. } => self.send_part_event(name, at, value, depth),
+            Stmt::Send { value, event: None, tok } => self.send(value, tok, depth),
             Stmt::Call { expr, fails } => self.call_statement(expr, fails.as_ref(), depth),
         }
     }

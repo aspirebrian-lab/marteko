@@ -216,7 +216,7 @@ impl Compiler {
     }
 
     /// Statements that run later (an event, a server reply), in a closure.
-    fn later(
+    pub(super) fn later(
         &mut self,
         body: &[Stmt],
         depth: usize,
@@ -300,7 +300,7 @@ impl Compiler {
 
     /// A whole page or part: what it keeps, its functions, and `show_name`, which makes it.
     /// `inputs` is what a part gets.
-    pub(super) fn page(&mut self, program: &Program, show_name: &str, inputs: &[(String, Type)]) -> Result<String, Error> {
+    pub(super) fn page(&mut self, program: &Program, show_name: &str, inputs: &[(String, Type)], events: &[(String, Type)]) -> Result<String, Error> {
         let part = program.part.is_some();
         let what = if part { "part" } else { "page" };
         self.in_page = true;
@@ -324,6 +324,13 @@ impl Compiler {
             let var = self.kept(name, var);
             self.scopes[0].insert(name.clone(), var);
             self.state.push((name.clone(), ty.clone()));
+        }
+        for (i, (_, ty)) in events.iter().enumerate() {
+            let slot = format!("__event_{i}");
+            let callback = format!("Option<::std::rc::Rc<dyn Fn({})>>", ty.rust());
+            writeln!(fields, "    {slot}: ::marteko::Signal<{callback}>,").unwrap();
+            writeln!(make, "        {slot}: ::marteko::signal({slot}),").unwrap();
+            args.push(format!("{slot}: {callback}"));
         }
         for stmt in &program.main {
             let Stmt::Let {
@@ -503,7 +510,7 @@ impl Compiler {
         self.check_examples(nodes)?;
         for node in nodes {
             match node {
-                ViewNode::Use { part, tok, given } => kids.push(self.use_part(part, tok, given)?),
+                ViewNode::Use { part, tok, given, handlers } => kids.push(self.use_part(part, tok, given, handlers)?),
                 ViewNode::Code { example, file, .. } => {
                     let code = self.example(example, file.as_ref().map(|(name, _)| name.as_str()));
                     kids.push(format!("::marteko::IntoView::into_view({code})"));

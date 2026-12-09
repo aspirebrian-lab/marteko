@@ -4,7 +4,7 @@
 //! functions, what it shows) is in `page.rs`; what they have to do with each other is here.
 
 use super::*;
-use crate::parser::{Field, Prop, PropValue, ViewNode};
+use crate::parser::{Field, PartHandler, Prop, PropValue, ViewNode};
 
 /// What others need to know about a page or a part.
 pub(super) struct Screen {
@@ -13,6 +13,7 @@ pub(super) struct Screen {
     address: String,
     /// What a part gets.
     inputs: Vec<(String, Type)>,
+    events: Vec<(String, Type)>,
 }
 
 /// `page Home` or `part Menu`, to tell apart what belongs to which.
@@ -219,7 +220,13 @@ impl Compiler {
                         .in_file(file));
                 }
             }
-            let screen = Screen { part: p.part.is_some(), address: address(p).to_string(), inputs };
+            let events = self.fields(&p.part_events, "event").map_err(|e| e.in_file(file))?;
+            for (field, (_, ty)) in p.part_events.iter().zip(&events) {
+                if self.has_class(ty) {
+                    return Err(tok_err(&field.tok, "a part event needs a data value").in_file(file));
+                }
+            }
+            let screen = Screen { part: p.part.is_some(), address: address(p).to_string(), inputs, events };
             self.screens.insert(name.clone(), screen);
         }
         Ok(())
@@ -240,7 +247,8 @@ impl Compiler {
             self.loaded.clear();
             self.given = p.screen_inputs.iter().map(|f| f.name.clone()).collect();
             let inputs = self.screens[name].inputs.clone();
-            let code = self.page(p, &show_name(name), &inputs).map_err(|e| e.in_file(file));
+            let events = self.screens[name].events.clone();
+            let code = self.page(p, &show_name(name), &inputs, &events).map_err(|e| e.in_file(file));
             out.push_str(&self.tolerate(code)?);
             if p.page.is_some() {
                 let title = if address(p) == START { None } else { p.show.as_ref().and_then(|(_, nodes)| title(nodes)) };
@@ -346,11 +354,12 @@ impl Compiler {
     }
 
     /// `use Example with name "Lists"`. What it gets stays the same as what was given.
-    pub(super) fn use_part(&mut self, part: &str, tok: &Token, given: &[(String, Token, Expr)]) -> Result<String, Error> {
+    pub(super) fn use_part(&mut self, part: &str, tok: &Token, given: &[(String, Token, Expr)], handlers: &[PartHandler]) -> Result<String, Error> {
         let Some(screen) = self.screens.get(part).filter(|s| s.part) else {
             return Err(self.unknown_screen(part, tok, true));
         };
         let inputs = screen.inputs.clone();
+        let events = screen.events.clone();
         for (i, (name, at, _)) in given.iter().enumerate() {
             if !inputs.iter().any(|(n, _)| n == name) {
                 let e = tok_err(at, format!("part {part} does not get `{name}`"));
@@ -379,7 +388,47 @@ impl Compiler {
                 format!("::marteko::signal({code})")
             });
         }
+        for (i, handler) in handlers.iter().enumerate() {
+            if !events.iter().any(|(name, _)| name == &handler.event) {
+                return Err(tok_err(&handler.tok, format!("part {part} does not send `{}`", handler.event)));
+            }
+            if handlers[..i].iter().any(|other| other.event == handler.event) {
+                return Err(tok_err(&handler.tok, format!("there is already a `when {}` here", handler.event)));
+            }
+        }
+        for (name, ty) in &events {
+            let Some(handler) = handlers.iter().find(|handler| &handler.event == name) else {
+                args.push("None".into());
+                continue;
+            };
+            let declared = self.resolve(&handler.value.ty)?;
+            if &declared != ty {
+                return Err(tok_err(&handler.value.tok, format!("event `{name}` sends {}, so this handler needs the same type", ty.show())));
+            }
+            let binding = &handler.value.name;
+            let rust = ident(binding);
+            let (cap, mut shadows) = self.capture();
+            let var = self.index.made(&handler.value.tok, binding, Var::new(ty.clone(), rust.clone()));
+            shadows.retain(|(name, _)| name != binding);
+            shadows.push((binding.clone(), var));
+            let body = self.later(&handler.body, 2, shadows, false)?;
+            args.push(format!("{{ {cap}Some(::std::rc::Rc::new(move |mut {rust}: {}| {{\n{body}}})) }}", ty.rust()));
+        }
         Ok(format!("{}({})", show_name(part), args.join(", ")))
+    }
+
+    pub(super) fn send_part_event(&mut self, name: &str, tok: &Token, value: &Expr, depth: usize) -> Result<String, Error> {
+        let Some(part) = self.screen.strip_prefix("part ").filter(|_| self.in_page) else {
+            return Err(tok_err(tok, "`send ... to` can only send a part's event"));
+        };
+        let events = &self.screens[part].events;
+        let Some((at, (_, ty))) = events.iter().enumerate().find(|(_, (event, _))| event == name) else {
+            return Err(tok_err(tok, format!("part {part} does not send `{name}`"))
+                .help(format!("declare the event with `sends: Number {name}`")));
+        };
+        let ty = ty.clone();
+        let code = self.expect(value, &ty)?;
+        Ok(format!("{}{{ let __value = {code}; if let Some(__send) = page.__event_{at}.get_untracked() {{ __send(__value); }} }}\n", indent(depth)))
     }
 
     /// The examples that are next to each other. Each is a whole program, so that who reads it

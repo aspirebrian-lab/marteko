@@ -1,0 +1,13 @@
+page Home
+Number selected = 0
+Number other = 0
+
+show
+    use PenPicker with id 3
+        when chosen Number value
+            set selected to value
+    use PenPicker with id 8
+        when chosen Number value
+            set other to value
+    use PenPicker with id 9
+    paragraph "{selected}, {other}"

@@ -330,6 +330,8 @@ pub struct Program {
     /// `part Menu with Text title`: something that pages can use.
     pub part: Option<(String, Token)>,
     pub screen_inputs: Vec<Field>,
+    /// Events a part can send to the view that uses it.
+    pub part_events: Vec<Field>,
     /// `show` and what is on the screen.
     pub show: Option<(Token, Vec<ViewNode>)>,
     /// `listen to` blocks: live events from a server.
@@ -413,6 +415,7 @@ pub enum ViewNode {
         part: String,
         tok: Token,
         given: Vec<(String, Token, Expr)>,
+        handlers: Vec<PartHandler>,
     },
     /// `code`, with an example below it.
     Code {
@@ -448,6 +451,14 @@ pub enum ViewNode {
     },
     /// `disabled when draft is empty`
     Disabled { cond: Expr, tok: Token },
+}
+
+#[derive(Clone, Debug)]
+pub struct PartHandler {
+    pub event: String,
+    pub tok: Token,
+    pub value: Field,
+    pub body: Vec<Stmt>,
 }
 
 /// A block that handles something that went wrong: `if nothing` or `if it fails`.
@@ -579,6 +590,7 @@ pub enum Stmt {
     /// `send message`, in `answer listen`.
     Send {
         value: Expr,
+        event: Option<(String, Token)>,
         tok: Token,
     },
     /// Only in a test.
@@ -928,6 +940,13 @@ pub fn parse(lines: &[Line]) -> Result<Program, Error> {
             c.end().map_err(|e| e.help("say what it gets with `with`: `part Example with Text name`"))?;
             one_screen(&program, first)?;
             program.part = Some(part);
+            i += 1;
+        } else if program.part.is_some() && first.is("sends") {
+            let mut c = Cursor::new(&line.tokens, line.number);
+            c.next();
+            c.expect(&Tok::Colon, "`:` after `sends`")?;
+            program.part_events.extend(c.typed_names("the name of an event")?);
+            c.end()?;
             i += 1;
         } else if first.is("about") && matches!(line.tokens.get(1), Some(Token { tok: Tok::Str(_), .. })) {
             let mut c = Cursor::new(&line.tokens, line.number);
@@ -2063,11 +2082,29 @@ fn parse_view_line(lines: &[Line], i: &mut usize) -> Result<ViewNode, Error> {
             let (part, tok) = c.type_name().map_err(|e| e.help("write the name of a part: `use Menu`"))?;
             let given = c.given_fields()?;
             c.end()?;
-            if let Some(below) = lines.get(*i).filter(|l| l.indent > line.indent) {
-                return Err(tok_error(&below.tokens[0], format!("nothing can be below `use {part}`"))
-                    .help(format!("what is on the screen there is in the file of {part}")));
+            let end = child_block_range(lines, *i, line.indent);
+            let mut handlers = Vec::new();
+            let indent = lines.get(*i).map_or(0, |row| row.indent);
+            while *i < end {
+                let row = &lines[*i];
+                if row.indent != indent || !row.tokens[0].is("when") {
+                    return Err(tok_error(&row.tokens[0], format!("only a `when` event handler can be below `use {part}`"))
+                        .help("write `when chosen Number id`, then indent what should happen"));
+                }
+                let mut words = Cursor::new(&row.tokens, row.number);
+                words.next();
+                let (event, tok) = words.name("the name of the part's event")?;
+                let mut fields = words.typed_names("a name for the event value")?;
+                words.end()?;
+                if fields.len() != 1 {
+                    return Err(tok_error(&tok, "a part event handler takes one value"));
+                }
+                let value = fields.pop().unwrap();
+                *i += 1;
+                let body = parse_block(lines, i, row, false)?;
+                handlers.push(PartHandler { event, tok, value, body });
             }
-            Ok(ViewNode::Use { part, tok, given })
+            Ok(ViewNode::Use { part, tok, given, handlers })
         }
         "code" if line.example.is_some() => {
             let example = line.example.clone().expect("checked above");
@@ -2587,10 +2624,15 @@ fn parse_statement(lines: &[Line], i: &mut usize, in_function: bool) -> Result<S
         "announce" | "send" if toks.get(1).is_some_and(|t| !t.is("with") && t.tok != Tok::Equals) => {
             c.next();
             let value = c.value()?;
+            let event = if word == "send" && c.eat_word("to") {
+                Some(c.name("the name of an event")?)
+            } else {
+                None
+            };
             c.end()?;
             let tok = first.clone();
             if word == "send" {
-                return Ok(Stmt::Send { value, tok });
+                return Ok(Stmt::Send { value, event, tok });
             }
             let ExprKind::New(event, ..) = &value.kind else {
                 return Err(tok_error(&value.tok, "`announce` needs a new event")

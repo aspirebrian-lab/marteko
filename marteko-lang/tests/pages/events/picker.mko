@@ -1,0 +1,11 @@
+part PenPicker with Number id
+sends: Number chosen
+
+function choose
+input: Number wanted
+    send wanted to chosen
+
+show
+    button "Choose {id}" with id "pen-{id}"
+        when clicked
+            choose with id

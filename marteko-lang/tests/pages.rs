@@ -177,6 +177,25 @@ fn links_to_pages_with_inputs() {
 }
 
 #[test]
+fn parts_send_values_to_their_view() {
+    runs("events", &["events/home.mko", "events/picker.mko"], "events_test.rs");
+}
+
+#[test]
+fn part_event_diagnostics() {
+    let part = "part Picker\nsends: Number chosen\nshow\n    button \"Pick\"\n        when clicked\n            send 3 to chosen";
+    let home = "page Home\nshow\n    use Picker";
+    let wrong = part.replace("send 3", "send \"three\"");
+    assert!(app_error(&[home, &wrong]).contains("Number"));
+    let unknown = part.replace("to chosen", "to unknown");
+    assert!(app_error(&[home, &unknown]).contains("does not send `unknown`"));
+    let wrong = format!("{home}\n        when chosen Text value\n            stop");
+    assert!(app_error(&[&wrong, part]).contains("event `chosen` sends Number"));
+    let unknown = format!("{home}\n        when unknown Number value\n            stop");
+    assert!(app_error(&[&unknown, part]).contains("does not send `unknown`"));
+}
+
+#[test]
 fn page_route_diagnostics() {
     let page = "page Pen at \"/pens/{id}\"\ninput: Number id\nshow\n    paragraph id";
     let home = "page Home\nshow\n    link \"Pen\" to Pen";
@@ -265,7 +284,7 @@ fn rules_for_parts() {
     assert!(app("use Example with nam \"a\"", part).contains("part Example does not get `nam` | did you mean `name`?"));
     assert!(app("use Example with name \"a\", name \"b\"", part).contains("`name` is given twice"));
     assert!(app("use Example with name 3, size 3", part).contains("home.mko:4:27"));
-    assert!(app("use Example with name \"a\", size 3\n        text \"x\"", part).contains("nothing can be below `use Example`"));
+    assert!(app("use Example with name \"a\", size 3\n        text \"x\"", part).contains("only a `when` event handler"));
     // What a part gets follows whoever uses it, so it cannot change in the part.
     let change = |line: &str| app("use Example with name \"a\", size 3", &format!("{part}\n    {line}"));
     assert!(change("button \"x\"\n        when clicked\n            set name to \"b\"").contains("a.mko:6:17 `name` is given to this part"));
