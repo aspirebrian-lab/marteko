@@ -762,6 +762,63 @@ fn many_at_once() {
     }
 }
 
+#[test]
+fn decimal_scale_matches_row_updates() {
+    const PRICE: Column = Column { name: "price", kind: ColumnKind::Decimal, optional: false };
+    static PRICES: [Table; 1] = [table(&[TEXT, PRICE], &[&["text"]])];
+    const ADD: Question = Question::new(What::Add, &PRICES[0]);
+    const ALL: Question = Question::new(What::Items, &PRICES[0]);
+    const UPDATE: Question = Question::new(What::Update, &PRICES[0]);
+    const FILTER: &[Test] = &[Test::Compare(Compare::Is, Side::Field("text"), Side::Given, ColumnKind::Text)];
+    const MATCHES: Question = Question { tests: FILTER, ..ALL };
+    const SCALE: Question = Question { tests: FILTER, set: &["price"], scale: true, ..Question::new(What::UpdateAll, &PRICES[0]) };
+
+    #[derive(Debug, PartialEq)]
+    struct Price(u64, String, f64);
+    impl Stored for Price {
+        fn read(row: &Row) -> Self {
+            Price(Field::read(row, 0), Field::read(row, 1), Field::read(row, 2))
+        }
+        fn values(&self) -> Vec<Value<'_>> {
+            vec![self.0.value(), self.1.value(), self.2.value()]
+        }
+        fn id(&mut self) -> &mut u64 {
+            &mut self.0
+        }
+    }
+
+    let label = "red\nmedium";
+    let factor = -1.5;
+    let seed = |db: &Database| {
+        for (text, price) in [(label, 2.5), ("red", 5.0), (label, -4.0), ("blue", 0.25)] {
+            db.add(&ADD, &mut Price(0, text.into(), price));
+        }
+    };
+    let sqlite = Temp::file();
+    let reference = sqlite.open(&PRICES).unwrap();
+    assert!(reference.supports_decimal_scale());
+    seed(&reference);
+    reference.change(&SCALE, &[Value::Real(factor), Value::Text(label.into())]);
+    let expected = reference.select::<Price>(&ALL, &[]);
+    assert_eq!(expected.iter().map(|row| row.2).collect::<Vec<_>>(), [-3.75, 5.0, 6.0, 0.25]);
+
+    for temp in each() {
+        let db = temp.open(&PRICES).unwrap();
+        seed(&db);
+        let before = db.select::<Price>(&ALL, &[]);
+        for commit in [false, true] {
+            let unit = db.begin();
+            for mut row in db.select::<Price>(&MATCHES, &[Value::Text(label.into())]) {
+                row.2 *= factor;
+                db.update(&UPDATE, &row);
+            }
+            assert_eq!(db.select::<Price>(&ALL, &[]), expected);
+            unit.end(commit);
+            assert_eq!(db.select::<Price>(&ALL, &[]), if commit { &expected } else { &before }.as_slice());
+        }
+    }
+}
+
 #[cfg(feature = "far")]
 #[test]
 fn a_lost_connection_comes_back() {
