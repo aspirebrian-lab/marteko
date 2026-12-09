@@ -353,6 +353,51 @@ impl Compiler {
         self.screens.get(page).is_some_and(|s| !s.part && s.inputs.iter().any(|(n, _)| n == name))
     }
 
+    pub(super) fn openui(&mut self, source: &Expr, parts: &[(String, Token)]) -> Result<String, Error> {
+        let mut arms = Vec::new();
+        for (index, (part, at)) in parts.iter().enumerate() {
+            let Some(screen) = self.screens.get(part).filter(|screen| screen.part) else {
+                return Err(self.unknown_screen(part, at, true));
+            };
+            if matches!(part.as_str(), "Stack" | "Query" | "Mutation" | "Action")
+                || !part.starts_with(|c: char| c.is_ascii_uppercase())
+                || !part.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_')
+            {
+                return Err(tok_err(at, format!("{part} cannot be an OpenUI component name")));
+            }
+            if parts[..index].iter().any(|(name, _)| name == part) {
+                return Err(tok_err(at, format!("{part} is already allowed here")));
+            }
+            let mut values = String::new();
+            let mut args = Vec::new();
+            for (index, (name, ty)) in screen.inputs.iter().enumerate() {
+                if !self.json_able(ty) {
+                    return Err(tok_err(at, format!("OpenUI input {part}.{name} must be data")));
+                }
+                let ty = ty.rust();
+                writeln!(values, "let __arg{index} = <{ty} as ::marteko::json::JsonValue>::from_json(&__args[{index}])?;").unwrap();
+                args.push(format!("::marteko::signal(__arg{index})"));
+            }
+            args.extend(screen.events.iter().map(|_| "None".to_owned()));
+            arms.push(format!(
+                "{part:?} if __args.len() == {} => {{ {values} Some(Box::new(move || {}({}))) }},",
+                screen.inputs.len(), show_name(part), args.join(", ")
+            ));
+        }
+        self.reads_signal = false;
+        let text = self.expect(source, &Type::Text)?;
+        let render = format!(
+            "::marteko::openui::render(&({text}), |__name, __args| match __name {{ {} _ => None }})",
+            arms.join(" ")
+        );
+        if self.reads_signal {
+            let (cap, _) = self.capture();
+            Ok(format!("::marteko::IntoView::into_view({{ {cap}move || {render} }})"))
+        } else {
+            Ok(render)
+        }
+    }
+
     /// `use Example with name "Lists"`. What it gets stays the same as what was given.
     pub(super) fn use_part(&mut self, part: &str, tok: &Token, given: &[(String, Token, Expr)], handlers: &[PartHandler]) -> Result<String, Error> {
         let Some(screen) = self.screens.get(part).filter(|s| s.part) else {

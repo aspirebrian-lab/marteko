@@ -430,6 +430,10 @@ pub enum ViewNode {
         across: (String, Token),
         series: Vec<(Expr, (String, Token))>,
     },
+    OpenUi {
+        source: Expr,
+        parts: Vec<(String, Token)>,
+    },
     ForEach {
         ty: TypeExpr,
         name: String,
@@ -1997,6 +2001,17 @@ fn parse_view_line(lines: &[Line], i: &mut usize) -> Result<ViewNode, Error> {
     c.next();
     *i += 1;
     match word {
+        "openui" => {
+            c.calls = false;
+            let source = c.expr()?;
+            c.expect_word("with")?;
+            let mut parts = vec![c.type_name()?];
+            while c.eat(&Tok::Comma) {
+                parts.push(c.type_name()?);
+            }
+            c.end()?;
+            Ok(ViewNode::OpenUi { source, parts })
+        }
         "line" | "bar" if c.eat_word("chart") => {
             c.expect_word("of")?;
             let list = c.expr()?;

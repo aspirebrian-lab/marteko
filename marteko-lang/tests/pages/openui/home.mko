@@ -1,0 +1,14 @@
+page Home
+Text response = "root = Stack([summary])\nsummary = Summary(\"Tuesday < Monday\", [2, 4])"
+
+show
+    openui response with Summary
+    button "Unknown part" with id "unknown"
+        when clicked
+            set response to "root = Stack([Summary(\"Do not show\", [1]), Other()])"
+    button "Wrong type" with id "wrong-type"
+        when clicked
+            set response to "root = Summary(\"Bad\", [\"two\"])"
+    button "Cycle" with id "cycle"
+        when clicked
+            set response to "root = Stack([root])"

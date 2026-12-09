@@ -1,0 +1,7 @@
+part Summary with Text message, List of Number scores
+
+show
+    paragraph message
+    list
+        for each Number score in scores
+            item score

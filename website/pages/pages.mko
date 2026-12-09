@@ -144,6 +144,24 @@ show
                             when clicked
                                 send penId to chosen
             paragraph "Marteko checks the event name and its value type. Each use can have its own handler, or leave the handler out."
+            heading "Render OpenUI responses"
+            paragraph "This feature is available in builds from source."
+            paragraph "The openui view renders a completed OpenUI Lang response using the parts you list after with. Component names match part names and arguments follow the order of the part inputs."
+            section with class "files"
+                code with file "home.mko"
+                    page Home
+                    Text response = "root = Stack([Summary(\"Tuesday was busiest\")])"
+
+                    show
+                        openui response with Summary
+                code with file "summary.mko"
+                    part Summary with Text message
+
+                    show
+                        paragraph message
+            paragraph "This example uses a fixed response. In your app, set response to the completed OpenUI text returned by your server. Keep any provider key on that server."
+            paragraph "The first version supports root, references, Stack, and typed data arguments. Pass the raw response without Markdown fences. Unknown components and invalid inputs show a fallback. Model-driven actions and partial streams are outside this version."
+            link "OpenUI Lang specification" with href "https://github.com/thesysdev/openui/blob/main/spec/language.md"
             heading "Show code"
             paragraph "This site does that with the word code, and what is below it. Marteko gives it colours, and checks that the example works."
             heading "Put it online"

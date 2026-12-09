@@ -44,6 +44,7 @@ mod view;
 
 pub mod browser;
 pub mod json;
+pub mod openui;
 pub mod net;
 #[doc(hidden)]
 pub mod reload;

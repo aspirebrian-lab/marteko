@@ -139,7 +139,7 @@ impl Compiler {
     }
 
     /// Can this type be sent as JSON, and read from it?
-    fn json_able(&self, ty: &Type) -> bool {
+    pub(super) fn json_able(&self, ty: &Type) -> bool {
         match ty {
             Type::Number | Type::Id | Type::Text | Type::Boolean | Type::Decimal => true,
             Type::Password | Type::Secret => false,
@@ -582,6 +582,7 @@ impl Compiler {
                 ViewNode::Chart { bar, list, across, series } => {
                     kids.push(self.chart(*bar, list, across, series)?);
                 }
+                ViewNode::OpenUi { source, parts } => kids.push(self.openui(source, parts)?),
                 ViewNode::ForEach {
                     ty,
                     name,

@@ -15,7 +15,7 @@ const ORDERS: &[&str] = &["a to z", "z to a", "newest first", "oldest first", "h
 const FIRST: &[&str] = &[
     "type", "choice", "class", "contract", "api", "database", "settings", "secrets", "environments", "page",
     "part", "server", "event", "action", "function", "answer", "every", "test", "arrange", "act", "assert", "fake",
-    "show", "use", "code", "about", "print", "log", "set", "add", "remove", "update", "return", "stop", "fail",
+    "show", "use", "code", "openui", "about", "print", "log", "set", "add", "remove", "update", "return", "stop", "fail",
     "try", "post", "put", "patch", "delete", "reload", "announce", "send", "run", "repeat", "check", "if", "else",
     "when", "take", "skip", "select", "distinct", "input", "keep", "returns", "sends", "uses", "needs", "address",
     "header", "backup", "across", "line", "bar",

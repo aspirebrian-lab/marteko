@@ -172,6 +172,11 @@ fn charts_follow_the_pages_list() {
 }
 
 #[test]
+fn openui_renders_only_registered_parts_with_typed_inputs() {
+    runs("openui", &["openui/home.mko", "openui/summary.mko"], "openui/render.rs");
+}
+
+#[test]
 fn links_to_pages_with_inputs() {
     runs("routes", &["routes/home.mko", "routes/pen.mko", "routes/fixed.mko"], "routes_test.rs");
 }
