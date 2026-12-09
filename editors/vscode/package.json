@@ -2,7 +2,7 @@
   "name": "marteko-lang",
   "displayName": "Marteko",
   "description": "The Marteko language: colours, errors while you type, hover, go to definition, completion and snippets.",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "publisher": "marteko",
   "license": "MIT",
   "icon": "icons/marketplace.png",
@@ -76,7 +76,6 @@
         "editor.detectIndentation": false,
         "editor.guides.indentation": true,
         "editor.guides.highlightActiveIndentation": true,
-        "editor.renderWhitespace": "boundary",
         "editor.inlineSuggest.enabled": false,
         "editor.quickSuggestions": {
           "other": "on",

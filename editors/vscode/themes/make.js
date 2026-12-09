@@ -24,6 +24,7 @@ const c = {
   amber: hex(0.82, 0.14, 75),
 };
 const rule = (scope, foreground, fontStyle) => ({ scope, settings: fontStyle ? { foreground, fontStyle } : { foreground } });
+const indentGuideHues = [250, 295, 175];
 const theme = {
   $schema: "vscode://schemas/color-theme",
   name: "Marteko Dark",
@@ -33,8 +34,8 @@ const theme = {
     "editor.background": c.paper, "editor.foreground": c.ink,
     "editorLineNumber.foreground": c.ink3, "editorLineNumber.activeForeground": c.spark,
     "editor.lineHighlightBackground": c.surface, "editor.selectionBackground": c.select,
-    "editorCursor.foreground": c.spark, "editorIndentGuide.background1": c.ink3 + "80",
-    "editorIndentGuide.activeBackground1": c.spark, "editorWhitespace.foreground": c.ink3 + "80",
+    "editorCursor.foreground": c.spark,
+    "editorWhitespace.foreground": c.line,
     "editorError.foreground": c.fire, "editorWarning.foreground": c.amber,
     "editorBracketMatch.border": c.spark,
     "sideBar.background": c.sunken, "sideBar.foreground": c.ink2, "sideBarSectionHeader.background": c.sunken,
@@ -71,5 +72,10 @@ const theme = {
     rule(["invalid"], c.fire),
   ],
 };
+for (const [index, hue] of indentGuideHues.entries()) {
+  const level = index + 1;
+  theme.colors[`editorIndentGuide.background${level}`] = hex(0.47, 0.045, hue);
+  theme.colors[`editorIndentGuide.activeBackground${level}`] = hex(0.73, 0.055, hue);
+}
 require("fs").writeFileSync(process.argv[2], JSON.stringify(theme, null, 2) + "\n");
 console.log(JSON.stringify(c));

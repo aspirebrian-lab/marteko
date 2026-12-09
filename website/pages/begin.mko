@@ -29,7 +29,7 @@ show
             paragraph "The Marteko extension adds syntax highlighting, live diagnostics, hover information, and go to definition for .mko files."
             paragraph with class "download-links"
                 link "Get it from the Marketplace" with href "https://marketplace.visualstudio.com/items?itemName=marteko.marteko-lang", class "go"
-                link "Download VSIX" with href "https://github.com/aspirebrian-lab/marteko/releases/download/v0.1.2/marteko-lang-0.1.2.vsix", class "go download-secondary"
+                link "Download VSIX" with href "https://github.com/aspirebrian-lab/marteko/releases/download/v0.1.2/marteko-lang-0.1.3.vsix", class "go download-secondary"
             paragraph "To install the downloaded file, choose Extensions, then Install from VSIX… in VS Code."
             heading "Four rules to know"
             list
