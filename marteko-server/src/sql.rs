@@ -132,7 +132,14 @@ impl Writer<'_> {
                 format!("SELECT {count}(*) FROM {table}{}", self.all(q.tests))
             }
             What::Any => {
-                let some = format!("EXISTS(SELECT 1 FROM {table}{})", self.all(q.tests));
+                let mut filter = self.all(q.tests);
+                if q.scale {
+                    let [column] = q.set else { unreachable!("a scale check has one column") };
+                    let column = self.dialect.quoted(column);
+                    let next = if filter.is_empty() { " WHERE " } else { " AND " };
+                    write!(filter, "{next}(abs({column}) > 1e100 OR (abs({column}) < 1e-100 AND {column} <> 0))").unwrap();
+                }
+                let some = format!("EXISTS(SELECT 1 FROM {table}{filter})");
                 match self.dialect {
                     Sqlite => format!("SELECT {some}"),
                     _ => format!("SELECT CASE WHEN {some} THEN 1 ELSE 0 END"),

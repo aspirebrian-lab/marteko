@@ -680,15 +680,39 @@ impl Database {
 
     /// Changes something and gives nothing back.
     pub fn change(&self, q: &'static Question, values: &[Value]) {
-        assert!(!q.scale || self.supports_decimal_scale(), "database cannot scale a column directly");
+        assert!(!q.scale, "use try_scale_decimal for a computed update");
         let _span = trace::database(self.0.dialect, q);
         self.with(true, |c| c.change(q, values));
     }
 
     #[doc(hidden)]
-    pub fn supports_decimal_scale(&self) -> bool {
-        // Other engines can fail on a floating-point overflow where Rust and SQLite store infinity.
-        self.0.dialect == Dialect::Sqlite
+    pub fn try_scale_decimal(&self, update: &'static Question, check: &'static Question, values: &[Value]) -> bool {
+        let [Value::Real(factor), filter @ ..] = values else { return false };
+        if !factor.is_finite() {
+            return false;
+        }
+        let postgres = self.0.dialect == Dialect::Postgres;
+        if postgres {
+            // PostgreSQL raises on overflow or underflow to zero. Check a conservative
+            // range in the same serializable unit as the update.
+            if !(1e-100..=1e100).contains(&factor.abs()) || NOW.with_borrow(Option::is_none) {
+                return false;
+            }
+        } else if self.0.dialect != Dialect::Sqlite {
+            return false;
+        }
+        let _span = trace::database(self.0.dialect, update);
+        self.with(true, |link| {
+            if postgres {
+                let mut outside = false;
+                link.ask(check, filter, |row| outside = row.whole(0) != 0)?;
+                if outside {
+                    return Ok(false);
+                }
+            }
+            link.change(update, values)?;
+            Ok(true)
+        })
     }
 
     /// Starts something that is stored as a whole, or not at all.

@@ -714,7 +714,7 @@ returns: List of Pen
 "#;
     let generated = rust(app);
     assert!(generated.contains("scale: true"));
-    assert!(generated.contains("supports_decimal_scale"));
+    assert!(generated.contains("try_scale_decimal"));
     let test = r#"test "scale only matching rows"
 uses: ShopData
     arrange

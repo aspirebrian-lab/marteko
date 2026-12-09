@@ -57,7 +57,7 @@ pub struct Question {
     pub sums: &'static [&'static str],
     /// For [`What::UpdateAll`]: the fields that change. Their new values come first.
     pub set: &'static [&'static str],
-    /// Scale one Decimal field by the first value, using its current value.
+    /// Scale one Decimal field by the first value, or check its range with `Any`.
     pub scale: bool,
 }
 

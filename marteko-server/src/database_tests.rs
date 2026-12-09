@@ -772,6 +772,7 @@ fn decimal_scale_matches_row_updates() {
     const FILTER: &[Test] = &[Test::Compare(Compare::Is, Side::Field("text"), Side::Given, ColumnKind::Text)];
     const MATCHES: Question = Question { tests: FILTER, ..ALL };
     const SCALE: Question = Question { tests: FILTER, set: &["price"], scale: true, ..Question::new(What::UpdateAll, &PRICES[0]) };
+    const CHECK: Question = Question { what: What::Any, ..SCALE };
 
     #[derive(Debug, PartialEq)]
     struct Price(u64, String, f64);
@@ -796,9 +797,8 @@ fn decimal_scale_matches_row_updates() {
     };
     let sqlite = Temp::file();
     let reference = sqlite.open(&PRICES).unwrap();
-    assert!(reference.supports_decimal_scale());
     seed(&reference);
-    reference.change(&SCALE, &[Value::Real(factor), Value::Text(label.into())]);
+    assert!(reference.try_scale_decimal(&SCALE, &CHECK, &[Value::Real(factor), Value::Text(label.into())]));
     let expected = reference.select::<Price>(&ALL, &[]);
     assert_eq!(expected.iter().map(|row| row.2).collect::<Vec<_>>(), [-3.75, 5.0, 6.0, 0.25]);
 
@@ -815,6 +815,20 @@ fn decimal_scale_matches_row_updates() {
             assert_eq!(db.select::<Price>(&ALL, &[]), expected);
             unit.end(commit);
             assert_eq!(db.select::<Price>(&ALL, &[]), if commit { &expected } else { &before }.as_slice());
+        }
+        #[cfg(feature = "postgres")]
+        if matches!(&temp, Temp::Far(_, crate::sql::Dialect::Postgres)) {
+            let unit = db.begin();
+            db.add(&ADD, &mut Price(0, "extreme".into(), f64::MAX));
+            let values = [Value::Real(2.0), Value::Text(label.into())];
+            assert!(db.try_scale_decimal(&SCALE, &CHECK, &values));
+            let rows = db.select::<Price>(&ALL, &[]);
+            assert_eq!(rows.iter().map(|row| row.2).collect::<Vec<_>>(), [-7.5, 5.0, 12.0, 0.25, f64::MAX]);
+            assert!(!db.try_scale_decimal(&SCALE, &CHECK, &[Value::Real(2.0), Value::Text("extreme".into())]));
+            assert!(!db.try_scale_decimal(&SCALE, &CHECK, &[Value::Real(1e-200), Value::Text(label.into())]));
+            assert_eq!(db.select::<Price>(&ALL, &[]), rows);
+            unit.end(false);
+            assert_eq!(db.select::<Price>(&ALL, &[]), expected);
         }
     }
 }

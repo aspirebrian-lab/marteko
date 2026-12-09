@@ -642,7 +642,9 @@ impl Compiler {
                 let mut scale = Ask { tests: ask.tests.clone(), more: format!("set: &[{field:?}], scale: true, "), values: vec![] };
                 scale.values.push(value("__scale"));
                 scale.values.extend(ask.values.iter().cloned());
-                (factor, self.ask_for("change", "UpdateAll", list, &scale))
+                let update = self.question("UpdateAll", list, &format!("tests: &[{}], {}", scale.tests.join(", "), scale.more));
+                let check = self.question("Any", list, &format!("tests: &[{}], {}", scale.tests.join(", "), scale.more));
+                (factor, format!("self.{DATA}.try_scale_decimal({update}, {check}, &[{}])", scale.values.join(", ")))
             })
         } else {
             None
@@ -670,7 +672,7 @@ impl Compiler {
         );
         Ok(match scale {
             Some((factor, change)) => format!(
-                "{pad}{{ let __scale: f64 = {factor}; if __scale.is_finite() && self.{DATA}.supports_decimal_scale() {{ {change}; }} else {{ {fallback} }} }}\n"
+                "{pad}{{ let __scale: f64 = {factor}; if !{change} {{ {fallback} }} }}\n"
             ),
             None => fallback,
         })
