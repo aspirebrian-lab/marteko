@@ -124,25 +124,25 @@ show
                                     set problem to error
                     paragraph problem
             heading "Events from a part"
-            paragraph "Declare what a part sends. Below use, a when block receives the value and can change what the page keeps."
+            paragraph "The page passes penId to PenPicker. When someone clicks, the part sends that value back as chosen. The when block updates selected on the page."
             section with class "files"
                 code with file "home.mko"
                     page Home
                     Number selected = 0
 
                     show
-                        use PenPicker
+                        use PenPicker with penId 3
                             when chosen Number id
                                 set selected to id
                         paragraph "Selected pen: {selected}"
                 code with file "picker.mko"
-                    part PenPicker
+                    part PenPicker with Number penId
                     sends: Number chosen
 
                     show
-                        button "Choose pen 3"
+                        button "Choose pen {penId}"
                             when clicked
-                                send 3 to chosen
+                                send penId to chosen
             paragraph "Marteko checks the event name and its value type. Each use can have its own handler, or leave the handler out."
             heading "Show code"
             paragraph "This site does that with the word code, and what is below it. Marteko gives it colours, and checks that the example works."
