@@ -8,7 +8,7 @@ Install the Marteko CLI from [Begin here](https://martekolang.com/begin/) to ena
 
 Download [the VSIX](https://github.com/aspirebrian-lab/marteko/releases/download/v0.1.2/marteko-lang-0.1.1.vsix). On Windows, Linux, and macOS, install it with **Extensions → Install from VSIX…**, or run `code --install-extension marteko-lang-0.1.1.vsix`. Open a `.mko` file to get started.
 
-![A Marteko page with syntax highlighting in the Marteko Dark palette](icons/preview.png)
+![A Marteko page with syntax highlighting in the Marteko Dark palette](https://raw.githubusercontent.com/aspirebrian-lab/marteko/main/editors/vscode/icons/preview.png)
 
 ## What it does
 
