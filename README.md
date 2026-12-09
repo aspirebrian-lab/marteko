@@ -1089,6 +1089,22 @@ resource shop 'Microsoft.App/containerApps@2024-03-01' = {
 
 Terraform, Pulumi, Kubernetes, AWS and Google take the same image.
 
+## Scan for secrets
+
+Every push and pull request runs Gitleaks 8.30.0 over the full Git history. CI verifies the
+scanner archive with a pinned SHA-256 checksum, redacts findings, and does not save a report
+or upload an artifact.
+
+To run the same full-history scan locally, install the same
+[Gitleaks release](https://github.com/gitleaks/gitleaks/releases/tag/v8.30.0) and run:
+
+```powershell
+gitleaks git --redact=100 --no-banner --log-opts=--all .
+```
+
+To scan a specific uncommitted file, use
+`gitleaks dir --redact=100 --no-banner path\to\file`.
+
 ## Create an app
 
 Go to the folder where your projects live, **not** inside this one:
