@@ -2,9 +2,16 @@
   "name": "marteko-lang",
   "displayName": "Marteko",
   "description": "The Marteko language: colours, errors while you type, hover, go to definition, completion and snippets.",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "publisher": "marteko",
   "license": "MIT",
+  "icon": "icons/marketplace.png",
+  "homepage": "https://martekolang.com/",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/aspirebrian-lab/marteko.git",
+    "directory": "editors/vscode"
+  },
   "engines": {
     "vscode": "^1.80.0"
   },
@@ -81,7 +88,7 @@
         "marteko.path": {
           "type": "string",
           "default": "marteko",
-          "description": "The `marteko` command. Leave it as `marteko` after `cargo install --path marteko-cli`."
+          "description": "The Marteko CLI command or absolute path. Leave it as `marteko` to find the standard installation automatically."
         },
         "marteko.checkOnType": {
           "type": "boolean",

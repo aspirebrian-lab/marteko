@@ -3,7 +3,9 @@ rem Installs the Marteko extension into VS Code (copies this folder into
 rem %USERPROFILE%\.vscode\extensions). Run it again after changing the extension,
 rem then reload VS Code (Ctrl+Shift+P, "Developer: Reload Window").
 
-set "TARGET=%USERPROFILE%\.vscode\extensions\marteko.marteko-lang-0.1.0"
+for /f %%v in ('powershell -NoProfile -Command "(Get-Content -Raw -LiteralPath '%~dp0package.json' | ConvertFrom-Json).version"') do set "VERSION=%%v"
+if not defined VERSION exit /b 1
+set "TARGET=%USERPROFILE%\.vscode\extensions\marteko.marteko-lang-%VERSION%"
 if exist "%TARGET%" rmdir /s /q "%TARGET%"
 rem The language had another name before.
 set "OLD=%USERPROFILE%\.vscode\extensions\blast.blast-lang-0.1.0"

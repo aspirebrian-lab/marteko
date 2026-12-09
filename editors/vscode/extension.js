@@ -63,12 +63,16 @@ function setting(name) {
   return vscode.workspace.getConfiguration("marteko").get(name);
 }
 
-/// The `marteko` command: the setting, or where `cargo install` puts it when
-/// VS Code's PATH does not have that folder (yet).
+/// Find the CLI even when VS Code started before the installer updated PATH.
 function martekoCommand() {
   const configured = setting("path");
   if (configured !== "marteko") return configured;
   const exe = process.platform === "win32" ? "marteko.exe" : "marteko";
+  const data = process.platform === "win32"
+    ? path.join(process.env.LOCALAPPDATA || path.join(os.homedir(), "AppData", "Local"), "Marteko")
+    : path.join(process.env.XDG_DATA_HOME || path.join(os.homedir(), ".local", "share"), "marteko");
+  const installed = path.join(process.env.MARTEKO_INSTALL_DIR || data, "bin", exe);
+  if (fs.existsSync(installed)) return installed;
   const cargo = path.join(process.env.CARGO_HOME || path.join(os.homedir(), ".cargo"), "bin", exe);
   return fs.existsSync(cargo) ? cargo : "marteko";
 }
@@ -120,13 +124,13 @@ class Server {
       log(`Could not start \`marteko lsp\`: ${e.message}`);
       this.gone(child);
       vscode.window.showWarningMessage(
-        "Marteko: the `marteko` command was not found. Run `cargo install --path marteko-cli` in the Marteko repo, or set `marteko.path`. Then reload the window.",
+        "Marteko: install the CLI from https://martekolang.com/begin/ or set marteko.path. Then reload the window.",
       );
     });
     child.on("exit", (code) => {
       if (this.child !== child) return;
       this.gone(child);
-      log(`\`marteko lsp\` stopped (${code}). An old \`marteko\`? Run \`cargo install --path marteko-cli\`.`);
+      log(`\`marteko lsp\` stopped (${code}). Check for a newer CLI at https://martekolang.com/begin/.`);
       if (this.restarts++ < 5) {
         // With the text that stopped it, it would stop again: wait for the
         // next change, see `open` and `sync`.

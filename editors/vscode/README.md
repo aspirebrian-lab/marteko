@@ -4,12 +4,11 @@ Colours, errors while you type, hover, go to definition, completion and snippets
 
 ## Install
 
-1. Install the `marteko` command, from the root of this repo:
-   `cargo install --path marteko-cli`
-2. Run `editors\vscode\install.cmd` (double-click it, or run it in a terminal).
-3. Reload VS Code: `Ctrl+Shift+P`, then "Developer: Reload Window".
+Install the Marteko CLI from [Begin here](https://martekolang.com/begin/) to enable live diagnostics, hover, and the run commands.
 
-Run `install.cmd` again after changing the extension.
+Download [the VSIX](https://github.com/aspirebrian-lab/marteko/releases/download/v0.1.2/marteko-lang-0.1.1.vsix). On Windows, Linux, and macOS, install it with **Extensions → Install from VSIX…**, or run `code --install-extension marteko-lang-0.1.1.vsix`. Open a `.mko` file to get started.
+
+![A Marteko page with syntax highlighting in the Marteko Dark palette](icons/preview.png)
 
 ## What it does
 
@@ -36,4 +35,4 @@ Settings: `marteko.path` (the `marteko` command) and `marteko.checkOnType`.
 Other editors can use `marteko lsp` too: it speaks the Language Server Protocol over
 stdin and stdout.
 
-After `cargo install --path marteko-cli`, reload the VS Code window to use the new `marteko`.
+After updating the CLI, reload the VS Code window.
