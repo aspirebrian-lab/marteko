@@ -9,4 +9,5 @@ show
                 link "Docs" to Values
                 link "Examples" to Examples
                 link "Speed" to Speed
+                link "Releases" to Releases
                 link "GitHub" with href "https://github.com/aspirebrian-lab/marteko"

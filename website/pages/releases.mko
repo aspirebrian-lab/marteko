@@ -1,0 +1,33 @@
+page Releases at "/releases"
+about "Release notes for the Marteko language, its tools and MartekoDB."
+
+show
+    use Top
+    section with class "wide docs"
+        use Menu
+        article
+            title "Release notes"
+            heading "Marteko 0.1.2"
+            paragraph "December 9, 2026 · First public preview"
+            paragraph with class "download-links"
+                link "Install Marteko" to Begin with class "go"
+                link "GitHub release" with href "https://github.com/aspirebrian-lab/marteko/releases/tag/v0.1.2", class "go download-secondary"
+            subheading "Install and start a project"
+            paragraph "One command installs the CLI and SDK on Windows, Linux or macOS and sets up Rust if needed. The release checks ran marteko new and marteko dev on all five build targets."
+            link "ASP-15 · Installer bundles" with href "https://linear.app/aspirebrian-lab/issue/ASP-15/install-marteko-without-rust-and-without-the-code"
+            subheading "Pages, parts and charts"
+            paragraph "Pages accept typed values in their addresses. A part can send a typed event to its parent. Line and bar charts follow their data, and development reloads keep compatible page values. Production builds include routing settings for Azure Static Web Apps."
+            link "Pages and parts guide" to PagesAndParts
+            subheading "Queries and MartekoDB"
+            paragraph "Queries support group by and sum of. MartekoDB stores data on disk with an in-memory cache and can run as a separate server. The CLI supports backups, restore, a local data browser, and JSON or CSV import and export."
+            link "ASP-25 · Data tools" with href "https://linear.app/aspirebrian-lab/issue/ASP-25/martekodb-backups-export-and-a-way-to-look-at-your-data"
+            heading "VS Code extension 0.1.3"
+            paragraph "The extension is versioned separately. It adds syntax highlighting, live diagnostics, completion and muted indentation guides in the Marteko Dark theme."
+            link "Marteko in the VS Code Marketplace" with href "https://marketplace.visualstudio.com/items?itemName=marteko.marteko-lang"
+            heading "Unreleased"
+            paragraph "Builds from source can render completed OpenUI responses using registered Marteko parts. The demo shows a summary, chart or list using sample data in the browser."
+            link "Try the OpenUI chat demo" with href "/docs/pages/#openui"
+            heading "Validation still open"
+            paragraph "MartekoDB was tested on Azure Container Apps with managed identity, including a scheduled Blob backup and local restore. Full Azure validation of the example API with Key Vault and Azure SQL, and live SQL Server aggregation tests, are still open."
+            link "ASP-19 · Azure validation" with href "https://linear.app/aspirebrian-lab/issue/ASP-19/try-servers-and-databases-on-the-real-azure"
+    use Foot
