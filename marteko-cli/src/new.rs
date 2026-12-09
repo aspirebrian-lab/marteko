@@ -4,11 +4,21 @@ use std::path::{Path, PathBuf};
 
 /// Where the Marteko framework lives. Apps depend on it by path, because it is
 /// not published on crates.io (yet).
-pub fn framework_path() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR"))
+pub fn framework_path() -> Result<PathBuf, String> {
+    if let Some(bundled) = std::env::current_exe().ok().and_then(|exe| {
+        Some(exe.parent()?.parent()?.join("sdk").join("marteko"))
+    }).filter(|path| path.join("Cargo.toml").is_file()) {
+        return Ok(bundled);
+    }
+    let checkout = Path::new(env!("CARGO_MANIFEST_DIR"))
         .parent()
         .expect("marteko-cli is inside the Marteko folder")
-        .join("marteko")
+        .join("marteko");
+    if checkout.join("Cargo.toml").is_file() {
+        Ok(checkout)
+    } else {
+        Err("The Marteko framework is missing. Reinstall Marteko from https://martekolang.com/begin/.".into())
+    }
 }
 
 /// `marteko new <name>`: a Marteko app. With `rust`: an app written in Rust.
@@ -33,10 +43,9 @@ pub fn run(name: &str, rust: bool) -> Result<(), String> {
     }
 
     let ident = name.replace('-', "_");
-    let framework = framework_path();
     let files: Vec<(&str, String)> = if rust {
         vec![
-            ("Cargo.toml", cargo_toml(name, &framework)),
+            ("Cargo.toml", cargo_toml(name, &crate::config::cargo_path(&framework_path()?)?)),
             ("Marteko.toml", MARTEKO_TOML.to_string()),
             ("src/lib.rs", LIB_RS.replace("{name}", name)),
             ("tests/app.rs", TEST_RS.replace("{ident}", &ident)),
@@ -72,7 +81,7 @@ pub fn run(name: &str, rust: bool) -> Result<(), String> {
     Ok(())
 }
 
-fn cargo_toml(name: &str, framework: &Path) -> String {
+fn cargo_toml(name: &str, framework: &str) -> String {
     format!(
         r#"[package]
 name = "{name}"
@@ -84,7 +93,7 @@ edition = "2024"
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
-marteko = {{ path = '{framework}' }}
+marteko = {{ path = {framework} }}
 
 # This app is its own project, not part of another workspace.
 [workspace]
@@ -96,8 +105,7 @@ lto = true
 codegen-units = 1
 panic = "abort"
 strip = true
-"#,
-        framework = framework.display()
+"#
     )
 }
 

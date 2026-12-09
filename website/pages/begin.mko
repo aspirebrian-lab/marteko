@@ -7,11 +7,13 @@ show
         use Menu
         article
             title "Begin here"
-            paragraph "You need Rust, and the Marteko tools. Then you can make a program or a page." with class "lead"
+            paragraph "Install Marteko with one command, then make a program or a page." with class "lead"
             heading "Install it"
-            paragraph "First get Rust from rustup.rs. Then get Marteko, and install its command:"
-            pre "git clone https://github.com/aspirebrian-lab/marteko\ncd marteko\ncargo install --path marteko-cli" with class "mk-code", tabindex "0"
-            paragraph "Now the command marteko works in every terminal. mko is the same, with less to type."
+            subheading "Windows (PowerShell)"
+            pre "& ([scriptblock]::Create((irm https://raw.githubusercontent.com/aspirebrian-lab/marteko/main/scripts/install.ps1)))" with class "mk-code", tabindex "0"
+            subheading "Linux and macOS"
+            pre "curl -fsSL https://raw.githubusercontent.com/aspirebrian-lab/marteko/main/scripts/install.sh | sh" with class "mk-code", tabindex "0"
+            paragraph "The installer sets up Rust if needed. Open a new terminal when it finishes. You can type marteko or the shorter mko."
             heading "Your first program"
             paragraph "Make a file with the name hello.mko:"
             code with file "hello.mko"
@@ -24,7 +26,8 @@ show
             pre "marteko new my-app\ncd my-app\nmarteko dev" with class "mk-code", tabindex "0"
             paragraph "Open localhost:3000. Change app.mko and save: the page in your browser follows by itself. When there is a mistake, you see it there too."
             heading "Your editor"
-            paragraph "There is an extension for VS Code, with colours, mistakes while you type, and what every name means. Install it with editors\\vscode\\install.cmd, and reload VS Code."
+            paragraph "The VS Code extension gives you colours, errors as you type, and information about names."
+            link "VS Code extension and installation instructions" with href "https://github.com/aspirebrian-lab/marteko/tree/main/editors/vscode"
             heading "Four rules to know"
             list
                 item "A block is what is indented below a line, with 4 spaces. There are no braces."

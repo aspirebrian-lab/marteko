@@ -384,7 +384,7 @@ pub fn make_project(
         "[package]\nname = \"marteko-{crate_name}\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[workspace]\n"
     );
     if compiled.server || compiled.page {
-        let framework = crate::new::framework_path();
+        let framework = crate::new::framework_path()?;
         let server = framework.with_file_name("marteko-server");
         let server = if compiled.server {
             // An image can go anywhere. At home, only who asks for it has to wait for it.
@@ -403,18 +403,18 @@ pub fn make_project(
             ];
             let features: Vec<&str> = features.iter().filter(|(_, on)| *on).map(|(f, _)| *f).collect();
             let screen = if suffix == DATA {
-                format!("martekodb = {{ path = '{}', default-features = false, features = [\"screen\"] }}\n", framework.with_file_name("martekodb").display())
+                format!("martekodb = {{ path = {}, default-features = false, features = [\"screen\"] }}\n", crate::config::cargo_path(&framework.with_file_name("martekodb"))?)
             } else {
                 String::new()
             };
-            format!("marteko-server = {{ path = '{}', features = {features:?} }}\n{screen}", server.display())
+            format!("marteko-server = {{ path = {}, features = {features:?} }}\n{screen}", crate::config::cargo_path(&server)?)
         } else {
             String::new()
         };
         // The parts that never change are made fast once.
         manifest.push_str(&format!(
-            "\n[dependencies]\nmarteko = {{ path = '{}' }}\n{server}\n[profile.dev.package.\"*\"]\nopt-level = 3\n",
-            framework.display()
+            "\n[dependencies]\nmarteko = {{ path = {} }}\n{server}\n[profile.dev.package.\"*\"]\nopt-level = 3\n",
+            crate::config::cargo_path(&framework)?
         ));
     }
     // `marteko publish` makes it as fast as it can be. A number that does not fit still stops
@@ -499,7 +499,7 @@ edition = "2024"
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
-marteko = {{ path = '{framework}' }}
+marteko = {{ path = {framework} }}
 
 [workspace]
 
@@ -511,7 +511,7 @@ panic = "abort"
 strip = true
 "#,
         name = config.lib_name.replace('_', "-"),
-        framework = crate::new::framework_path().display()
+        framework = crate::config::cargo_path(&crate::new::framework_path()?)?
     );
     write_if_changed(&dir.join("Cargo.toml"), &manifest)?;
     write_if_changed(&dir.join("src").join("lib.rs"), &compiled.rust)?;

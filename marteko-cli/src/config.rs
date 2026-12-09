@@ -2,6 +2,12 @@
 
 use std::path::{Path, PathBuf};
 
+/// A Cargo manifest path as a TOML basic string, including the quotes.
+pub fn cargo_path(path: &Path) -> Result<String, String> {
+    let path = path.to_str().ok_or_else(|| format!("Cargo needs a Unicode path: {}", path.display()))?;
+    Ok(marteko::json::Json::from(path).to_string())
+}
+
 pub struct Config {
     /// The app folder.
     pub root: PathBuf,

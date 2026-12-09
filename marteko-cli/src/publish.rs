@@ -29,7 +29,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
 
     let processor = if arm { ARM } else { X64 };
     if path == OWN && !Path::new(path).exists() {
-        let root = crate::new::framework_path().with_file_name(OWN);
+        let root = crate::new::framework_path()?.with_file_name(OWN);
         let target = root.with_file_name("target");
         let program = linux::build(&root, OWN, "server", &target, processor)?;
         let made = Made { program: &program, short: OWN, server: true, dist: Path::new("dist"), work: &target };

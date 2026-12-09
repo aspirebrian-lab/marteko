@@ -1,0 +1,56 @@
+name: Release installers
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: read
+
+jobs:
+  bundle:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: windows-2022, platform: windows, arch: x64, rustflags: "-C target-feature=+crt-static" }
+          - { runner: ubuntu-22.04, platform: linux, arch: x64 }
+          - { runner: ubuntu-22.04-arm, platform: linux, arch: arm64 }
+          - { runner: macos-15-intel, platform: macos, arch: x64 }
+          - { runner: macos-15, platform: macos, arch: arm64 }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: rustup update stable --no-self-update
+      - run: rustup default stable
+      - run: cargo build --locked --release -p marteko-cli --bins
+        env:
+          RUSTFLAGS: ${{ matrix.rustflags }}
+      - shell: bash
+        run: python scripts/bundle.py ${{ matrix.platform }} ${{ matrix.arch }} "$GITHUB_REF_NAME"
+      - run: python scripts/check_install.py "${{ github.workspace }}/target/release-bundles"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: marteko-${{ matrix.platform }}-${{ matrix.arch }}
+          path: target/release-bundles/*
+          if-no-files-found: error
+
+  publish:
+    needs: bundle
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: downloads
+          merge-multiple: true
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: gh release create "$GITHUB_REF_NAME" downloads/* --verify-tag --generate-notes

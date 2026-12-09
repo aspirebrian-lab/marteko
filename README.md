@@ -153,13 +153,34 @@ again: `cargo run -p marteko-bench --release --bin marteko-bench-server`.
 
 ## Install the command line tool (once)
 
-You need [Rust](https://rustup.rs). From this folder:
+On Windows, run in PowerShell:
+
+```powershell
+& ([scriptblock]::Create((irm https://raw.githubusercontent.com/aspirebrian-lab/marteko/main/scripts/install.ps1)))
+```
+
+On Linux or macOS:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/aspirebrian-lab/marteko/main/scripts/install.sh | sh
+```
+
+The installer downloads the CLI and the SDK. It sets up a minimal Rust
+toolchain if needed and adds the WebAssembly target. Open a new terminal,
+run `marteko new my-app`, then run `marteko dev` from that folder. Repeat
+the same install command to update. [Release downloads](https://github.com/aspirebrian-lab/marteko/releases/latest)
+
+The Linux and macOS bundles support x64 and ARM64. The Windows bundle is
+x64 and uses emulation on Windows ARM64. Builds of native programs may also
+need your platform's linker or C toolchain.
+
+To build the CLI from a checkout with Rust already installed:
 
 ```powershell
 cargo install --path marteko-cli
 ```
 
-`marteko` is now available in every terminal. Run it again after updating Marteko.
+`mko` is a short name for `marteko`.
 
 ## The Marteko language
 
