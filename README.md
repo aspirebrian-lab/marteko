@@ -55,10 +55,10 @@ cd examples\chat; marteko dev          # the chat, on :3000
 ## Benchmarks
 
 The same server twice: in Marteko, and as a .NET 10 minimal API with Entity Framework Core.
-Measured on 8 December 2026, on one computer with 20 threads (Intel i5-13600KF). The visitors run on
+Measured on one computer with 20 threads (Intel i5-13600KF). The visitors run on
 it too, so they use a large part of it. These are the best of 3 rounds.
 
-### Windows 11
+### Windows 11 · December 9, 2026
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="benchmarks/graphs/speed-dark.svg">
@@ -74,18 +74,16 @@ Requests per second, with SQLite as the database:
 
 | Task | 1 visitor: Marteko | .NET | 64 visitors: Marteko | .NET | 512 visitors: Marteko | .NET |
 | --- | --- | --- | --- | --- | --- | --- |
-| One word | 43,474 | 29,260 | 353,835 | 300,396 | 289,243 | 284,840 |
-| 100 items as JSON | 27,382 | 19,881 | 259,119 | 198,302 | 233,274 | 193,296 |
-| Receive and check JSON | 39,434 | 26,097 | 335,891 | 280,572 | 296,063 | 275,412 |
-| Read from the database | 35,473 | 12,453 | 314,106 | 84,573 | 286,094 | 83,222 |
-| Store in the database | 13,410 | 5,702 | 18,675 | 8,582 | 18,375 | 9,586 |
-| Ask another server | 17,614 | 11,816 | 155,635 | 130,272 | 147,730 | 130,406 |
+| One word | 43,841 | 29,730 | 348,710 | 287,948 | 284,814 | 267,867 |
+| 100 items as JSON | 28,502 | 19,783 | 261,720 | 205,118 | 226,758 | 182,388 |
+| Receive and check JSON | 40,992 | 26,089 | 350,842 | 287,612 | 281,528 | 265,987 |
+| Read from the database | 36,500 | 12,493 | 320,272 | 83,499 | 268,807 | 83,003 |
+| Store in the database | 13,856 | 6,114 | 18,796 | 7,366 | 18,467 | 8,995 |
+| Ask another server | 18,736 | 12,252 | 156,582 | 125,901 | 141,161 | 121,723 |
 
-- **Marteko is ahead on every task in the graphs.** With 512 visitors, one word is level (1.02x).
-- **The database is 1.9 to 3.7x faster**: SQLite, against Entity Framework Core.
-- **It starts in 33 ms** and .NET in 740 ms. It uses 77 MB with 512 visitors, and .NET 294 MB.
-- With 512 visitors who ask another server, one of them waited 0.7 seconds in Marteko, and 45 ms
-  in .NET. Why is not known yet.
+- At 512 visitors, Marteko handled 3.24x as many single-record reads and 2.05x as many writes per second as .NET with SQLite.
+- Marteko started in 36 ms and used 81 MB at 512 visitors. .NET started in 598 ms and used 254 MB.
+- The longest request that called another server took 1.23 seconds in Marteko at 512 visitors.
 
 ### Linux
 
@@ -489,22 +487,21 @@ database ShopData
 ```
 
 What is used often is in the memory of your server, so mostly it asks nobody. In a folder, the
-rest is on the disk. Every change goes to the end of a log. With 64 visitors (Windows, 8 December
+rest is on the disk. Every change goes to the end of a log. With 64 visitors (Windows, 9 December
 2026):
 
 | Answers each second | MartekoDB | SQLite in Marteko |
 | --- | --- | --- |
-| Find one note | 351,124 | 314,106 |
-| The last 20 of a shelf | 322,670 | 216,093 |
-| Store a note | 254,231 | 18,675 |
+| Find one note | 356,016 | 320,272 |
+| The last 20 of a shelf | 300,796 | 224,406 |
+| Store a note | 248,805 | 18,796 |
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="benchmarks/graphs/martekodb-dark.svg">
   <img alt="Three line graphs with requests per second for 1 to 512 visitors, MartekoDB and SQLite, both in Marteko" src="benchmarks/graphs/martekodb-light.svg">
 </picture>
 
-These are from just before the data went to the disk. A short run after that gave 336,019,
-320,842 and 227,022, and the server used 33 MB of memory instead of 1,602 MB.
+These results use the disk-backed version of MartekoDB.
 
 With only `marteko`, it is the folder `ShopData.data`, in the folder `MARTEKO_DATA` or where the server
 starts:

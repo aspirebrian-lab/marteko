@@ -111,6 +111,17 @@ fn databases(from: &Path, into: &Path, web: &mut WebCharts) -> Result<(), String
         both_looks(&rows, into, "databases", "Windows: requests per second. Higher is better", SERVERS, &panels)?;
         web_group(web, &rows, "databases", "Requests per second", SERVERS, &panels);
     }
+    let panels: [Panel; 3] =
+        [("Find one note", "db one", &speed), ("The last 20 of a shelf", "db 20", &speed), ("Store a note", "db store", &speed)];
+    if let Some(mut remote) = read(&from.join("results-marteko-server.csv")) {
+        let names = ["Marteko with MartekoDB server", ".NET with SQLite"];
+        for row in &mut remote {
+            if let Some(index) = SERVERS.iter().position(|name| *name == row.server) {
+                row.server = names[index].to_owned();
+            }
+        }
+        web_group(web, &remote, "martekodb-server", "Requests per second", names, &panels);
+    }
     // Both are Marteko here: only the database is different.
     let mut own = Vec::new();
     for (kind, name) in [("-marteko", "MartekoDB"), ("", "SQLite")] {
@@ -118,8 +129,6 @@ fn databases(from: &Path, into: &Path, web: &mut WebCharts) -> Result<(), String
         own.extend(rows.map(|r| Row { task: r.task.replace(kind, ""), server: name.to_string(), ..r }));
     }
     if own.iter().any(|r| r.server == "MartekoDB") {
-        let panels: [Panel; 3] =
-            [("Find one note", "db one", &speed), ("The last 20 of a shelf", "db 20", &speed), ("Store a note", "db store", &speed)];
         let title = "Windows: requests per second, both in Marteko. Higher is better";
         both_looks(&own, into, "martekodb", title, ["MartekoDB", "SQLite"], &panels)?;
         // The MartekoDB docs page also uses the picture.

@@ -45,8 +45,8 @@ show
                 item "Every change goes to the end of a log. An answer is stored as a whole, or not at all."
                 item "In a folder, all data is on the disk. Ten million notes, 708 MB, worked with 104 MB of memory."
             heading "How fast it is"
-            paragraph "Against SQLite, and both servers are in Marteko. With 64 visitors, storing is 14 times faster. Finding one is about level. Measured with a folder on disk, on 8 December 2026, just before the data itself went to the disk. A short run after that was 1 to 11% slower with 64 visitors, with far less memory."
-            use Graph with name "martekodb", tall "342", says "Three line graphs with requests per second for 1 to 512 visitors on Windows. With 64 visitors, MartekoDB finds one note 351,124 times each second, and SQLite 314,106. MartekoDB stores 254,231 notes each second, and SQLite 18,675."
+            paragraph "Embedded MartekoDB and SQLite, both using the Marteko server. Measured on Windows on December 9, 2026, with disk-backed storage."
+            use Graph with name "martekodb", tall "342", says "Three line graphs with requests per second for 1 to 512 visitors. At 64 visitors, MartekoDB reads 356,016 notes per second and SQLite reads 320,272. MartekoDB writes 248,805 notes per second and SQLite writes 18,796."
             link "All measurements" to Speed
             heading "In a folder"
             list
