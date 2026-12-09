@@ -1,0 +1,27 @@
+.board {
+  max-width: 56rem;
+  margin: 0 auto;
+  padding: clamp(1.25rem, 5vw, 4rem);
+}
+
+.create {
+  display: grid;
+  gap: .75rem;
+  max-width: 24rem;
+  margin-block: 1.5rem;
+}
+
+.projects {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+  gap: 1rem;
+  padding: 0;
+  list-style: none;
+}
+
+.projects li {
+  border: 1px solid currentColor;
+  border-radius: .75rem;
+  padding: 1rem;
+  overflow-wrap: anywhere;
+}

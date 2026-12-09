@@ -1,0 +1,18 @@
+architecture Clean
+project Domain at "domain" as domain
+project Application at "application" as application
+project Infrastructure at "infrastructure" as infrastructure
+project Presentation at "presentation" as presentation
+project Startup at "startup" as startup
+
+reference Application to Domain
+reference Infrastructure to Domain
+reference Presentation to Domain
+reference Presentation to Application
+reference Startup to Domain
+reference Startup to Infrastructure
+
+export Domain BoardProject
+export Domain ProjectStore
+export Application CreateProject
+export Infrastructure SqliteProjects

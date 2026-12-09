@@ -1,0 +1,36 @@
+page Home at "/"
+
+type BoardProject
+    Id id
+    Text name
+
+List of BoardProject projects = load "/api/projects"
+Text draft = ""
+Text problem = ""
+
+show
+    main with class "board"
+        title "%APP%"
+        heading "Projects"
+        form with class "create"
+            when sent
+                post draft to "/api/projects"
+                    if it works
+                        set draft to ""
+                        set problem to ""
+                        reload projects
+                    if it fails
+                        set problem to error
+            label "Project name" with for "project-name"
+            input draft with id "project-name", placeholder "Website redesign", maxlength "80"
+            button "Add project" with style primary
+                disabled when draft is empty
+        if problem is not empty
+            paragraph problem with role "alert"
+        if projects has no items
+            paragraph "Your projects will appear here."
+        else
+            list with class "projects"
+                for each BoardProject project in projects
+                    item
+                        bold name of project

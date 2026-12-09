@@ -1,0 +1,17 @@
+database ProjectData
+    List of BoardProject projects
+
+class SqliteProjects
+acts as: ProjectStore
+uses: ProjectData
+
+function list_projects
+returns: List of BoardProject
+    return projects
+
+function save_project
+input: Text name
+returns: BoardProject
+    BoardProject project = new BoardProject with name name
+    add project to projects
+    return project

@@ -1,0 +1,14 @@
+test "a saved project appears in the list"
+uses: ProjectStore store
+    act
+        BoardProject saved = run CreateProject with "Launch"
+    assert
+        id of saved is 1
+        in store list_projects contains saved
+
+test "an empty name does not save a project"
+uses: ProjectStore store
+    act
+        run CreateProject with ""
+    assert
+        it fails with "Enter a project name."

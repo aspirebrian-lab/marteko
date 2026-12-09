@@ -1,0 +1,11 @@
+type BoardProject
+    Id id
+    Text name
+
+contract ProjectStore
+function list_projects
+returns: List of BoardProject
+
+function save_project
+input: Text name
+returns: BoardProject

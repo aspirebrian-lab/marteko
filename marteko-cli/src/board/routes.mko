@@ -1,0 +1,10 @@
+answer load "/api/projects"
+uses: ProjectStore store
+returns: List of BoardProject
+    return in store list_projects
+
+answer post "/api/projects"
+input: Text name
+returns: BoardProject
+can fail
+    return run CreateProject with name

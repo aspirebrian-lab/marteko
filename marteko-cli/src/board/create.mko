@@ -1,0 +1,8 @@
+action CreateProject
+input: Text name
+uses: ProjectStore store
+returns: BoardProject
+can fail
+    if name is empty
+        fail "Enter a project name."
+    return in store save_project with name

@@ -36,6 +36,7 @@ Marteko: a readable language and a fast frontend framework
 Usage:
   marteko new <name>    Create a new app in the folder <name>, written in Marteko
   marteko new <name> --rust   The same, written in Rust
+  marteko new <name> --board  A full-stack project board written in Marteko
   marteko dev           Build the app, serve it, and reload on every change
   marteko build         Build an optimised version into dist/
 
@@ -66,8 +67,10 @@ pub fn main() -> ExitCode {
     let result = match args.first().map(String::as_str) {
         Some("new") => {
             let rust = args.iter().any(|a| a == "--rust");
+            let board = args.iter().any(|a| a == "--board");
             match args.iter().skip(1).find(|a| !a.starts_with("--")) {
-                Some(name) => new::run(name, rust),
+                Some(_) if rust && board => Err("Choose one starter: --rust or --board".into()),
+                Some(name) => new::run(name, rust, board),
                 None => Err("Give the app a name: marteko new my-app".into()),
             }
         }

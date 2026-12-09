@@ -22,7 +22,7 @@ pub fn framework_path() -> Result<PathBuf, String> {
 }
 
 /// `marteko new <name>`: a Marteko app. With `rust`: an app written in Rust.
-pub fn run(name: &str, rust: bool) -> Result<(), String> {
+pub fn run(name: &str, rust: bool, board: bool) -> Result<(), String> {
     let valid = !name.is_empty()
         && name
             .chars()
@@ -54,6 +54,8 @@ pub fn run(name: &str, rust: bool) -> Result<(), String> {
             ("README.md", README_MD.replace("{name}", name)),
             (".gitignore", "target/\ndist/\n".to_string()),
         ]
+    } else if board {
+        board_files(name)
     } else {
         vec![
             ("Marteko.toml", MARTEKO_TOML.to_string()),
@@ -77,8 +79,31 @@ pub fn run(name: &str, rust: bool) -> Result<(), String> {
     }
     println!("\n  Next:");
     println!("    cd {name}");
+    if board {
+        println!("    marteko run server/startup/app.mko");
+        println!("    In another terminal, from {name}/:");
+    }
     println!("    marteko dev\n");
     Ok(())
+}
+
+fn board_files(name: &str) -> Vec<(&'static str, String)> {
+    vec![
+        ("Marteko.toml", MARTEKO_TOML.to_string()),
+        ("app.mko", include_str!("board/app.mko").replace("%APP%", name)),
+        ("public/index.html", INDEX_HTML.replace("{name}", name)),
+        ("public/styles.css", include_str!("board/styles.css").to_string()),
+        ("README.md", include_str!("board/README.md").replace("%APP%", name)),
+        (".gitignore", ".marteko/\ndist/\napp.local.settings\n*.db\n*.db-*\n".to_string()),
+        ("server/Marteko.toml", "start = \"startup/app.mko\"\n".to_string()),
+        ("server/architecture.mko", include_str!("board/architecture.mko").to_string()),
+        ("server/startup/app.mko", include_str!("board/server.mko").to_string()),
+        ("server/domain/project.mko", include_str!("board/domain.mko").to_string()),
+        ("server/application/create.mko", include_str!("board/create.mko").to_string()),
+        ("server/application/create.test.mko", include_str!("board/create.test.mko").to_string()),
+        ("server/infrastructure/store.mko", include_str!("board/store.mko").to_string()),
+        ("server/presentation/routes.mko", include_str!("board/routes.mko").to_string()),
+    ]
 }
 
 fn cargo_toml(name: &str, framework: &str) -> String {
