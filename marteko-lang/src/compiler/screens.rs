@@ -191,6 +191,7 @@ fn show_name(name: &str) -> String {
 impl Compiler {
     pub(super) fn learn_screens(&mut self, programs: &[(String, Program)]) -> Result<(), Error> {
         for (file, p) in programs {
+            self.file.clone_from(file);
             let Some((name, _)) = p.screen() else { continue };
             let inputs = self.fields(&p.screen_inputs, "input").map_err(|e| e.in_file(file))?;
             if p.page.is_some() {
@@ -309,6 +310,7 @@ impl Compiler {
 
     /// `link "Next" to Queries`: its address, and a mark when you are there.
     pub(super) fn link_to(&mut self, code: String, tag: &str, page: &str, tok: &Token, props: &[Prop]) -> Result<String, Error> {
+        self.access(page, tok)?;
         if tag != "a" {
             return Err(tok_err(tok, "only a `link` can go to a page").help(format!("write `link \"...\" to {page}`")));
         }
@@ -356,6 +358,7 @@ impl Compiler {
     pub(super) fn openui(&mut self, source: &Expr, parts: &[(String, Token)]) -> Result<String, Error> {
         let mut arms = Vec::new();
         for (index, (part, at)) in parts.iter().enumerate() {
+            self.access(part, at)?;
             let Some(screen) = self.screens.get(part).filter(|screen| screen.part) else {
                 return Err(self.unknown_screen(part, at, true));
             };
@@ -400,6 +403,7 @@ impl Compiler {
 
     /// `use Example with name "Lists"`. What it gets stays the same as what was given.
     pub(super) fn use_part(&mut self, part: &str, tok: &Token, given: &[(String, Token, Expr)], handlers: &[PartHandler]) -> Result<String, Error> {
+        self.access(part, tok)?;
         let Some(screen) = self.screens.get(part).filter(|s| s.part) else {
             return Err(self.unknown_screen(part, tok, true));
         };

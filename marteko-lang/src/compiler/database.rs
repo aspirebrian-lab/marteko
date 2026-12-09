@@ -55,6 +55,7 @@ impl Compiler {
         let files = programs.iter().enumerate();
         let mut all = files.flat_map(|(i, (file, p))| p.databases.iter().map(move |d| (i, file, d)));
         if let Some((i, file, def)) = all.next() {
+            self.file.clone_from(file);
             self.learn_lists(def, i, programs).map_err(|e| e.in_file(file))?;
         }
         self.check_place(programs)?;
@@ -64,6 +65,7 @@ impl Compiler {
                 .in_file(file));
         }
         for (file, p) in programs {
+            self.file.clone_from(file);
             let tests = p.tests.iter().map(|t| &t.function);
             let blocks = actions::functions(p).chain(tests).map(|f| &f.data);
             for used in blocks.chain(p.classes.iter().map(|d| &d.data)) {
@@ -103,6 +105,9 @@ impl Compiler {
     fn check_data(&self, used: &[(String, Token)]) -> Result<(), Error> {
         for (i, (name, tok)) in used.iter().enumerate() {
             let db = self.database.as_ref().map(|d| d.name.as_str());
+            if db == Some(name) {
+                self.access(name, tok)?;
+            }
             if db != Some(name) {
                 if let Some(e) = self.settings_without_name(name, tok) {
                     return Err(e);

@@ -12,6 +12,7 @@
 //! - `error.rs`: errors with the line, a marker, and a suggestion
 
 pub mod analysis;
+mod architecture;
 pub mod colours;
 pub mod compiler;
 pub mod error;

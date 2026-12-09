@@ -553,6 +553,25 @@ mod tests {
     }
 
     #[test]
+    fn project_boundaries_with_unsaved_rules() {
+        let manifest = "architecture Clean\nproject Domain at \"domain\" as domain\nproject Startup at \"startup\" as startup\nreference Startup to Domain\nexport Domain Price\n";
+        let start = "Price value = new Price with cents 3\nprint cents of value\n";
+        let mut editor = Editor::new("architecture", &[
+            ("Marteko.toml", "start = \"startup/app.mko\""),
+            ("architecture.mko", manifest),
+            ("startup/app.mko", start),
+            ("domain/price.mko", "type Price\n    Number cents\n"),
+        ]);
+        assert!(editor.change("startup/app.mko", start).is_empty());
+        let private = manifest.replace("export Domain Price\n", "");
+        assert_eq!(
+            editor.change("architecture.mko", &private),
+            ["startup/app.mko: 0:0-5 Domain does not export `Price`"]
+        );
+        assert!(editor.change("architecture.mko", manifest).is_empty());
+    }
+
+    #[test]
     fn settings() {
         let app = "server Shop\nanswer load \"/x\"\nuses: Mail mail\nreturns: Text\n    return url of mail\n";
         let good = "environments: dev, prd\nsettings Mail\n    Text url = \"a\"\n";

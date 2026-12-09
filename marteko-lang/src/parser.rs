@@ -315,6 +315,7 @@ pub struct ClassDef {
 
 #[derive(Clone, Debug, Default)]
 pub struct Program {
+    pub(crate) architecture: Option<crate::architecture::Architecture>,
     pub types: Vec<TypeDef>,
     pub choices: Vec<ChoiceDef>,
     pub classes: Vec<ClassDef>,

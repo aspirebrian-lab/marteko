@@ -130,6 +130,7 @@ impl Compiler {
             }
         }
         for (file, p) in programs {
+            self.file.clone_from(file);
             let live = p.answers.iter().flat_map(|a| &a.live);
             for l in p.listeners.iter().chain(live) {
                 self.learn_listener(l).map_err(|e| e.in_file(file))?;
@@ -153,6 +154,7 @@ impl Compiler {
     }
 
     fn learn_listener(&mut self, l: &Listener) -> Result<(), Error> {
+        self.access(&l.event, &l.tok)?;
         match self.events.get_mut(&l.event) {
             Some(blocks) => {
                 blocks.push(l.function.name.clone());
@@ -280,6 +282,7 @@ impl Compiler {
         want: Option<&Type>,
     ) -> Result<(String, Type), Error> {
         self.in_server(&expr.tok, "run")?;
+        self.access(name, &expr.tok)?;
         let methods = &self.classes[SERVER].methods;
         if !methods.contains_key(&format!("{ACTION}{name}")) {
             let e = err(expr, format!("there is no action `{name}`"));
@@ -301,6 +304,7 @@ impl Compiler {
         depth: usize,
     ) -> Result<String, Error> {
         self.in_server(tok, "announce")?;
+        self.access(event, tok)?;
         if !self.events.contains_key(event) {
             return Err(self.not_an_event(event, &value.tok));
         }

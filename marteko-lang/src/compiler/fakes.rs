@@ -46,6 +46,7 @@ impl Compiler {
     /// Checks every `fake` line, and learns which contracts have one.
     pub(super) fn learn_fakes(&mut self, programs: &[(String, Program)]) -> Result<(), Error> {
         for (file, p) in programs {
+            self.file.clone_from(file);
             for fake in fakes(p) {
                 self.check_fake(fake, programs).map_err(|e| e.in_file(file))?;
                 if self.testing {
@@ -58,6 +59,7 @@ impl Compiler {
 
     fn check_fake(&self, fake: &Fake, programs: &[(String, Program)]) -> Result<(), Error> {
         let name = &fake.contract;
+        self.access(name, &fake.tok)?;
         if !self.server_mode {
             return Err(tok_err(&fake.tok, "only a server has services to fake")
                 .help("make what you need with `new`"));

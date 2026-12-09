@@ -112,7 +112,15 @@ fn compile(path: &str) -> Result<marteko_lang::compiler::Compiled, String> {
     if !path.ends_with(".mko") {
         return Err(format!("`{path}` is not a .mko file"));
     }
-    let files = read_files(Path::new(path))?;
+    let path = Path::new(path);
+    let folder = program_folder(path);
+    let start = if folder.join("architecture.mko").is_file() {
+        app_start(folder, &|p| std::fs::read_to_string(p))
+            .ok_or_else(|| "Set start in Marteko.toml for this architecture.".to_string())?
+    } else {
+        path.to_path_buf()
+    };
+    let files = read_files(&start)?;
     marteko_lang::compile_app(&files).map_err(|e| show(&e, &files))
 }
 

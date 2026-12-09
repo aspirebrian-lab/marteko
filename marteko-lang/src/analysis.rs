@@ -83,7 +83,12 @@ pub(crate) fn read(files: &[(String, String)]) -> Result<Read, Error> {
     let mut programs = Vec::new();
     for (name, source) in files {
         let lines = lexer::lex(source).map_err(|e| e.in_file(name))?;
-        let program = if parser::is_settings(name) {
+        let program = if name == crate::architecture::FILE {
+            crate::architecture::Architecture::parse(&lines).map(|architecture| Program {
+                architecture: Some(architecture),
+                ..Program::default()
+            })
+        } else if parser::is_settings(name) {
             parser::parse_settings(name, &lines)
         } else {
             parser::parse(&lines)

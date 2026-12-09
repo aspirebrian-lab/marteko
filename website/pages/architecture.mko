@@ -1,0 +1,46 @@
+page ProjectArchitecture at "/docs/architecture"
+about "Keep local projects separate with compiler-checked references and exports."
+
+show
+    use Top
+    section with class "wide docs"
+        use Menu
+        article
+            title "Project boundaries"
+            paragraph "Declare which projects can use each other. Marteko checks the rules when you compile and in VS Code when the editor uses a compiler that supports architecture.mko." with class "lead"
+            paragraph "Available in builds from source."
+            heading "Start with Clean Architecture"
+            paragraph "Add architecture.mko beside Marteko.toml. In Marteko.toml, set start to startup/app.mko. Put your source files in the declared project folders. Each folder belongs to the same Marteko app and its top-level declarations share one namespace."
+            section
+                code with file "startup/app.mko"
+                    print total
+                code with file "architecture.mko"
+                    architecture Clean
+                    project Domain at "domain" as domain
+                    project Application at "application" as application
+                    project Infrastructure at "infrastructure" as infrastructure
+                    project Presentation at "presentation" as presentation
+                    project Startup at "startup" as startup
+                    reference Startup to Application
+                    reference Application to Domain
+                    export Application total
+                    export Domain Price
+                code with file "application/total.mko"
+                    function total
+                    returns: Number
+                        Price price = new Price with cents 3
+                        return cents of price
+                code with file "domain/price.mko"
+                    type Price
+                        Number cents
+            paragraph "Run marteko check startup/app.mko to check the project boundaries and marteko run startup/app.mko to print 3."
+            list
+                item "Domain has no outgoing references."
+                item "Application can reference Domain."
+                item "Infrastructure and Presentation can reference Application and Domain."
+                item "Startup can reference all four layers. Put service registration and app startup here."
+            paragraph "A reference grants access to the target project's exports. Startup can call total in this example. To use Price directly, Startup must also declare a reference to Domain."
+            heading "Set your own rules"
+            paragraph "Under a rules block, write allow Presentation to reference Infrastructure for an exception or forbid Application to reference Domain for a stricter rule. Declare each reference separately. The compiler rejects conflicting rules and cycles."
+            paragraph "Use architecture Custom for your own project layout. By default any pair can declare a reference, subject to your rules and the cycle check. Projects without architecture.mko use the usual Marteko workflow."
+    use Foot

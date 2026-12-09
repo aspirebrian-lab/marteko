@@ -94,6 +94,7 @@ impl Compiler {
     pub(super) fn check_acts_as(&self, def: &ClassDef) -> Result<(), Error> {
         let class = &def.name;
         for (i, (contract, tok)) in def.acts_as.iter().enumerate() {
+            self.access(contract, tok)?;
             let Some(wanted) = self.contracts.get(contract) else {
                 let e = tok_err(tok, format!("there is no contract `{contract}`"));
                 return Err(match closest(contract, self.contracts.keys().map(String::as_str)) {
@@ -152,15 +153,18 @@ impl Compiler {
     /// Learns the services of the server, and checks that each one can be made.
     pub(super) fn learn_services(&mut self, programs: &[(String, Program)]) -> Result<(), Error> {
         let start = &programs[0].0;
+        self.file.clone_from(start);
         for s in &programs[0].1.services {
             self.learn_service(s, programs).map_err(|e| e.in_file(start))?;
         }
         // Everything after `uses:` must be there.
         for (file, p) in programs {
+            self.file.clone_from(file);
             let classes = p.classes.iter().flat_map(|d| &d.uses);
             let tests = p.tests.iter().map(|t| &t.function);
             let blocks = actions::functions(p).chain(tests).flat_map(|f| &f.uses);
             for f in classes.chain(blocks) {
+                self.access(&f.ty.show(), f.ty.token())?;
                 self.check_used(&f.ty.show(), f.ty.token(), &f.name, programs).map_err(|e| e.in_file(file))?;
             }
         }
@@ -179,6 +183,13 @@ impl Compiler {
         programs: &[(String, Program)],
     ) -> Result<(), Error> {
         let class = &s.class;
+        let auto_api = programs.iter().flat_map(|(_, p)| &p.apis).any(|api| {
+            api.name == s.key() && crate::parser::api_class(&api.name) == *class
+        });
+        if !auto_api {
+            self.access(class, &s.tok)?;
+            self.access(s.key(), &s.tok)?;
+        }
         if self.contracts.contains_key(class) {
             return Err(tok_err(&s.tok, format!("{class} is a contract, so it does nothing itself"))
                 .help(format!("name the class that does it: `{}: MyClass as {class}`", s.life.words())));

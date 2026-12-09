@@ -251,6 +251,7 @@ struct FailHandler {
 
 #[derive(Default)]
 struct Compiler {
+    architecture: Option<crate::architecture::Architecture>,
     /// Every `type`, and every case of a `choice` that has fields.
     types: HashMap<String, Vec<(String, Type)>>,
     /// Every `choice`, with its cases in order.
@@ -437,6 +438,13 @@ pub fn compile_tests(
 
 fn compile_with(c: &mut Compiler, programs: &[(String, Program)]) -> Result<Compiled, Error> {
     let start = &programs[0].0;
+    if start == crate::architecture::FILE {
+        return Err(Error::new(1, 1, 1, "set the app start to a source file in a project").in_file(start));
+    }
+    if let Some(mut architecture) = programs.iter().find_map(|(_, program)| program.architecture.clone()) {
+        architecture.learn(programs)?;
+        c.architecture = Some(architecture);
+    }
     settings::check_files(programs)?;
     c.page_mode = screens::check_files(programs)?;
     c.server_mode = server::check_files(programs)?;
@@ -529,6 +537,7 @@ fn compile_with(c: &mut Compiler, programs: &[(String, Program)]) -> Result<Comp
         }
     }
     for (file, p) in programs {
+        c.file.clone_from(file);
         for def in &p.types {
             c.params_here = generics::names(&def.type_params);
             let fields = c
@@ -591,11 +600,13 @@ fn compile_with(c: &mut Compiler, programs: &[(String, Program)]) -> Result<Comp
     c.learn_settings(programs)?;
     c.learn_database(programs)?;
     for (file, p) in programs {
+        c.file.clone_from(file);
         for def in &p.contracts {
             c.learn_contract(def).map_err(|e| e.in_file(file))?;
         }
     }
     for (file, p) in programs {
+        c.file.clone_from(file);
         for def in &p.classes {
             c.check_acts_as(def).map_err(|e| e.in_file(file))?;
             c.find_readers(def);
@@ -604,11 +615,13 @@ fn compile_with(c: &mut Compiler, programs: &[(String, Program)]) -> Result<Comp
     c.find_contract_readers(programs);
 
     let server = if c.server_mode {
+        c.file.clone_from(start);
         let def = server::class_of(&programs[0].1).map_err(|e| e.in_file(start))?;
         let mut info = c.class_info(&def).map_err(|e| e.in_file(start))?;
         // Every file writes its own blocks, but they belong together.
         let mut all = def.clone();
         for (file, p) in &programs[1..] {
+            c.file.clone_from(file);
             for f in actions::functions(p) {
                 let sig = c.signature(f).map_err(|e| e.in_file(file))?;
                 info.methods.insert(f.name.clone(), sig);
@@ -653,6 +666,7 @@ fn compile_with(c: &mut Compiler, programs: &[(String, Program)]) -> Result<Comp
     c.check_generic_types(programs)?;
     // A value cannot hold itself directly: it would never end.
     for (file, p) in programs {
+        c.file.clone_from(file);
         let fields = p
             .types
             .iter()
@@ -678,7 +692,8 @@ fn compile_with(c: &mut Compiler, programs: &[(String, Program)]) -> Result<Comp
             }
         }
     }
-    for (_, p) in programs {
+    for (file, p) in programs {
+        c.file.clone_from(file);
         for def in &p.types {
             out.push_str(&c.type_def(def));
         }
@@ -865,6 +880,27 @@ impl Compiler {
     // Types and classes
     // ------------------------------------------------------------------
 
+    fn access(&self, name: &str, tok: &Token) -> Result<(), Error> {
+        if let Some(architecture) = &self.architecture {
+            architecture.access(&self.file, name, tok)?;
+        }
+        Ok(())
+    }
+
+    fn access_type(&self, ty: &Type, tok: &Token) -> Result<(), Error> {
+        match ty {
+            Type::Named(name, arguments) => {
+                self.access(name, tok)?;
+                for arg in arguments {
+                    self.access_type(arg, tok)?;
+                }
+            }
+            Type::List(item) | Type::Maybe(item) => self.access_type(item, tok)?,
+            _ => {}
+        }
+        Ok(())
+    }
+
     /// A single name in a type, without what comes after its `of`.
     fn resolve_name(&self, name: &str, tok: &Token) -> Result<Type, Error> {
         Ok(match name {
@@ -892,6 +928,7 @@ impl Compiler {
                 || self.classes.contains_key(name)
                 || self.choices.contains_key(name) =>
             {
+                self.access(name, tok)?;
                 Type::Named(name.to_string(), Vec::new())
             }
             _ if self.contracts.contains_key(name) => {
@@ -1254,7 +1291,11 @@ impl Compiler {
         self.scopes = vec![HashMap::new()];
         self.services_here.clear();
         self.fakes_here.clear();
-        if let Some(c) = class {
+        if let Some(c) = class.filter(|c| {
+            *c != server::SERVER || self.architecture.as_ref().is_none_or(|architecture| {
+                architecture.same_project(&self.file, &self.start)
+            })
+        }) {
             for (name, ty, readonly) in &self.classes[c].fields {
                 let mut var = Var::new(ty.clone(), format!("self.{}", ident(name)));
                 var.readonly = *readonly;
@@ -2220,6 +2261,7 @@ impl Compiler {
         let mut handled: Vec<&str> = Vec::new();
         for b in branches {
             for (case, ctok) in &b.cases {
+                self.access(case, ctok)?;
                 let case_at = Expr {
                     kind: ExprKind::Case(case.clone()),
                     tok: ctok.clone(),
@@ -2485,6 +2527,7 @@ impl Compiler {
                 _ => e,
             });
         };
+        self.access(type_name, &at.tok)?;
         if self.classes.contains_key(type_name) {
             return Err(self.class_member_error(type_name, field, at));
         }
@@ -2852,7 +2895,11 @@ impl Compiler {
         } else {
             format!("::{}", rust_args(&types))
         };
-        Ok((types, codes, sig.returns.fill(&b)))
+        let returns = sig.returns.fill(&b);
+        if self.architecture.is_some() {
+            self.access_type(&returns, &expr.tok)?;
+        }
+        Ok((types, codes, returns))
     }
 
     /// A call that may fail: handle it with the `if it fails` block, pass the
@@ -2899,6 +2946,7 @@ impl Compiler {
         args: &[Expr],
         want: Option<&Type>,
     ) -> Result<(String, Type), Error> {
+        self.access(class, &expr.tok)?;
         let Some(sig) = self.classes[class].methods.get(name).cloned() else {
             return Err(self.class_member_error(class, name, expr));
         };
@@ -2953,6 +3001,9 @@ impl Compiler {
     ) -> Result<(String, Type), Error> {
         if self.own_method(name).is_some() {
             let class = self.class.clone().unwrap();
+            if class == server::SERVER {
+                self.access(name, &expr.tok)?;
+            }
             let own = self.own_args(&class);
             return self.method_call(expr, "self", (&class, &own), name, args, want);
         }
@@ -2989,6 +3040,7 @@ impl Compiler {
                 None => e.help("describe it first with `function`"),
             });
         };
+        self.access(name, &expr.tok)?;
         self.index.see(&expr.tok, name, None, String::new());
         let (given, returns) = self.arguments(expr, name, &sig, args, want, Bindings::new())?;
         let call = format!("{}{given}", ident(name));
@@ -3195,6 +3247,7 @@ impl Compiler {
                 .help("put it on its own line, like `Channel found = find in ...`, with an `if nothing` block below")),
             ExprKind::Run(name, args) => self.run_action(expr, name, args, want),
             ExprKind::New(type_name, from, given) => {
+                self.access(type_name, &expr.tok)?;
                 let services = self.given_services.take();
                 let uses = self.classes.get(type_name).is_some_and(|c| !c.uses.is_empty() || c.data);
                 if uses && services.is_none() {
@@ -3294,6 +3347,7 @@ impl Compiler {
                 Ok((code, made))
             }
             ExprKind::Case(name) => {
+                self.access(name, &expr.tok)?;
                 if let Some(choice) = self.case_of.get(name) {
                     if let Some(fields) = self.types.get(name) {
                         let list: Vec<String> = fields.iter().map(|(n, _)| format!("{n} ...")).collect();
@@ -3322,6 +3376,7 @@ impl Compiler {
                 })
             }
             ExprKind::IsCase(value, case, negated) => {
+                self.access(case, &expr.tok)?;
                 let (code, ty) = self.place_or_value(value)?;
                 let not = if *negated { "!" } else { "" };
                 match &ty {
