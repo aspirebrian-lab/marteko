@@ -27,7 +27,10 @@ show
             heading "Unreleased"
             paragraph "Builds from source can render completed OpenUI responses using registered Marteko parts. The demo shows a summary, chart or list using sample data in the browser."
             link "Try the OpenUI chat demo" with href "/docs/pages/#openui"
+            subheading "Database queries: ASP-33"
+            paragraph "Unreleased builds from source can group query results by several fields and calculate the highest, lowest or average. PostgreSQL, SQL Server and MongoDB push grouping and highest or lowest into the database where supported; average remains an application-side calculation for those backends. MartekoDB handles these aggregates in its own query endpoint. The feature is covered by backend tests, including the full PostgreSQL 17 server suite. It is not part of Marteko 0.1.2."
+            link "ASP-33: Database grouping and aggregates" with href "https://linear.app/aspirebrian-lab/issue/ASP-33/run-multi-field-grouping-and-numeric-aggregates-in-the-database"
             heading "Validation still open"
-            paragraph "MartekoDB was tested on Azure Container Apps with managed identity, including a scheduled Blob backup and local restore. Full Azure validation of the example API with Key Vault and Azure SQL, and live SQL Server aggregation tests, are still open."
+            paragraph "MartekoDB was tested on Azure Container Apps with managed identity, including a scheduled Blob backup and local restore. Full Azure validation of the example API with Key Vault and Azure SQL is still open."
             link "ASP-19 · Azure validation" with href "https://linear.app/aspirebrian-lab/issue/ASP-19/try-servers-and-databases-on-the-real-azure"
     use Foot
