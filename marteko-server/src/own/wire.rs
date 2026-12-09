@@ -7,7 +7,7 @@
 //! it sends everything. The server does all of it at once, unless something that the unit read
 //! is different now: then it says so, and the unit starts again.
 
-use crate::question::{ColumnKind, Compare, Most, Value, What};
+use crate::question::{ColumnKind, Compare, Extremum, Most, Value, What};
 
 use super::query::{Look, Query, Term, Want};
 use super::record::{self, Reader, number, text};
@@ -81,11 +81,19 @@ impl Query {
         text(out, &self.by);
         texts(out, &self.sums);
         texts(out, &self.set);
+        if !self.keys.is_empty() || !self.extrema.is_empty() {
+            texts(out, &self.keys);
+            number(out, self.extrema.len() as u64);
+            for (field, how) in &self.extrema {
+                text(out, field);
+                out.push(match how { Extremum::Lowest => 0, Extremum::Highest => 1, Extremum::Average => 2 });
+            }
+        }
     }
 
     pub(super) fn read(bytes: &[u8]) -> Option<Query> {
         let mut r = Reader(bytes);
-        let query = Query {
+        let mut query = Query {
             what: *WHATS.get(usize::from(r.byte()?))?,
             list: r.text()?.into(),
             columns: r.texts()?,
@@ -97,9 +105,24 @@ impl Query {
             most: *MOSTS.get(usize::from(r.byte()?))?,
             skip: r.byte()? == 1,
             by: r.text()?.into(),
+            keys: Vec::new(),
             sums: r.texts()?,
+            extrema: Vec::new(),
             set: r.texts()?,
         };
+        if !r.0.is_empty() && query.what == What::Groups {
+            query.keys = r.texts()?;
+            query.extrema = (0..r.count()?).map(|_| {
+                let field = r.text()?.into();
+                let how = match r.byte()? {
+                    0 => Extremum::Lowest,
+                    1 => Extremum::Highest,
+                    2 => Extremum::Average,
+                    _ => return None,
+                };
+                Some((field, how))
+            }).collect::<Option<_>>()?;
+        }
         r.0.is_empty().then_some(query)
     }
 }

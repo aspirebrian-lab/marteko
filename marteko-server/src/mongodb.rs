@@ -29,7 +29,7 @@ use crate::login;
 use crate::md5::md5;
 use crate::numbers::Numbers;
 use crate::place::{Address, Safety};
-use crate::question::{Column, ColumnKind, Compare, MatchStep, Most, Question, Side, Table, Test, Value, What};
+use crate::question::{Column, ColumnKind, Compare, Extremum, MatchStep, Most, Question, Side, Table, Test, Value, What};
 use crate::scram::{Hash, Scram};
 use crate::sql::{FIELDS, LOGINS, name_of};
 use crate::tables::index_name;
@@ -350,14 +350,28 @@ fn reading(q: &Question, values: &[Value]) -> Doc {
     if q.what == What::Groups {
         let path = |name: &str| format!("${}", field(name));
         // An older copy of the program stores items without a new field.
-        let by = Doc::new().text("0", &path(q.by));
-        let by = match q.table.columns.iter().find(|c| c.name == q.by).map(|c| c.kind) {
-            Some(ColumnKind::Text) => by.text("1", ""),
-            Some(ColumnKind::Boolean) => by.truth("1", false),
-            _ => by.whole("1", 0),
+        let fallback = |name| {
+            let by = Doc::new().text("0", &path(name));
+            let by = match q.table.columns.iter().find(|c| c.name == name).map(|c| c.kind) {
+                Some(ColumnKind::Text) => by.text("1", ""),
+                Some(ColumnKind::Boolean) => by.truth("1", false),
+                _ => by.whole("1", 0),
+            };
+            Doc::new().list("$ifNull", by)
         };
-        let group = Doc::new().doc("_id", Doc::new().list("$ifNull", by)).doc("n", Doc::new().whole("$sum", 1));
+        let by = if q.keys.is_empty() { fallback(q.by) } else {
+            q.keys.iter().enumerate().fold(Doc::new(), |keys, (i, name)| keys.doc(&format!("k{i}"), fallback(name)))
+        };
+        let group = Doc::new().doc("_id", by).doc("n", Doc::new().whole("$sum", 1));
         let group = q.sums.iter().enumerate().fold(group, |group, (i, name)| group.doc(&format!("s{i}"), Doc::new().text("$sum", &path(name))));
+        let group = q.extrema.iter().enumerate().fold(group, |group, (i, (name, how))| {
+            let op = match how {
+                Extremum::Lowest => "$min",
+                Extremum::Highest => "$max",
+                Extremum::Average => unreachable!("MongoDB averages use the exact application calculation"),
+            };
+            group.doc(&format!("e{i}"), Doc::new().doc(op, fallback(name)))
+        });
         let group = group.doc("first", Doc::new().text("$min", "$_id"));
         let steps = [Doc::new().doc("$match", tests), Doc::new().doc("$group", group), Doc::new().doc("$sort", Doc::new().whole("first", 1))];
         return Doc::new().text("aggregate", name).docs("pipeline", steps).doc("cursor", Doc::new()).truth("allowDiskUse", true);
@@ -1304,7 +1318,15 @@ fn in_short(pieces: &[Vec<u8>]) -> u64 {
 fn groups(piece: &[u8], on: &mut impl FnMut(&Row)) -> Option<()> {
     for group in items(piece)? {
         let mut cells = Vec::new();
-        each(group, |_, cell| cells.push(Some(cell)))?;
+        let mut valid = true;
+        each(group, |name, cell| {
+            if name == "_id" && let Some(keys) = cell.doc() {
+                valid &= each(keys, |_, key| cells.push(Some(key))).is_some();
+            } else {
+                cells.push(Some(cell));
+            }
+        })?;
+        if !valid { return None; }
         on(&Row(&cells));
     }
     Some(())

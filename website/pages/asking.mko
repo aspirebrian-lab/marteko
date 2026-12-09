@@ -171,6 +171,6 @@ show
                 item "This works for SQLite, Postgres, SQL Server, MongoDB and MartekoDB. Your code stays the same."
                 item "What a visitor sends is never part of the SQL text, so nobody can put their own SQL in it."
                 item "Marteko sees which fields you search by with is, and makes the indexes."
-                item "In builds from source, Marteko can match two lists, group by several fields, and calculate the highest, lowest or average. These steps run in Marteko after reading the rows."
+                item "In builds from source, Marteko can match two lists, group by several fields, and calculate the highest, lowest or average. Where the database can, it does the grouping and finds the highest and lowest itself; average still runs in Marteko."
             link "Next: MartekoDB" to OwnDatabase with class "next"
     use Foot

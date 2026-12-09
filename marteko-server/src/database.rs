@@ -654,11 +654,24 @@ impl Database {
 
     /// What `read` makes of each row of a [`What::Groups`](crate::question::What::Groups).
     pub fn groups<T>(&self, q: &'static Question, values: &[Value], read: impl Fn(&Row) -> T) -> Vec<T> {
+        self.groups_checked(q, values, read).expect("a single-key query is supported")
+    }
+
+    /// Old standalone servers cannot decode the extended grouping fields.
+    #[doc(hidden)]
+    pub fn groups_checked<T>(&self, q: &'static Question, values: &[Value], read: impl Fn(&Row) -> T) -> Option<Vec<T>> {
         let _span = trace::database(self.0.dialect, q);
         self.with(false, |c| {
             let mut found = Vec::new();
-            c.ask(q, values, |row| found.push(read(row)))?;
-            Ok(found)
+            let result = c.ask(q, values, |row| found.push(read(row)));
+            #[cfg(feature = "own-far")]
+            if matches!(c, Link::OwnFar(_)) && (!q.keys.is_empty() || !q.extrema.is_empty())
+                && result.as_ref().is_err_and(|e| !e.again && e.text == "this is not a question")
+            {
+                return Ok(None);
+            }
+            result?;
+            Ok(Some(found))
         })
     }
 

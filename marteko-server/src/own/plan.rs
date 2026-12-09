@@ -10,7 +10,7 @@ use super::part::{Load, Stop};
 use super::state::{Cell, Field, Item, List, Search, Shape, State};
 use super::view::{Seen, View};
 use super::query::{Query, Term, Want};
-use crate::question::{ColumnKind, Compare, Most, Value, What};
+use crate::question::{ColumnKind, Compare, Extremum, Most, Value, What};
 
 /// One side of a test, with the places of fields and values instead of their names.
 #[derive(Clone, Copy)]
@@ -101,8 +101,9 @@ pub(super) struct Plan {
     take: Option<Part>,
     skip: Option<Part>,
     /// For `What::Groups`.
-    by: Option<Part>,
+    by: Vec<Part>,
     sums: Vec<Part>,
+    extrema: Vec<(Part, Extremum)>,
     /// For `What::UpdateAll`: where the fields that change are in an item.
     pub set: Vec<usize>,
     /// Where the columns of the question are in an item.
@@ -164,7 +165,7 @@ impl Plan {
 
     pub fn new(state: &State, q: &Query) -> Result<Plan, String> {
         let list = state.lists.iter().position(|l| l.shape.name == q.list);
-        let mut plan = Plan { list: list.unwrap_or(0), name: (&*q.list).into(), what: q.what, from: From::Everything, checks: Vec::new(), sort: None, take: None, skip: None, by: None, sums: Vec::new(), set: Vec::new(), columns: Vec::new(), blank: Box::default(), given: 0, stores: Vec::new() };
+        let mut plan = Plan { list: list.unwrap_or(0), name: (&*q.list).into(), what: q.what, from: From::Everything, checks: Vec::new(), sort: None, take: None, skip: None, by: Vec::new(), sums: Vec::new(), extrema: Vec::new(), set: Vec::new(), columns: Vec::new(), blank: Box::default(), given: 0, stores: Vec::new() };
         // Who is logged in is not in a list.
         plan.given = match q.what {
             What::LogIn => 4,
@@ -204,8 +205,10 @@ impl Plan {
             plan.sort = Some((planner.field(name)?, *down));
         }
         if q.what == What::Groups {
-            plan.by = Some(planner.field(&q.by)?);
+            let keys = if q.keys.is_empty() { std::slice::from_ref(&q.by) } else { &q.keys };
+            plan.by = keys.iter().map(|name| planner.field(name)).collect::<Result<_, _>>()?;
             plan.sums = q.sums.iter().map(|name| planner.field(name)).collect::<Result<_, _>>()?;
+            plan.extrema = q.extrema.iter().map(|(name, how)| Ok((planner.field(name)?, *how))).collect::<Result<_, String>>()?;
         }
         plan.take = match q.most {
             Most::All => None,
@@ -321,6 +324,12 @@ impl Plan {
                     groups.add(self, item);
                     true
                 })?;
+                if self.extrema.iter().any(|(_, how)| *how == Extremum::Average) {
+                    each(&mut |item| {
+                        groups.average(self, item);
+                        true
+                    })?;
+                }
                 groups.all.iter().for_each(|group| on(Row::Group(group)));
             }
             _ if take == 0 => {}
@@ -396,37 +405,45 @@ impl Plan {
 /// Puts everything that is the same together.
 #[derive(Default)]
 struct Groups {
-    texts: HashMap<Box<str>, usize>,
-    others: HashMap<Option<i64>, usize>,
+    keys: HashMap<Vec<GroupKey>, usize>,
     /// What is the same, how many there are, and the sums.
     all: Vec<Vec<Cell>>,
 }
 
+#[derive(PartialEq, Eq, Hash)]
+enum GroupKey {
+    Text(Box<str>),
+    Whole(i64),
+    Boolean(bool),
+    Null,
+}
+
 impl Groups {
+    fn key(plan: &Plan, item: Seen) -> Vec<GroupKey> {
+        plan.by.iter().map(|part| match part.view(item, &[]) {
+            View::Text(text) => GroupKey::Text(text.into()),
+            View::Whole(n) => GroupKey::Whole(n),
+            View::Boolean(b) => GroupKey::Boolean(b),
+            View::Null | View::Real(_) => GroupKey::Null,
+        }).collect()
+    }
+
     fn add(&mut self, plan: &Plan, item: Seen) {
-        let Some(by) = plan.by else { return };
-        let same = by.view(item, &[]);
         let next = self.all.len();
-        let at = match same {
-            View::Text(text) => match self.texts.get(text) {
-                Some(at) => *at,
-                None => *self.texts.entry(text.into()).or_insert(next),
-            },
-            View::Whole(n) => *self.others.entry(Some(n)).or_insert(next),
-            View::Boolean(b) => *self.others.entry(Some(b.into())).or_insert(next),
-            // The compiler never groups by a Decimal here.
-            View::Null | View::Real(_) => *self.others.entry(None).or_insert(next),
-        };
+        let at = *self.keys.entry(Self::key(plan, item)).or_insert(next);
+        let count = plan.by.len();
+        let first = count + 1;
         if at == next {
-            let mut group = vec![Cell::Null; 2 + plan.sums.len()];
-            (group[0], group[1]) = (same.cell(), Cell::Whole(0));
+            let mut group: Vec<_> = plan.by.iter().map(|part| part.view(item, &[]).cell()).collect();
+            group.push(Cell::Whole(0));
+            group.resize(first + plan.sums.len() + plan.extrema.len(), Cell::Null);
             self.all.push(group);
         }
         let group = &mut self.all[at];
-        if let Cell::Whole(n) = &mut group[1] {
+        if let Cell::Whole(n) = &mut group[count] {
             *n += 1;
         }
-        for (sum, part) in group[2..].iter_mut().zip(&plan.sums) {
+        for (sum, part) in group[first..].iter_mut().zip(&plan.sums) {
             *sum = match (&*sum, part.view(item, &[])) {
                 (Cell::Null, number) => number.cell(),
                 (Cell::Whole(a), View::Whole(b)) => Cell::Whole(a + b),
@@ -434,6 +451,32 @@ impl Groups {
                 // What is not a number is null, and that reads as 0.
                 (same, _) => same.clone(),
             };
+        }
+        for (out, (part, how)) in group[first + plan.sums.len()..].iter_mut().zip(&plan.extrema) {
+            let next = part.view(item, &[]);
+            let order = match (next, View::of(out)) {
+                (View::Real(a), View::Real(b)) => a.total_cmp(&b),
+                (a, b) => a.order(b),
+            };
+            if *how != Extremum::Average && (matches!(out, Cell::Null)
+                || (*how == Extremum::Lowest && order.is_lt())
+                || (*how == Extremum::Highest && order.is_gt()))
+            {
+                *out = next.cell();
+            }
+        }
+    }
+
+    fn average(&mut self, plan: &Plan, item: Seen) {
+        let at = self.keys[&Self::key(plan, item)];
+        let group = &mut self.all[at];
+        let count = View::of(&group[plan.by.len()]).real();
+        let first = plan.by.len() + 1 + plan.sums.len();
+        for (out, (part, how)) in group[first..].iter_mut().zip(&plan.extrema) {
+            if *how == Extremum::Average {
+                let sum = match *out { Cell::Real(n) => n, _ => 0.0 };
+                *out = Cell::Real(sum + part.view(item, &[]).real() / count);
+            }
         }
     }
 }

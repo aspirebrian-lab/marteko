@@ -63,12 +63,22 @@ pub struct Question {
     pub skip: bool,
     /// For [`What::Groups`]: the field that is the same in a group.
     pub by: &'static str,
+    /// Multiple grouping keys, in projection order. Empty uses the original `by`.
+    pub keys: &'static [&'static str],
     /// For [`What::Groups`]: the fields with numbers to put together.
     pub sums: &'static [&'static str],
+    pub extrema: &'static [(&'static str, Extremum)],
     /// For [`What::UpdateAll`]: the fields that change. Their new values come first.
     pub set: &'static [&'static str],
     /// Scale one Decimal field by the first value, or check its range with `Any`.
     pub scale: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Extremum {
+    Lowest,
+    Highest,
+    Average,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -147,7 +157,11 @@ pub enum Side {
 
 impl Question {
     pub const fn new(what: What, table: &'static Table) -> Question {
-        Question { what, table, tests: &[], sort: None, most: Most::All, skip: false, by: "", sums: &[], set: &[], scale: false }
+        Question { what, table, tests: &[], sort: None, most: Most::All, skip: false, by: "", keys: &[], sums: &[], extrema: &[], set: &[], scale: false }
+    }
+
+    pub(crate) fn group_keys(&self) -> &[&str] {
+        if self.keys.is_empty() { std::slice::from_ref(&self.by) } else { self.keys }
     }
 
     /// Does it only read?

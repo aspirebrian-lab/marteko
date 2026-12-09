@@ -139,7 +139,21 @@ fn many_at_once() {
 fn groups() {
     const Q: Question = Question { tests: &[Test::Is("done")], by: "text", sums: &["channel", "rate"], ..Question::new(What::Groups, &NOTES) };
     let [sqlite, postgres, sql_server] = all(&Q);
-    assert_eq!(sqlite, "SELECT text, COUNT(*), SUM(channel), SUM(rate) FROM notes WHERE (done <> 0) GROUP BY text ORDER BY MIN(id)");
-    assert_eq!(postgres, "SELECT text, COUNT(*), SUM(channel)::bigint, SUM(rate) FROM notes WHERE done GROUP BY text ORDER BY MIN(id)");
-    assert_eq!(sql_server, "SELECT text, COUNT_BIG(*), SUM(channel), SUM(rate) FROM notes WHERE (done <> 0) GROUP BY text, DATALENGTH(text) ORDER BY MIN(id)");
+    assert_eq!(sqlite, "SELECT COALESCE(text, ''), COUNT(*), SUM(channel), SUM(rate) FROM notes WHERE (done <> 0) GROUP BY COALESCE(text, '') ORDER BY MIN(id)");
+    assert_eq!(postgres, "SELECT COALESCE(text, ''), COUNT(*), SUM(channel)::bigint, SUM(rate) FROM notes WHERE done GROUP BY COALESCE(text, '') ORDER BY MIN(id)");
+    assert_eq!(sql_server, "SELECT COALESCE(text, ''), COUNT_BIG(*), SUM(channel), SUM(rate) FROM notes WHERE (done <> 0) GROUP BY COALESCE(text, ''), DATALENGTH(COALESCE(text, '')) ORDER BY MIN(id)");
+}
+
+#[test]
+fn groups_by_several_fields_with_extrema() {
+    const Q: Question = Question {
+        keys: &["text", "channel"],
+        sums: &["rate"],
+        extrema: &[("channel", Extremum::Highest), ("channel", Extremum::Lowest)],
+        ..Question::new(What::Groups, &NOTES)
+    };
+    let [sqlite, postgres, sql_server] = all(&Q);
+    assert_eq!(sqlite, "SELECT COALESCE(text, ''), COALESCE(channel, 0), COUNT(*), SUM(rate), MAX(COALESCE(channel, 0)), MIN(COALESCE(channel, 0)) FROM notes GROUP BY COALESCE(text, ''), COALESCE(channel, 0) ORDER BY MIN(id)");
+    assert_eq!(postgres, "SELECT COALESCE(text, ''), COALESCE(channel, 0), COUNT(*), SUM(rate), MAX(COALESCE(channel, 0)), MIN(COALESCE(channel, 0)) FROM notes GROUP BY COALESCE(text, ''), COALESCE(channel, 0) ORDER BY MIN(id)");
+    assert_eq!(sql_server, "SELECT COALESCE(text, ''), COALESCE(channel, 0), COUNT_BIG(*), SUM(rate), MAX(COALESCE(channel, 0)), MIN(COALESCE(channel, 0)) FROM notes GROUP BY COALESCE(text, ''), COALESCE(channel, 0), DATALENGTH(COALESCE(text, '')) ORDER BY MIN(id)");
 }

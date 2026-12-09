@@ -7,7 +7,7 @@ use marteko_lang::error::closest;
 use marteko_lang::parser::{Cmp, Expr, ExprKind, MathOp, Step, StepKind, Stmt, TextPart};
 use marteko_lang::parser::words::{Words, parse_words};
 use marteko_server::martekodb::{Asked, Query, Seen, Show, Term, Want, kind_name};
-use marteko_server::{ColumnKind, Compare, Field, Most, Password, Value, What};
+use marteko_server::{ColumnKind, Compare, Extremum, Field, Most, Password, Value, What};
 
 pub fn read(text: &str, with: &[(String, Json)], lists: &[Seen]) -> Result<Asked, String> {
     let show = |e: Error| e.render("ask", text);
@@ -132,10 +132,7 @@ impl<'a> Reader<'a> {
                 StepKind::Take(n) if take.is_none() => take = Some(self.count(n)?),
                 StepKind::Skip(n) if !cut => skip = Some(self.count(n)?),
                 StepKind::Select(what) => show = Some(self.select(what)?),
-                StepKind::Group(fields, select) if !cut && self.query.sort.is_none() && let [by] = fields.as_slice() => show = Some(self.group(by, select)?),
-                StepKind::Group(fields, _) if fields.len() > 1 => {
-                    return not_now(step, "grouping on multiple fields is available in Marteko programs");
-                }
+                StepKind::Group(fields, select) if !cut && self.query.sort.is_none() => show = Some(self.group(fields, select)?),
                 StepKind::Distinct => return not_now(step, "the database cannot do `distinct` yet: use `group by`"),
                 _ => return not_now(step, "this step comes too late: first `where`, then `sort by`, then `skip` and `take`"),
             }
@@ -177,30 +174,63 @@ impl<'a> Reader<'a> {
     }
 
     /// `group by colour`, and then `select new ColourCount with colour colour, pens count of group`.
-    fn group(&mut self, by: &Expr, select: &Expr) -> Result<Show, Error> {
-        let (name, kind) = self.field(by)?;
-        if !matches!(kind, ColumnKind::Whole | ColumnKind::Boolean | ColumnKind::Text) {
-            return Err(err(by, format!("the database cannot group by {}", kind_name(kind))));
+    fn group(&mut self, fields: &[Expr], select: &Expr) -> Result<Show, Error> {
+        let mut keys = Vec::new();
+        for by in fields {
+            let (name, kind) = self.field(by)?;
+            if !matches!(kind, ColumnKind::Whole | ColumnKind::Boolean | ColumnKind::Text) {
+                return Err(err(by, format!("the database cannot group by {}", kind_name(kind))));
+            }
+            if keys.contains(&name) {
+                return Err(err(by, format!("`{name}` is already in this group by")));
+            }
+            keys.push(name);
         }
         self.query.what = What::Groups;
-        self.query.by = name.clone();
+        if keys.len() == 1 { self.query.by = keys[0].clone(); } else { self.query.keys.clone_from(&keys); }
+        enum Column { First(usize), Extreme(usize) }
+        let base = keys.len() + 1;
         let mut part = |value: &Expr| match &value.kind {
-            ExprKind::Name(n) if *n == name => Ok(0),
-            ExprKind::Count(of) if matches!(&of.kind, ExprKind::Name(n) if n == "group") => Ok(1),
+            ExprKind::Name(n) if keys.contains(n) => Ok(Column::First(keys.iter().position(|key| key == n).unwrap())),
+            ExprKind::Count(of) if matches!(&of.kind, ExprKind::Name(n) if n == "group") => Ok(Column::First(keys.len())),
             ExprKind::Field(of, sum) if sum == "sum" => {
                 let (name, kind) = self.field(of)?;
                 if !matches!(kind, ColumnKind::Whole | ColumnKind::Decimal) || name == "id" {
                     return Err(err(of, format!("`sum of` needs a number, and `{name}` is {}", if name == "id" { "an Id" } else { kind_name(kind) })));
                 }
-                Ok(2 + place(&mut self.query.sums, name))
+                Ok(Column::First(base + place(&mut self.query.sums, name)))
             }
-            _ => Err(err(value, "the database cannot do this for a group").help(format!("it can give `{name}`, `count of group` and `sum of` a number"))),
+            ExprKind::Aggregate(how, field, list) if matches!(&list.kind, ExprKind::Name(n) if n == "group") => {
+                let (name, kind) = self.field(field)?;
+                if !matches!(kind, ColumnKind::Whole | ColumnKind::Decimal) || name == "id" {
+                    return Err(err(field, "this aggregate needs a Number or Decimal field"));
+                }
+                let how = match how.as_str() {
+                    "highest" => Extremum::Highest,
+                    "lowest" => Extremum::Lowest,
+                    "average" => Extremum::Average,
+                    _ => return Err(err(value, "unknown group aggregate")),
+                };
+                let i = self.query.extrema.iter().position(|(field, op)| *field == name && *op == how)
+                    .unwrap_or_else(|| {
+                        self.query.extrema.push((name, how));
+                        self.query.extrema.len() - 1
+                    });
+                Ok(Column::Extreme(i))
+            }
+            _ => Err(err(value, "the database cannot do this for a group").help("select a group key, count of group, or a numeric aggregate")),
+        };
+        let index = |column, sums| match column {
+            Column::First(i) => i,
+            Column::Extreme(i) => base + sums + i,
         };
         if let ExprKind::New(_, None, given) = &select.kind {
-            let fields = given.iter().map(|(name, _, value)| Ok((name.clone(), part(value)?)));
-            return Ok(Show::Fields(fields.collect::<Result<_, Error>>()?));
+            let fields = given.iter().map(|(name, _, value)| Ok((name.clone(), part(value)?)))
+                .collect::<Result<Vec<_>, Error>>()?;
+            return Ok(Show::Fields(fields.into_iter().map(|(name, column)| (name, index(column, self.query.sums.len()))).collect()));
         }
-        Ok(Show::One(part(select)?))
+        let column = part(select)?;
+        Ok(Show::One(index(column, self.query.sums.len())))
     }
 
     // ------------------------------------------------------------------
@@ -484,6 +514,10 @@ mod tests {
         let a = ask("from pens\ngroup by colour\nselect new Count with pens count of group, total sum of price, colour colour");
         assert_eq!((a.query.what, a.query.by.as_str(), a.query.sums), (What::Groups, "colour", vec!["price".into()]));
         assert_eq!(a.show, Show::Fields(vec![("pens".into(), 1), ("total".into(), 2), ("colour".into(), 0)]));
+        let a = ask("from pens\ngroup by colour, amount\nselect new Count with pens count of group, high highest of amount in group, colour colour");
+        assert_eq!(a.query.keys, ["colour", "amount"]);
+        assert_eq!(a.query.extrema, [("amount".into(), Extremum::Highest)]);
+        assert_eq!(a.show, Show::Fields(vec![("pens".into(), 2), ("high".into(), 3), ("colour".into(), 0)]));
         let a = ask("count of pens where not colour is empty or 5 is less than amount");
         assert_eq!((a.query.what, a.query.tests.len(), a.values), (What::Count, 1, vec![Value::Whole(5)]));
         assert_eq!(ask("any in pens where colour starts with \"r{most}\"").values, [Value::Text("r3".into())]);

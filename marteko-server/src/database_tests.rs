@@ -745,6 +745,49 @@ fn groups_are_the_same_everywhere() {
     }
 }
 
+/// Groups by several fields and finds the highest and lowest numbers, everywhere.
+#[test]
+fn multi_field_groups_and_extrema_are_the_same_everywhere() {
+    const KIND: Column = Column { name: "kind", kind: ColumnKind::Whole, optional: false };
+    const DONE: Column = Column { name: "done", kind: ColumnKind::Boolean, optional: false };
+    const SIZE: Column = Column { name: "size", kind: ColumnKind::Whole, optional: false };
+    static PENS: [Table; 1] = [table(&[TEXT, KIND, DONE, SIZE], &[&["text"]])];
+    const ADD: Question = Question::new(What::Add, &PENS[0]);
+    struct Pen(u64, String, i64, bool, i64);
+    impl Stored for Pen {
+        fn read(_: &Row) -> Pen {
+            unreachable!("only groups")
+        }
+        fn values(&self) -> Vec<Value<'_>> {
+            vec![self.0.value(), self.1.value(), self.2.value(), self.3.value(), self.4.value()]
+        }
+        fn id(&mut self) -> &mut u64 {
+            &mut self.0
+        }
+    }
+    const GROUPS: Question = Question {
+        keys: &["text", "kind"],
+        extrema: &[("size", Extremum::Highest), ("size", Extremum::Lowest)],
+        ..Question::new(What::Groups, &PENS[0])
+    };
+    for temp in each() {
+        let db = temp.open(&PENS).unwrap();
+        let found = |db: &Database| {
+            db.groups(&GROUPS, &[], |r| (String::read(r, 0), i64::read(r, 1), i64::read(r, 2), Option::<i64>::read(r, 3), Option::<i64>::read(r, 4)))
+        };
+        assert_eq!(found(&db), []);
+        for (text, kind, size) in [("a", 1, 3), ("a", 1, 7), ("a", 2, 2), ("b", 1, -5), ("a", 1, 1), ("b", 2, 9)] {
+            db.add(&ADD, &mut Pen(0, text.into(), kind, false, size));
+        }
+        assert_eq!(found(&db), [
+            ("a".to_string(), 1, 3, Some(7), Some(1)),
+            ("a".to_string(), 2, 1, Some(2), Some(2)),
+            ("b".to_string(), 1, 1, Some(-5), Some(-5)),
+            ("b".to_string(), 2, 1, Some(9), Some(9)),
+        ]);
+    }
+}
+
 /// `set` and `remove` below `from`.
 #[test]
 fn many_at_once() {

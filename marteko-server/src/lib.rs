@@ -165,7 +165,7 @@ pub mod martekodb {
     }
 }
 #[cfg(any(windows, feature = "database"))]
-pub use question::{Column, ColumnKind, Compare, MatchStep, Most, Question, Side, Table, Test, Value, What};
+pub use question::{Column, ColumnKind, Compare, Extremum, MatchStep, Most, Question, Side, Table, Test, Value, What};
 
 /// Whole numbers above this cannot be told apart in JSON.
 const MAX_WHOLE: f64 = 9_007_199_254_740_991.0;

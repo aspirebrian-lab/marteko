@@ -463,8 +463,8 @@ impl Compiler {
                 }
                 StepKind::Take(n) if take.is_none() => take = Some(self.expect(n, &Type::Number)?),
                 StepKind::Skip(n) if !cut => skip = Some(self.expect(n, &Type::Number)?),
-                StepKind::Group(fields, select) if order.is_none() && !cut && let [by] = fields.as_slice() => {
-                    if let Some((code, ty)) = self.stored_groups(list, item, &wheres, by, select)? {
+                StepKind::Group(fields, select) if order.is_none() && !cut => {
+                    if let Some((code, ty)) = self.stored_groups(list, item, &wheres, fields, select)? {
                         return Ok((code, ty, &steps[done + 1..]));
                     }
                     break;
@@ -491,21 +491,43 @@ impl Compiler {
     }
 
     /// `group by`, when the database can do it: Rust code for what `select` makes.
-    fn stored_groups(&mut self, list: &str, item: &str, wheres: &[&Expr], by: &Expr, select: &Expr) -> Result<Option<(String, Type)>, Error> {
+    fn stored_groups(&mut self, list: &str, item: &str, wheres: &[&Expr], keys: &[Expr], select: &Expr) -> Result<Option<(String, Type)>, Error> {
         // Only a field of the item itself.
-        if !matches!(by.kind, ExprKind::Name(_)) {
+        if !keys.iter().all(|key| matches!(key.kind, ExprKind::Name(_))) {
             return Ok(None);
         }
         let ty = Type::Named(item.into(), Vec::new());
-        let by = self.group_by(&ty, by)?;
-        let Some(groups) = self.group_in_database(&ty, &by, select)? else {
+        let Some(groups) = self.group_in_database(&ty, keys, select)? else {
             return Ok(None);
         };
         let (mut ask, _) = self.tests(list, item, wheres);
-        write!(ask.more, "by: {:?}, sums: &{:?}, ", by.name, groups.sums).unwrap();
+        let extended = groups.keys.len() > 1 || !groups.extrema.is_empty();
+        if groups.keys.len() == 1 {
+            write!(ask.more, "by: {:?}, ", groups.keys[0]).unwrap();
+        } else {
+            write!(ask.more, "keys: &{:?}, ", groups.keys).unwrap();
+        }
+        write!(ask.more, "sums: &{:?}, ", groups.sums).unwrap();
+        if !groups.extrema.is_empty() {
+            write!(ask.more, "extrema: &[").unwrap();
+            for (field, how) in &groups.extrema {
+                let how = if how == "highest" { "Highest" } else { "Lowest" };
+                write!(ask.more, "({field:?}, {Q}::Extremum::{how}), ").unwrap();
+            }
+            ask.more.push_str("], ");
+        }
         // It also needs to know how to read a row.
-        let asked = self.ask_for("groups", "Groups", list, &ask);
+        let asked = self.ask_for(if extended { "groups_checked" } else { "groups" }, "Groups", list, &ask);
         let asked = asked.strip_suffix(')').expect("it is a call");
+        if extended {
+            let (filters, _) = self.tests(list, item, wheres);
+            let input = self.ask_items(list, item, &filters);
+            let (fallback, _) = self.group_step(&ty, false, keys, select)?;
+            let code = format!("{{ if let Some(__groups) = {asked}, {}) {{
+                __groups{}
+            }} else {{ let __q = {input}; {fallback} __q }} }}", groups.read, groups.after);
+            return Ok(Some((code, groups.ty)));
+        }
         Ok(Some((format!("{asked}, {}){}", groups.read, groups.after), groups.ty)))
     }
 

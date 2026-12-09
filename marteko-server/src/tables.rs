@@ -20,7 +20,7 @@ impl ColumnKind {
     }
 
     /// What a row has that was stored before the field was there.
-    fn empty(self, dialect: Dialect) -> Option<&'static str> {
+    pub(crate) fn empty(self, dialect: Dialect) -> Option<&'static str> {
         match self {
             ColumnKind::Boolean if dialect == Dialect::Postgres => Some("false"),
             ColumnKind::Whole | ColumnKind::Boolean => Some("0"),

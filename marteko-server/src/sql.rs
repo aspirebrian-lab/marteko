@@ -6,7 +6,7 @@
 
 use std::fmt::Write;
 
-use crate::question::{ColumnKind, Compare, MatchStep, Most, Question, Side, Table, Test, What};
+use crate::question::{ColumnKind, Compare, Extremum, MatchStep, Most, Question, Side, Table, Test, What};
 
 /// A program only has the kinds that its `app.settings` names.
 #[cfg_attr(not(all(feature = "postgres", feature = "sqlserver", feature = "mongodb", feature = "own")), allow(dead_code))]
@@ -284,22 +284,38 @@ impl Writer<'_> {
 
     fn groups(&mut self, q: &Question, table: &str) -> String {
         let kind = |name: &str| self.fields().find(|(n, _)| *n == name).map(|(_, kind)| kind);
-        let by = self.dialect.quoted(q.by);
-        // It does not see spaces at the end.
-        let same = match (self.dialect, kind(q.by)) {
-            (SqlServer, Some(ColumnKind::Text)) => format!("{by}, DATALENGTH({by})"),
-            _ => by.clone(),
-        };
+        let keys: Vec<_> = q.group_keys().iter().map(|name| {
+            let column = self.dialect.quoted(name);
+            match kind(name).and_then(|kind| kind.empty(self.dialect)) {
+                Some(default) if *name != "id" => format!("COALESCE({column}, {default})"),
+                _ => column,
+            }
+        }).collect();
+        let mut same = keys.clone();
+        if self.dialect == SqlServer {
+            // SQL Server ignores spaces at the end without the length.
+            same.extend(q.group_keys().iter().zip(&keys).filter(|(name, _)| kind(name) == Some(ColumnKind::Text))
+                .map(|(_, key)| format!("DATALENGTH({key})")));
+        }
         let count = if self.dialect == SqlServer { "COUNT_BIG" } else { "COUNT" };
-        let mut columns = format!("{by}, {count}(*)");
+        let mut columns = format!("{}, {count}(*)", keys.join(", "));
         for name in q.sums {
             let sum = format!("SUM({})", self.dialect.quoted(name));
             // Postgres makes a larger kind of number of it.
             let whole = self.dialect == Postgres && kind(name) == Some(ColumnKind::Whole);
             write!(columns, ", {sum}{}", if whole { "::bigint" } else { "" }).expect("a String takes everything");
         }
+        for (name, how) in q.extrema {
+            let column = self.dialect.quoted(name);
+            let function = match how {
+                Extremum::Lowest => "MIN",
+                Extremum::Highest => "MAX",
+                Extremum::Average => unreachable!("SQL averages use the exact application calculation"),
+            };
+            write!(columns, ", {function}(COALESCE({column}, 0))").unwrap();
+        }
         let id = self.dialect.quoted("id");
-        format!("SELECT {columns} FROM {table}{} GROUP BY {same} ORDER BY MIN({id})", self.all(q.tests))
+        format!("SELECT {columns} FROM {table}{} GROUP BY {} ORDER BY MIN({id})", self.all(q.tests), same.join(", "))
     }
 
     /// The first items of one kind, in the order of their ids: an index on that kind has them

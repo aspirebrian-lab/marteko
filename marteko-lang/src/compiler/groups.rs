@@ -15,6 +15,7 @@ pub(super) struct Group {
     item: Type,
     /// The fields whose sums the database gives. `None`: the items are here.
     sums: Option<Vec<String>>,
+    extrema: Vec<(String, String)>,
 }
 
 /// The field that is the same in a group.
@@ -132,7 +133,7 @@ impl Compiler {
 
     /// Rust code that turns the list `__q` into a list of what `select` makes. `refs`: they
     /// are references to the items.
-    pub(super) fn group_step(&mut self, item: &Type, refs: bool, fields: &[Expr], select: &Expr) -> Result<(String, Type), Error> {
+    fn group_keys(&mut self, item: &Type, fields: &[Expr]) -> Result<Vec<By>, Error> {
         let mut names = HashSet::new();
         let mut by = Vec::new();
         for field in fields {
@@ -142,7 +143,12 @@ impl Compiler {
             }
             by.push(key);
         }
-        let (made, ty) = self.group_select(&by, select, Group { item: item.clone(), sums: None })?;
+        Ok(by)
+    }
+
+    pub(super) fn group_step(&mut self, item: &Type, refs: bool, fields: &[Expr], select: &Expr) -> Result<(String, Type), Error> {
+        let by = self.group_keys(item, fields)?;
+        let (made, ty) = self.group_select(&by, select, Group { item: item.clone(), sums: None, extrema: Vec::new() })?;
         let mut code = String::new();
         // Who wants the list itself needs the items, and not references to them.
         let copy = refs && (!matches!(item, Type::Named(..)) || needs_items(select));
@@ -179,12 +185,14 @@ impl Compiler {
 
     /// The same, when the database gives the groups: Rust code for what reads a row, the fields
     /// to put together, and Rust code that makes the list of it. `None`: it needs the items.
-    pub(super) fn group_in_database(&mut self, item: &Type, by: &By, select: &Expr) -> Result<Option<InDatabase>, Error> {
+    pub(super) fn group_in_database(&mut self, item: &Type, keys: &[Expr], select: &Expr) -> Result<Option<InDatabase>, Error> {
+        let by = self.group_keys(item, keys)?;
         // What is not a number is null there, and 0 here.
-        if by.ty == Type::Decimal || needs_items(select) {
+        if by.iter().any(|key| key.ty == Type::Decimal) || needs_items(select) {
             return Ok(None);
         }
         let mut sums: Vec<String> = Vec::new();
+        let mut extrema = Vec::new();
         let mut fits = true;
         let fields = match item {
             Type::Named(name, args) => self.fields_of(name, args).unwrap_or_default(),
@@ -192,6 +200,15 @@ impl Compiler {
         };
         usage::visit_expr(select, &mut |e| match &e.kind {
             ExprKind::CountWhere(list, _) | ExprKind::Any(list, _) | ExprKind::All(list, _) if is_group(list) => fits = false,
+            ExprKind::Aggregate(how, field, list) if is_group(list) => match &field.kind {
+                ExprKind::Name(name) if matches!(how.as_str(), "highest" | "lowest")
+                    && fields.iter().any(|(f, ty)| f == name && *ty == Type::Number) =>
+                {
+                    let pair = (name.clone(), how.clone());
+                    if !extrema.contains(&pair) { extrema.push(pair); }
+                }
+                _ => fits = false,
+            },
             ExprKind::Field(of, sum) if sum == "sum" => match &of.kind {
                 ExprKind::Name(n) if fields.iter().any(|(f, ty)| f == n && matches!(ty, Type::Number | Type::Decimal)) => {
                     if !sums.contains(n) {
@@ -206,13 +223,17 @@ impl Compiler {
             return Ok(None);
         }
         let types = sums.iter().map(|n| fields.iter().find(|(f, _)| f == n).expect("just found").1.rust());
-        let columns: Vec<String> = [by.ty.rust(), Type::Number.rust()].into_iter().chain(types).collect();
-        let reads: Vec<String> = columns.iter().enumerate().map(|(i, ty)| format!("<{ty} as ::marteko_server::Field>::read(__row, {i})")).collect();
-        let names: String = (0..sums.len()).map(|i| format!(", __sum{i}")).collect();
-        let group = Group { item: item.clone(), sums: Some(sums.clone()) };
-        let (made, ty) = self.group_select(std::slice::from_ref(by), select, group)?;
+        let read = |i, ty| format!("<{ty} as ::marteko_server::Field>::read(__row, {i})");
+        let key_reads: Vec<_> = by.iter().enumerate().map(|(i, by)| read(i, by.ty.rust())).collect();
+        let key = if key_reads.len() == 1 { key_reads[0].clone() } else { format!("({})", key_reads.join(", ")) };
+        let columns = [Type::Number.rust()].into_iter().chain(types).chain(extrema.iter().map(|_| "Option<i64>".into()));
+        let reads: Vec<_> = std::iter::once(key).chain(columns.enumerate().map(|(i, ty)| read(by.len() + i, ty))).collect();
+        let names: String = (0..sums.len()).map(|i| format!(", __sum{i}"))
+            .chain((0..extrema.len()).map(|i| format!(", __extreme{i}"))).collect();
+        let group = Group { item: item.clone(), sums: Some(sums.clone()), extrema: extrema.clone() };
+        let (made, ty) = self.group_select(&by, select, group)?;
         let after = format!(".iter().map(|(__key, __count{names})| {made}).collect::<Vec<{}>>()", ty.rust());
-        Ok(Some(InDatabase { read: format!("|__row| ({})", reads.join(", ")), sums, after, ty }))
+        Ok(Some(InDatabase { read: format!("|__row| ({})", reads.join(", ")), keys: by.into_iter().map(|by| by.name).collect(), sums, extrema, after, ty }))
     }
 
     /// `count of group`, when only the database has seen the items.
@@ -223,6 +244,12 @@ impl Compiler {
 
     /// `average of price in pens`, with the same item scope as `where`.
     pub(super) fn aggregate_in(&mut self, expr: &Expr, how: &str, value: &Expr, list: &Expr) -> Result<(String, Type), Error> {
+        if is_group(list)
+            && let ExprKind::Name(field) = &value.kind
+            && let Some(i) = self.group.as_ref().and_then(|group| group.extrema.iter().position(|(name, kind)| name == field && kind == how))
+        {
+            return Ok((format!("(*__extreme{i})"), Type::Maybe(Box::new(Type::Number))));
+        }
         let (list, item) = self.query_list(list, "an aggregate")?;
         let row = self.enter_item(&item);
         let selected = self.expr(value, None);
@@ -293,7 +320,9 @@ impl Compiler {
 
 pub(super) struct InDatabase {
     pub read: String,
+    pub keys: Vec<String>,
     pub sums: Vec<String>,
+    pub extrema: Vec<(String, String)>,
     pub after: String,
     pub ty: Type,
 }
@@ -309,6 +338,7 @@ fn needs_items(select: &Expr) -> bool {
         ExprKind::Count(list) | ExprKind::CountWhere(list, _) | ExprKind::Any(list, _) | ExprKind::All(list, _) => {
             asked += usize::from(is_group(list));
         }
+        ExprKind::Aggregate(_, _, list) => asked += usize::from(is_group(list)),
         _ => all += usize::from(is_group(e)),
     });
     all > asked

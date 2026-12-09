@@ -588,6 +588,23 @@ fn groups_in_the_database() {
     assert_eq!(code, 0, "{said}");
 }
 
+/// The database groups by several fields and finds the highest and lowest numbers when it can.
+#[test]
+fn groups_by_several_fields_and_finds_extrema_in_the_database() {
+    const PENS: &str = "server Shop\ntype Pen\n    Id id\n    Text colour\n    Number size\n    Number amount\n\
+        type ColourSize\n    Text colour\n    Number size\n    Number pens\n    optional Number high\n    optional Number low\n\
+        database ShopData\n    List of Pen pens\n";
+    let query = |steps: &str| format!("        from pens\n        {}\n", steps.replace('\n', "\n        "));
+    let asked = |steps: &str| questions(&format!("{PENS}answer load \"/x\"\nuses: ShopData\nreturns: List of ColourSize\n    List of ColourSize found =\n{}    return found\n", query(steps)));
+
+    let whole = asked("group by colour, size\nselect new ColourSize with colour colour, size size, pens count of group, high highest of amount in group, low lowest of amount in group");
+    assert_eq!(whole[0], "Question { keys: &[\"colour\", \"size\"], sums: &[], extrema: &[(\"amount\", Extremum::Highest), (\"amount\", Extremum::Lowest), ], ..Question::new(What::Groups, &__TABLES[0])");
+
+    // With one field it keeps the older `by`.
+    let one = asked("group by colour\nselect new ColourSize with colour colour, size 0, pens count of group, high highest of amount in group, low lowest of amount in group");
+    assert_eq!(one[0], "Question { by: \"colour\", sums: &[], extrema: &[(\"amount\", Extremum::Highest), (\"amount\", Extremum::Lowest), ], ..Question::new(What::Groups, &__TABLES[0])");
+}
+
 #[test]
 fn match_chains_three_stored_lists() {
     let app = r#"server Shop
@@ -768,6 +785,55 @@ uses: ShopData
         found contains new Daily with day "Tue", shop 1, high 1, low 1, mean 1.0
 "#;
     let (said, code) = run("numeric-aggregates", &[("app.mko", app), ("aggregate.mko", test)]);
+    assert_eq!(code, 0, "{said}");
+}
+
+/// Highest and lowest run in the database when the select has no average.
+#[test]
+fn highest_and_lowest_run_in_the_database() {
+    let app = r#"server Shop
+type Pen
+    Id id
+    Text colour
+    Number size
+    Number amount
+type ColourSize
+    Text colour
+    Number size
+    Number pens
+    optional Number high
+    optional Number low
+database ShopData
+    List of Pen pens
+action Counts
+uses: ShopData
+returns: List of ColourSize
+    List of ColourSize found =
+        from pens
+        group by colour, size
+        select new ColourSize with colour colour, size size, pens count of group, high highest of amount in group, low lowest of amount in group
+    return found
+answer load "/counts"
+uses: ShopData
+returns: List of ColourSize
+    return run Counts
+"#;
+    let test = r#"test "extrema in the database"
+uses: ShopData
+    arrange
+        add new Pen with colour "red", size 1, amount 3 to pens
+        add new Pen with colour "red", size 1, amount 7 to pens
+        add new Pen with colour "red", size 2, amount 2 to pens
+        add new Pen with colour "blue", size 1, amount -5 to pens
+    act
+        List of ColourSize found = run Counts
+    assert
+        count of found is 3
+        found contains new ColourSize with colour "red", size 1, pens 2, high 7, low 3
+        found contains new ColourSize with colour "red", size 2, pens 1, high 2, low 2
+        found contains new ColourSize with colour "blue", size 1, pens 1, high -5, low -5
+"#;
+    let (said, code) = run("groups-extrema", &[("app.mko", app), ("extrema.mko", test)]);
     assert_eq!(code, 0, "{said}");
 }
 

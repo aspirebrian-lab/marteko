@@ -3,7 +3,7 @@
 
 use marteko::json::Json;
 
-use crate::question::{Column, ColumnKind, Compare, Most, Question, Side, Table, Test, Value, What};
+use crate::question::{Column, ColumnKind, Compare, Extremum, Most, Question, Side, Table, Test, Value, What};
 
 use super::state::{Field, Shape};
 
@@ -20,7 +20,9 @@ pub struct Query {
     pub most: Most,
     pub skip: bool,
     pub by: String,
+    pub keys: Vec<String>,
     pub sums: Vec<String>,
+    pub extrema: Vec<(String, Extremum)>,
     pub set: Vec<String>,
 }
 
@@ -55,7 +57,9 @@ impl Query {
             most: Most::All,
             skip: false,
             by: String::new(),
+            keys: Vec::new(),
             sums: Vec::new(),
+            extrema: Vec::new(),
             set: Vec::new(),
         }
     }
@@ -74,7 +78,9 @@ impl From<&Question> for Query {
             most: q.most,
             skip: q.skip,
             by: q.by.into(),
+            keys: texts(q.keys),
             sums: texts(q.sums),
+            extrema: q.extrema.iter().map(|(name, how)| ((*name).into(), *how)).collect(),
             set: texts(q.set),
             ..Query::new(q.what, q.table.name)
         }
