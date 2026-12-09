@@ -266,6 +266,9 @@ pub enum Row<'a> {
     #[cfg(feature = "own-far")]
     #[doc(hidden)]
     OwnFar(&'a own::far::Row<'a>),
+    #[cfg(feature = "own-far")]
+    #[doc(hidden)]
+    OwnFarAt(&'a own::far::Row<'a>, usize),
 }
 
 macro_rules! read {
@@ -284,6 +287,8 @@ macro_rules! read {
                     Row::Own(row) => row.$name(i),
                     #[cfg(feature = "own-far")]
                     Row::OwnFar(row) => row.$name(i),
+                    #[cfg(feature = "own-far")]
+                    Row::OwnFarAt(row, offset) => row.$name(offset + i),
                 }
             })*
         }
@@ -301,7 +306,11 @@ read!(
 impl Row<'_> {
     /// Reads one table's columns in a compiler-generated SQLite join.
     #[doc(hidden)]
-    pub fn sqlite_item<T: crate::Stored>(&self, offset: usize) -> Option<T> {
+    pub fn match_item<T: crate::Stored>(&self, offset: usize) -> Option<T> {
+        #[cfg(feature = "own-far")]
+        if let Row::OwnFar(row) = self {
+            return (!row.is_null(offset)).then(|| T::read(&Row::OwnFarAt(row, offset)));
+        }
         #[allow(unreachable_patterns)]
         let row = match self {
             Row::File(row) => row,

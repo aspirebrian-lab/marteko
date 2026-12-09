@@ -250,6 +250,10 @@ impl Compiler {
         self.database.as_ref()?.lists.iter().find(|(n, _)| n == name)
     }
 
+    pub(super) fn table_index(&self, name: &str) -> Option<usize> {
+        self.database.as_ref()?.lists.iter().position(|(list, _)| list == name)
+    }
+
     /// The fields of a stored type: `id` first.
     pub(super) fn stored_fields(&self, item: &str) -> Vec<(String, Type)> {
         let mut fields = self.types[item].clone();

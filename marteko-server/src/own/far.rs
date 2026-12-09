@@ -15,7 +15,7 @@ use crate::http::decode;
 use crate::link::{Done, PATIENCE, REACH, Trouble};
 use crate::login::random;
 use crate::place::is_home;
-use crate::question::{Question, Table, Value};
+use crate::question::{MatchStep, Question, Table, Value};
 use crate::turns::{Turn, Turns};
 
 use super::query::{Look, Query};
@@ -413,6 +413,59 @@ impl Connection {
         }
         self.answer = Vec::new();
         Ok(())
+    }
+
+    pub fn match_rows(
+        &mut self,
+        first: &Table,
+        steps: &[MatchStep],
+        mut row: impl FnMut(&Row),
+    ) -> Done<bool> {
+        let mut query = vec![wire::MATCH];
+        let table = |out: &mut Vec<u8>, table: &Table| {
+            text(out, table.name);
+            number(out, table.columns.len() as u64);
+            for column in table.columns {
+                text(out, column.name);
+            }
+        };
+        table(&mut query, first);
+        number(&mut query, steps.len() as u64);
+        for step in steps {
+            table(&mut query, step.table);
+            text(&mut query, step.field);
+            number(&mut query, step.earlier as u64);
+            text(&mut query, step.earlier_field);
+            query.push(step.optional.into());
+        }
+        let mut bytes = Vec::new();
+        number(&mut bytes, query.len() as u64);
+        bytes.extend(query);
+        number(&mut bytes, 0);
+        let mut step = Step { kind: wire::ASK, bytes, saw: None };
+        if let Err(error) = self.send(Some(&step), false) {
+            // Older hosts do not recognize the match tag. An unavailable
+            // index or an oversized result can also use the existing path.
+            if !error.again && matches!(error.text.as_str(),
+                "this is not a question" | "a match needs an index" | "the matched rows exceed 64 MB"
+            ) {
+                return Ok(false);
+            }
+            return Err(error);
+        }
+        let expected = 1 + first.columns.len() + steps.iter().map(|s| 1 + s.table.columns.len()).sum::<usize>();
+        let mut r = self.rest();
+        let mut valid = true;
+        let saw = read_rows(&mut r, &mut |matched| {
+            valid &= matched.0.len() == expected;
+            if valid { row(matched); }
+        }).filter(|_| valid && r.0.is_empty()).ok_or_else(strange)?;
+        if self.turn.is_some() {
+            step.saw = Some(saw);
+            self.steps.push(step);
+        }
+        self.answer.clear();
+        Ok(true)
     }
 
     fn new_id(&mut self, list: &'static str) -> Done<i64> {

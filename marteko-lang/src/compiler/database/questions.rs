@@ -103,8 +103,7 @@ impl Compiler {
 
     /// Rust code for a question. `what` is a `What`.
     pub(super) fn question(&self, what: &str, list: &str, ask: &str) -> String {
-        let lists = self.database.iter().flat_map(|d| &d.lists);
-        let at = lists.into_iter().position(|(n, _)| n == list).expect("it is a list of the database");
+        let at = self.table_index(list).expect("it is a list of the database");
         let new = format!("{Q}::Question::new({Q}::What::{what}, &__TABLES[{at}])");
         let all = if ask.is_empty() { new } else { format!("{Q}::Question {{ {ask}..{new} }}") };
         format!("const {{ &{all} }}")

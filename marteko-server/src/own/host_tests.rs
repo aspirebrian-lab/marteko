@@ -139,6 +139,62 @@ fn all(app: &Arc<far::Server>) -> Vec<(i64, String, i64)> {
 }
 
 #[test]
+fn disk_match_uses_the_index_and_checks_every_list() {
+    use crate::MatchStep;
+    static SOURCE: Table = note_table(&[TEXT, Column { name: "stars", kind: ColumnKind::Whole, optional: false }]);
+    static LABELS: Table = Table {
+        name: "labels",
+        indexes: &[&["stars"]],
+        ..note_table(SOURCE.columns)
+    };
+    const ADD_LABEL: Question = Question::new(What::Add, &LABELS);
+    let steps = [MatchStep {
+        table: &LABELS, field: "stars", earlier: 0, earlier_field: "stars", optional: true,
+    }];
+    let mut server = Server::start();
+    let owner = server.app(&server.key);
+    owner.lists(&[Table { ..SOURCE }, Table { ..LABELS }], Some(&Connection::collecting(&owner))).unwrap();
+    let mut c = Connection::new(&owner);
+    c.add(&ADD, &note("first", 7)).unwrap();
+    c.add(&ADD, &note("missing", 8)).unwrap();
+    c.add(&ADD_LABEL, &note("left", 7)).unwrap();
+    c.add(&ADD_LABEL, &note("right", 7)).unwrap();
+    server.restart();
+    let owner = server.app(&server.key);
+    let read = || {
+        let mut rows = Vec::new();
+        let used = Connection::new(&owner).match_rows(&SOURCE, &steps, |row| {
+            rows.push((row.whole(0), (!row.is_null(3)).then(|| row.text(4).into_owned())));
+        }).unwrap();
+        assert!(used);
+        rows
+    };
+    let expected = vec![(1, Some("left".into())), (1, Some("right".into())), (2, None)];
+    assert_eq!(read(), expected);
+    assert_eq!(read(), expected);
+    let chain = [
+        MatchStep { table: &LABELS, field: "stars", earlier: 0, earlier_field: "stars", optional: false },
+        MatchStep { table: &SOURCE, field: "id", earlier: 1, earlier_field: "id", optional: true },
+    ];
+    let mut chained = Vec::new();
+    assert!(Connection::new(&owner).match_rows(&SOURCE, &chain, |row| {
+        chained.push((row.whole(0), row.whole(3), row.whole(6)));
+    }).unwrap());
+    assert_eq!(chained, [(1, 1, 1), (1, 2, 2)]);
+    let mut unit = Connection::new(&owner);
+    unit.begin(false).unwrap();
+    assert!(unit.match_rows(&SOURCE, &steps, |_| {}).unwrap());
+    unit.add(&ADD, &note("uncommitted", 12)).unwrap();
+    Connection::new(&owner).add(&ADD_LABEL, &note("changed", 8)).unwrap();
+    assert!(unit.commit().unwrap_err().again);
+    let key = server.user("    can read notes");
+    let denied = Connection::new(&server.app(&key)).match_rows(&SOURCE, &steps, |_| {
+        panic!("a denied match returned a row");
+    }).unwrap_err();
+    assert!(denied.text.contains("can read labels"), "{}", denied.text);
+}
+
+#[test]
 fn only_what_is_allowed() {
     let server = Server::start();
     let owner = server.app(&server.key);

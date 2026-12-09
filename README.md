@@ -408,7 +408,7 @@ returns: List of Order
   `where`. With `count of group where ...` Rust does it, with the pens the database gives.
   Builds from source also support comma-separated keys, such as `group by customer, month`.
   Marteko groups the rows after fetching them from the database.
-- A query can combine several lists with `from orders as order` and consecutive `match ... as ... where ...` steps before `select`. Later conditions can use earlier aliases. Use `match if found` to keep an incoming row when that step finds nothing. Filter, sort or page the selected rows in a separate query. Builds from source let SQLite match stored lists when each step compares same-type Number or Id fields by equality against an earlier required row. Other cases match in memory.
+- A query can combine several lists with `from orders as order` and consecutive `match ... as ... where ...` steps before `select`. Later conditions can use earlier aliases. Use `match if found` to keep an incoming row when that step finds nothing. Filter, sort or page the selected rows in a separate query. Builds from source let SQLite and standalone MartekoDB match stored lists when each step compares same-type Number or Id fields by equality against an earlier required row. Standalone MartekoDB uses indexed lookups in one request and returns matching combinations to the app for projection. Other cases match in memory.
 - The compiler sees which fields you search by with `is`, and makes the indexes.
 - There is no `SaveChanges`. An answer or action stores everything when it is done,
   or nothing when it fails. Live news waits until it is stored.

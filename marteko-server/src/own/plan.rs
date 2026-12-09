@@ -158,6 +158,11 @@ impl Planner<'_> {
 }
 
 impl Plan {
+    #[cfg(feature = "own-server")]
+    pub(super) fn indexed(&self) -> bool {
+        matches!(self.from, From::Id(_) | From::Index(..))
+    }
+
     pub fn new(state: &State, q: &Query) -> Result<Plan, String> {
         let list = state.lists.iter().position(|l| l.shape.name == q.list);
         let mut plan = Plan { list: list.unwrap_or(0), name: (&*q.list).into(), what: q.what, from: From::Everything, checks: Vec::new(), sort: None, take: None, skip: None, by: None, sums: Vec::new(), set: Vec::new(), columns: Vec::new(), blank: Box::default(), given: 0, stores: Vec::new() };

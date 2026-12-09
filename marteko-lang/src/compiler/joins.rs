@@ -97,8 +97,7 @@ impl Compiler {
             "for {left_row} in __left_list.iter() {{ {loops} }} __joined }}"
         )
         .unwrap();
-        if let Some(sqlite) = self.sqlite_join(source, left, matches, id) {
-            let (query, bindings) = sqlite;
+        if let Some((query, bindings)) = self.database_join(source, left, matches, id) {
             code = format!(
                 "{{ if let Some(__rows) = {query} {{
                 __rows.into_iter().map(|({bindings})| {{ {select} }}).collect::<Vec<_>>()
@@ -165,7 +164,7 @@ impl Compiler {
         Ok((loops, select, ty))
     }
 
-    fn sqlite_join(
+    fn database_join(
         &mut self,
         source: &Expr,
         left: &str,
@@ -176,6 +175,7 @@ impl Compiler {
             return None;
         }
         let (table, item) = self.stored_list(source)?;
+        let first = self.table_index(&table)?;
         let mut from = format!("FROM {} AS t0", quote(&table));
         let mut sources = vec![SqlSource {
             alias: left.into(),
@@ -185,6 +185,7 @@ impl Compiler {
             optional: false,
         }];
         let mut indexes = Vec::new();
+        let mut remote_steps = String::new();
         for (i, step) in steps.iter().enumerate() {
             let StepKind::Match {
                 list,
@@ -226,6 +227,11 @@ impl Compiler {
             )
             .unwrap();
             let key = if a == current { a_field } else { b_field };
+            let (earlier, earlier_field) = if a == current { (b, b_field) } else { (a, a_field) };
+            let table_at = self.table_index(&source.table)?;
+            write!(remote_steps,
+                "::marteko_server::MatchStep {{ table: &__TABLES[{table_at}], field: {key:?}, earlier: {earlier}, earlier_field: {earlier_field:?}, optional: {optional} }},"
+            ).unwrap();
             if key != "id" {
                 indexes.push((source.table.clone(), vec![key.to_string()]));
             }
@@ -244,7 +250,7 @@ impl Compiler {
             );
             order.push(format!("t{i}.\"id\""));
             let item = &source.item;
-            write!(read, "__sql_row.sqlite_item::<{item}>({offset})").unwrap();
+            write!(read, "__match_row.match_item::<{item}>({offset})").unwrap();
             if source.optional {
                 write!(bindings, "__match{id}_{},", i - 1).unwrap();
             } else {
@@ -267,12 +273,11 @@ impl Compiler {
             columns.join(", "),
             order.join(", ")
         );
-        Some((
-            format!(
-                "self.{}.sqlite_match({sql:?}, |__sql_row| ({read}))",
-                database::DATA
-            ),
-            bindings,
-        ))
+        let data = database::DATA;
+        Some((format!(
+            "{{ let __decode_match = |__match_row: &::marteko_server::Row| ({read});
+                self.{data}.sqlite_match({sql:?}, __decode_match).or_else(||
+                    self.{data}.standalone_match(&__TABLES[{first}], const {{ &[{remote_steps}] }}, __decode_match)) }}"
+        ), bindings))
     }
 }

@@ -631,6 +631,26 @@ impl Database {
         }))
     }
 
+    /// Runs one joined read on a compatible standalone MartekoDB server.
+    #[doc(hidden)]
+    pub fn standalone_match<T>(
+        &self,
+        _first: &'static Table,
+        _steps: &'static [crate::MatchStep],
+        _read: impl Fn(&Row) -> T,
+    ) -> Option<Vec<T>> {
+        #[cfg(feature = "own-far")]
+        if self.0.dialect == Dialect::Marteko {
+            return self.with(false, |c| {
+                let Link::OwnFar(c) = c else { return Ok(None) };
+                let mut found = Vec::new();
+                let supported = c.match_rows(_first, _steps, |row| found.push(_read(&Row::OwnFar(row))))?;
+                Ok(supported.then_some(found))
+            });
+        }
+        None
+    }
+
     /// The first item, if there is one.
     pub fn find<T: Stored>(&self, q: &'static Question, values: &[Value]) -> Option<T> {
         let _span = trace::database(self.0.dialect, q);

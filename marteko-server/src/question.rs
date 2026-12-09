@@ -26,6 +26,16 @@ pub struct Column {
     pub optional: bool,
 }
 
+/// One indexed step in a compiler-generated match over stored lists.
+#[doc(hidden)]
+pub struct MatchStep {
+    pub table: &'static Table,
+    pub field: &'static str,
+    pub earlier: usize,
+    pub earlier_field: &'static str,
+    pub optional: bool,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum ColumnKind {
     Whole,

@@ -21,6 +21,8 @@ pub(super) const IDS: &str = "/app/1/ids";
 pub(super) const BACKUP: &str = "/app/1/backup";
 pub(super) const LISTS: &str = "/app/1/lists";
 pub(super) const KIND: &str = "application/octet-stream";
+/// Outside the tags used by single-table queries.
+pub(super) const MATCH: u8 = 255;
 
 /// So deep can tests be inside each other.
 const DEEP: usize = 1000;
