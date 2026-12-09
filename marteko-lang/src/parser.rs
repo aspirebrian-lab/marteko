@@ -656,6 +656,14 @@ impl Order {
 /// One line of a query block.
 #[derive(Clone, Debug)]
 pub enum StepKind {
+    Alias(String, Token),
+    Match {
+        list: Expr,
+        name: String,
+        name_tok: Token,
+        condition: Expr,
+        optional: bool,
+    },
     Where(Expr),
     Sort(Expr, Option<(Order, Token)>),
     Take(Expr),
@@ -2236,7 +2244,7 @@ fn parse_query(lines: &[Line], i: &mut usize, parent: &Line) -> Result<Expr, Err
 
 /// `from messages`, and the steps until `end`. There is at least one line.
 fn query_lines(lines: &[Line], i: &mut usize, end: usize) -> Result<(Expr, Vec<Step>), Error> {
-    let indent = lines[*i].indent;
+    let mut indent = lines[*i].indent;
     let mut source = None;
     let mut steps = Vec::new();
     while *i < end {
@@ -2271,6 +2279,13 @@ fn query_lines(lines: &[Line], i: &mut usize, end: usize) -> Result<(Expr, Vec<S
                 .help("say which list the query starts from: `from messages`"));
             }
             let list = c.value()?;
+            if c.eat_word("as") {
+                let (name, tok) = c.name("a name for each item")?;
+                steps.push(Step { tok: tok.clone(), kind: StepKind::Alias(name, tok) });
+                if let Some(next) = lines.get(*i).filter(|_| *i < end) {
+                    indent = indent.max(next.indent);
+                }
+            }
             c.end()?;
             source = Some(list);
             continue;
@@ -2284,6 +2299,17 @@ fn query_lines(lines: &[Line], i: &mut usize, end: usize) -> Result<(Expr, Vec<S
                     "a query has only one `from`",
                 )
                 .help("to combine two lists, make a list of both first"));
+            }
+            "match" => {
+                let optional = c.eat_word("if");
+                if optional {
+                    c.expect_word("found")?;
+                }
+                let list = c.value()?;
+                c.expect_word("as")?;
+                let (name, name_tok) = c.name("a name for each matching item")?;
+                c.expect_word("where")?;
+                StepKind::Match { list, name, name_tok, condition: c.expr()?, optional }
             }
             "where" => StepKind::Where(c.expr()?),
             "sort" => {
@@ -2359,7 +2385,7 @@ fn query_lines(lines: &[Line], i: &mut usize, end: usize) -> Result<(Expr, Vec<S
                 );
                 return Err(match closest(word, STEP_WORDS.iter().copied()) {
                     Some(s) => e.help(format!("did you mean `{s}`?")),
-                    None => e.help("a query line starts with `where`, `sort by`, `take`, `skip`, `select`, `group by` or `distinct`"),
+                    None => e.help("a query line starts with `match`, `where`, `sort by`, `take`, `skip`, `select`, `group by` or `distinct`"),
                 });
             }
         };

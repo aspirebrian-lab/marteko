@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Match two lists with named rows and a condition. Use `match if found` to keep rows that have no partner. [ASP-29](https://linear.app/aspirebrian-lab/issue/ASP-29/more-in-queries-two-lists-in-one-question-and-highest-lowest-and)
+
 - Render completed OpenUI Lang responses with registered, typed Marteko parts. The adapter supports references, data arguments and a stack layout. [ASP-31](https://linear.app/aspirebrian-lab/issue/ASP-31/render-openui-responses-with-marteko-parts)
 - Try a summary, chart or list of daily totals in the [OpenUI demo](https://martekolang.com/docs/pages/#openui). It uses sample data in the browser. Streaming and model-driven actions are outside this first version.
 

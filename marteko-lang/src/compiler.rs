@@ -23,6 +23,7 @@ mod database;
 mod fakes;
 mod generics;
 mod groups;
+mod joins;
 pub mod index;
 mod notes;
 mod outside;
@@ -2367,6 +2368,9 @@ impl Compiler {
             // A value where an optional field expects one: it is there.
             return Ok(format!("Some({code})"));
         }
+        if matches!(want, Type::Maybe(_)) && got == *want {
+            return Ok(code);
+        }
         if let Type::Maybe(inner) = &got {
             return Err(err(
                 expr,
@@ -3366,6 +3370,9 @@ impl Compiler {
 
     /// A query block: start from a list, then each step changes it.
     fn query(&mut self, source: &Expr, steps: &[Step]) -> Result<(String, Type), Error> {
+        if steps.iter().any(|step| matches!(step.kind, StepKind::Alias(..) | StepKind::Match { .. })) {
+            return self.join_query(source, steps);
+        }
         let stored = match self.stored_query(source, steps) {
             Some(query) => Some(query?),
             None => None,
@@ -3429,6 +3436,7 @@ impl Compiler {
                     let (v, c) = self.item_condition(&item, cond)?;
                     writeln!(code, "    __q.retain(|{v}| {c});").unwrap();
                 }
+                StepKind::Alias(..) | StepKind::Match { .. } => unreachable!("joins are compiled separately"),
                 StepKind::Sort(key, order) => {
                     // A field or the item itself is compared in place; anything
                     // else is worked out once per item.

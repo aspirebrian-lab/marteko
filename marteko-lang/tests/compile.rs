@@ -61,6 +61,44 @@ fn next_id() {
     assert!(error(&format!("{start}Item one = new Item with id 1, name \"a\"\nprint next id of one")).contains("needs a list"));
 }
 
+#[test]
+fn match_queries_keep_each_pair_and_optional_unmatched_rows() {
+    let source = r#"type Customer
+    Number id
+    Text name
+
+type Order
+    Number id
+    Number customerId
+
+type OrderMatch
+    Number orderId
+    optional Customer customer
+
+List of Order orders = list new Order with id 1, customerId 8, new Order with id 2, customerId 9
+List of Customer customers = list new Customer with id 8, name "Ada", new Customer with id 8, name "Lin"
+
+List of Text names =
+    from orders as order
+        match customers as customer where id of customer is customerId of order
+        select name of customer
+for each Text name in names
+    print name
+
+List of OrderMatch rows =
+    from orders as order
+        match if found customers as customer where id of customer is customerId of order
+        select new OrderMatch with orderId id of order, customer customer
+for each OrderMatch row in rows
+    Customer person = customer of row
+        if nothing
+            print "unmatched {orderId of row}"
+            stop
+    print name of person
+"#;
+    assert_eq!(run(source).lines().collect::<Vec<_>>(), ["Ada", "Lin", "Ada", "Lin", "unmatched 2"]);
+}
+
 /// Compiles and expects an error; returns "message | help".
 fn error(source: &str) -> String {
     match marteko_lang::compile(source, "test.mko") {

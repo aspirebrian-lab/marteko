@@ -587,3 +587,45 @@ fn groups_in_the_database() {
     let (said, code) = run("groups", &[("app.mko", start.as_str()), ("b.mko", &test)]);
     assert_eq!(code, 0, "{said}");
 }
+
+#[test]
+fn match_reads_both_stored_lists() {
+    let app = r#"server Shop
+type Order
+    Id id
+    Number customerNumber
+type Customer
+    Id id
+    Number customerNumber
+    Text name
+database ShopData
+    List of Order orders
+    List of Customer customers
+action CustomerNames
+uses: ShopData
+returns: List of Text
+    List of Text names =
+        from orders as order
+            match customers as customer where customerNumber of customer is customerNumber of order
+            select name of customer
+    return names
+answer load "/names"
+uses: ShopData
+returns: List of Text
+    return run CustomerNames
+"#;
+    let test = r#"test "match orders to customers"
+uses: ShopData
+    arrange
+        add new Order with customerNumber 8 to orders
+        add new Order with customerNumber 9 to orders
+        add new Customer with customerNumber 8, name "Ada" to customers
+    act
+        List of Text names = run CustomerNames
+    assert
+        count of names is 1
+        names contains "Ada"
+"#;
+    let (said, code) = run("match-stored", &[("app.mko", app), ("match.mko", test)]);
+    assert_eq!(code, 0, "{said}");
+}

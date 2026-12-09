@@ -51,6 +51,26 @@ show
                 for each Text colour in colours
                     print colour
             paragraph "There are also skip, distinct and group by. You ask a database in the same way."
+            heading "Match two lists" with id "match"
+            paragraph "Give each side a name and say what makes two items match. Each matching pair produces one result, in list order."
+            code
+                type Order
+                    Number customerId
+
+                type Customer
+                    Number id
+                    Text name
+
+                List of Order orders = list new Order with customerId 8, new Order with customerId 9
+                List of Customer customers = list new Customer with id 8, name "Ada"
+
+                List of Text names =
+                    from orders as order
+                        match customers as customer where id of customer is customerId of order
+                        select name of customer
+                print count of names
+            paragraph "Use match if found to keep items from the first list when there is no match. In select, the second item is optional. You can put it into an optional field and handle a missing value with if nothing."
+            paragraph "Available in builds from source. The first version uses one match followed by select. In a server, Marteko reads database lists and matches them in memory."
             heading "Change everything that fits"
             code
                 type Pen

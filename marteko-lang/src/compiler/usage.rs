@@ -73,6 +73,11 @@ pub(super) fn visit_expr(expr: &Expr, f: &mut dyn FnMut(&Expr)) {
             visit_expr(source, f);
             for step in steps {
                 match &step.kind {
+                    StepKind::Alias(..) => {}
+                    StepKind::Match { list, condition, .. } => {
+                        visit_expr(list, f);
+                        visit_expr(condition, f);
+                    }
                     StepKind::Where(e)
                     | StepKind::Sort(e, _)
                     | StepKind::Take(e)
