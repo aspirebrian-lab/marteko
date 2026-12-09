@@ -637,6 +637,16 @@ impl Compiler {
             ask.values.splice(0..0, values.collect::<Vec<_>>());
             return Ok(format!("{pad}{{ {once}{}; }}\n", self.ask_for("change", what, list, &ask)));
         }
+        let scale = if whole && let [(field, _, expr)] = sets && new[0].ty == Type::Decimal {
+            self.scale_factor(&ty, field, expr).map(|factor| {
+                let mut scale = Ask { tests: ask.tests.clone(), more: format!("set: &[{field:?}], scale: true, "), values: vec![] };
+                scale.values.push(value("__scale"));
+                scale.values.extend(ask.values.iter().cloned());
+                (factor, self.ask_for("change", "UpdateAll", list, &scale))
+            })
+        } else {
+            None
+        };
         // Rust does the rest, with what the database found.
         let mut found = self.ask_items(list, item, &ask);
         if !whole {
@@ -655,9 +665,35 @@ impl Compiler {
             write!(change, "__x.{} = __new{at}.clone(); ", ident(field)).unwrap();
         }
         let q = self.question("Update", list, "");
-        Ok(format!(
+        let fallback = format!(
             "{found}{once}let __found: Vec<{item}> = __found.into_iter().map(|mut __x| {{ {each}{change}__x }}).collect(); for __x in &__found {{ self.{DATA}.update({q}, __x); }} }}\n"
-        ))
+        );
+        Ok(match scale {
+            Some((factor, change)) => format!(
+                "{pad}{{ let __scale: f64 = {factor}; if __scale.is_finite() && self.{DATA}.supports_decimal_scale() {{ {change}; }} else {{ {fallback} }} }}\n"
+            ),
+            None => fallback,
+        })
+    }
+
+    fn scale_factor(&mut self, item: &Type, field: &str, expr: &Expr) -> Option<String> {
+        let ExprKind::Math(MathOp::Times, own, factor) = &expr.kind else { return None };
+        let row = self.enter_item(item);
+        let result = (|| {
+            let (own, _) = self.borrowable(own)?;
+            let field = ident(field);
+            if own != format!("{row}.{field}") && own != format!("(*{row}).{field}") {
+                return None;
+            }
+            match &factor.kind {
+                ExprKind::Number(_) | ExprKind::Decimal(_) => {}
+                ExprKind::Name(_) | ExprKind::Field(..) if self.borrowable(factor).is_some_and(|(path, _)| !of_item(&path, &row)) => {}
+                _ => return None,
+            }
+            self.expect(factor, &Type::Decimal).ok()
+        })();
+        self.leave_item();
+        result
     }
 }
 

@@ -505,6 +505,21 @@ mod tests {
     }
 
     #[test]
+    fn update_parameters_are_data_only() {
+        let query = "from pens\nwhere colour is chosen\nset price to factor";
+        let chosen = "first line\nsecond line";
+        let allowed = [("chosen".into(), Json::from(chosen)), ("factor".into(), Json::Number(2.0))];
+        let parsed = read(query, &allowed, &lists()).unwrap();
+        assert_eq!(parsed.query.list, "pens");
+        assert_eq!(parsed.query.set, ["price"]);
+        assert_eq!(parsed.query.tests, [Want::Compare(Compare::Is, field("colour"), Term::Given)]);
+        assert_eq!(parsed.values, [Value::Real(2.0), Value::Text(chosen.into())]);
+        let wrong_type = [("chosen".into(), Json::from(chosen)), ("factor".into(), Json::from("2 units"))];
+        assert!(read(query, &wrong_type, &lists()).is_err());
+        assert!(read("from chosen", &allowed, &lists()).is_err());
+    }
+
+    #[test]
     fn mistakes() {
         says("from pen", "did you mean `pens`?");
         says("from pens\nwhere color is \"red\"", "did you mean `colour`?");

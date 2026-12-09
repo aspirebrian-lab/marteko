@@ -680,8 +680,15 @@ impl Database {
 
     /// Changes something and gives nothing back.
     pub fn change(&self, q: &'static Question, values: &[Value]) {
+        assert!(!q.scale || self.supports_decimal_scale(), "database cannot scale a column directly");
         let _span = trace::database(self.0.dialect, q);
         self.with(true, |c| c.change(q, values));
+    }
+
+    #[doc(hidden)]
+    pub fn supports_decimal_scale(&self) -> bool {
+        // Other engines can fail on a floating-point overflow where Rust and SQLite store infinity.
+        self.0.dialect == Dialect::Sqlite
     }
 
     /// Starts something that is stored as a whole, or not at all.

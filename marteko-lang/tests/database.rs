@@ -688,3 +688,45 @@ uses: ShopData
     let (said, code) = run("numeric-aggregates", &[("app.mko", app), ("aggregate.mko", test)]);
     assert_eq!(code, 0, "{said}");
 }
+
+#[test]
+fn database_scales_decimal_with_typed_parameters() {
+    let app = r#"server Shop
+type Pen
+    Id id
+    Text colour
+    Decimal price
+database ShopData
+    List of Pen pens
+action Adjust
+input: Text chosen, Number factor
+uses: ShopData
+    from pens
+    where colour is chosen
+    set price to price * factor
+answer load "/pens"
+uses: ShopData
+returns: List of Pen
+    List of Pen found =
+        from pens
+        where true
+    return found
+"#;
+    let generated = rust(app);
+    assert!(generated.contains("scale: true"));
+    assert!(generated.contains("supports_decimal_scale"));
+    let test = r#"test "scale only matching rows"
+uses: ShopData
+    arrange
+        add new Pen with colour "deep\nred", price 2.5 to pens
+        add new Pen with colour "blue", price 5 to pens
+    act
+        run Adjust with "deep\nred", 3
+    assert
+        any in pens where colour is "deep\nred" and price is 7.5
+        any in pens where colour is "blue" and price is 5
+        count of pens is 2
+"#;
+    let (said, code) = run("decimal-scale", &[("app.mko", app), ("scale.mko", test)]);
+    assert_eq!(code, 0, "{said}");
+}

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- SQLite can multiply a Decimal field in a filtered bulk update with a typed factor. [ASP-29](https://linear.app/aspirebrian-lab/issue/ASP-29/more-in-queries-two-lists-in-one-question-and-highest-lowest-and)
+
 - Group by several fields in one query, such as `group by customer, month`. Each combination gets its own group. [ASP-29](https://linear.app/aspirebrian-lab/issue/ASP-29/more-in-queries-two-lists-in-one-question-and-highest-lowest-and)
 
 - Match two lists with named rows and a condition. Use `match if found` to keep rows that have no partner. [ASP-29](https://linear.app/aspirebrian-lab/issue/ASP-29/more-in-queries-two-lists-in-one-question-and-highest-lowest-and)

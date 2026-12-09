@@ -163,6 +163,9 @@ show
                     remove
             use Same with sql "UPDATE pens SET sold = 1\nWHERE colour = 'red';\nDELETE FROM pens WHERE sold = 1", linq "await db.Pens\n    .Where(p => p.Colour == \"red\")\n    .ExecuteUpdateAsync(s => s\n        .SetProperty(p => p.Sold, true));\nawait db.Pens.Where(p => p.Sold)\n    .ExecuteDeleteAsync();"
             paragraph "Did you forget the where? Then Marteko does not run your program. For all pens, write where true."
+            heading "Multiply prices in SQLite" with id "computed-update"
+            paragraph "In builds from source, a single Decimal update such as set price to price * factor can run in SQLite when SQLite can also apply the filter. Marteko passes the factor as a number and any filter inputs as separate parameters."
+            paragraph "Other backends and expressions use the normal row-by-row path. When calling the MartekoDB query endpoint, keep the query in application code and send visitor values separately in with."
             heading "What to know"
             list
                 item "This works for SQLite, Postgres, SQL Server, MongoDB and MartekoDB. Your code stays the same."

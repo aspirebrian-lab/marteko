@@ -151,7 +151,12 @@ impl Writer<'_> {
             What::UpdateAll => {
                 let set: Vec<String> = q.set.iter()
                     .filter_map(|name| self.table.columns.iter().find(|c| c.name == *name))
-                    .map(|c| format!("{} = {}", self.dialect.quoted(c.name), self.given(c.kind)))
+                    .map(|c| {
+                        let column = self.dialect.quoted(c.name);
+                        let parameter = self.given(c.kind);
+                        let new = if q.scale { format!("{column} * {parameter}") } else { parameter };
+                        format!("{column} = {new}")
+                    })
                     .collect();
                 format!("UPDATE {table} SET {}{}", set.join(", "), self.all(q.tests))
             }

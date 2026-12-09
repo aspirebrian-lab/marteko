@@ -389,6 +389,9 @@ returns: List of Order
   different for each item (`set price to price * 2`), or the database does not know the `where`
   (`ends with`), the server reads the items first. For more fields, use a
   comma: `set sold to true, price to 0`.
+  Builds from source also let SQLite execute `set price to price * factor` for one
+  Decimal field when the filter can run in SQLite. The compiler fixes the operation and fields.
+  The factor and filter inputs travel as typed parameters. Other cases use the normal row-by-row path.
 - `group by` makes one item for everything that is the same. The next line is `select`, with
   that field and `group`, the items that are in it:
 

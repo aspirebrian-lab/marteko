@@ -57,6 +57,8 @@ pub struct Question {
     pub sums: &'static [&'static str],
     /// For [`What::UpdateAll`]: the fields that change. Their new values come first.
     pub set: &'static [&'static str],
+    /// Scale one Decimal field by the first value, using its current value.
+    pub scale: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -135,7 +137,7 @@ pub enum Side {
 
 impl Question {
     pub const fn new(what: What, table: &'static Table) -> Question {
-        Question { what, table, tests: &[], sort: None, most: Most::All, skip: false, by: "", sums: &[], set: &[] }
+        Question { what, table, tests: &[], sort: None, most: Most::All, skip: false, by: "", sums: &[], set: &[], scale: false }
     }
 
     /// Does it only read?
