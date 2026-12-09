@@ -28,6 +28,10 @@ show
     section with class "wide band"
         heading "Learn it once, use it everywhere"
         use Kinds
+    section with class "wide band"
+        heading "Your favourite .NET package features, built in"
+        paragraph "Dispatch actions and events like with MediatR, validate requests like with FluentValidation, and copy matching fields like with AutoMapper."
+        link "See the built-in features and examples" with href "/docs/servers#built-in", class "next"
     section with class "wide band split"
         section
             heading "It finds the mistake before your visitor does"

@@ -28,8 +28,10 @@ show
                     add order to orders
                     return count of orders
             paragraph "Run it with marteko run shop.mko, and open localhost:8080/docs. There you see every address with its note, and you can try them."
-            heading "Check what comes in"
-            paragraph "Put the rules behind the fields. Who sends something wrong hears what is wrong."
+            heading "Your favourite .NET package features, built in" with id "built-in"
+            paragraph "These examples use Marteko's own syntax for common jobs you might use .NET packages for."
+            subheading "Validate requests (FluentValidation)"
+            paragraph "Write rules next to the fields. Marteko checks the request before the answer runs and returns HTTP 400 with a message when a rule fails."
             code
                 server Shop
 
@@ -43,8 +45,8 @@ show
                 at most: 10 per minute
                 returns: Text
                     return "Thank you, {name of order}"
-            heading "Actions and news"
-            paragraph "An action is what your app can do, apart from its addresses. It can announce that something happened. Others wait for that, also in a browser."
+            subheading "Dispatch actions and events (MediatR)"
+            paragraph "Use run to call an action and announce to notify its handlers. Use before every action and after every action for work shared by all actions."
             code
                 server Shop
 
@@ -58,6 +60,9 @@ show
                 when announced OrderPlaced news
                     log "New order: {order of news}"
 
+                before every action
+                    log "Start: {action}"
+
                 answer post "/api/orders"
                 input: Text order
                     run PlaceOrder with order
@@ -67,6 +72,39 @@ show
                 sends: Text
                     when announced OrderPlaced news
                         send order of news
+            paragraph "The same event reaches browsers through answer listen. This covers live server-to-browser updates, a common use of SignalR."
+            subheading "Map matching fields (AutoMapper)"
+            paragraph "Use new ... from to copy fields with the same name and type. Supply the other fields explicitly."
+            code
+                type OrderRequest
+                    Text name
+                    Number pens
+
+                type OrderReceipt
+                    Text name
+                    Number pens
+                    Text status
+
+                OrderRequest sent = new OrderRequest with name "Alex", pens 3
+                OrderReceipt receipt = new OrderReceipt from sent with status "received"
+                print status of receipt
+            subheading "Inject services"
+            paragraph "Declare the service once and list it under uses: wherever you need it. Marteko creates a one per request service for each request. Classes can implement a contract, and tests can supply a fake."
+            code
+                server Shop
+                one per request: OrderPrices
+
+                answer load "/api/price"
+                input: Number pens
+                uses: OrderPrices prices
+                returns: Number
+                    return in prices price with pens
+
+                class OrderPrices
+                function price
+                input: Number pens
+                returns: Number
+                    return pens * 2
             heading "Only for who is logged in"
             code
                 server Shop
