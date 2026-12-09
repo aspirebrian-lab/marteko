@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Group by several fields in one query, such as `group by customer, month`. Each combination gets its own group. [ASP-29](https://linear.app/aspirebrian-lab/issue/ASP-29/more-in-queries-two-lists-in-one-question-and-highest-lowest-and)
+
 - Match two lists with named rows and a condition. Use `match if found` to keep rows that have no partner. [ASP-29](https://linear.app/aspirebrian-lab/issue/ASP-29/more-in-queries-two-lists-in-one-question-and-highest-lowest-and)
 - Get the highest, lowest or average value from a numeric list or a field in a group. Empty input gives `nothing`. [ASP-29](https://linear.app/aspirebrian-lab/issue/ASP-29/more-in-queries-two-lists-in-one-question-and-highest-lowest-and)
 

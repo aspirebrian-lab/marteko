@@ -402,6 +402,8 @@ returns: List of Order
 
   `sum of` a Number or a Decimal and `count of group` are done by the database, also after a
   `where`. With `count of group where ...` Rust does it, with the pens the database gives.
+  Builds from source also support comma-separated keys, such as `group by customer, month`.
+  Marteko groups the rows after fetching them from the database.
 - The compiler sees which fields you search by with `is`, and makes the indexes.
 - There is no `SaveChanges`. An answer or action stores everything when it is done,
   or nothing when it fails. Live news waits until it is stored.
@@ -1307,8 +1309,8 @@ Your own CSS always wins over Marteko's, without `!important`.
   is not sent when the server stops.
 - The database is SQLite, MartekoDB, Postgres, SQL Server or MongoDB. Others, like Cosmos DB and
   MySQL, are not there yet. They are tested and measured on one computer, not yet in a real cloud.
-- `group by` takes one field. There is no highest, lowest or average of a group yet, and you
-  cannot join two lists in one question.
+- Builds from source support `match`, grouping by several fields, and highest, lowest and
+  average values. These steps run in Marteko after fetching the rows.
 - MartekoDB can be in a folder or in Azure, not in AWS or Google yet.
 - `marteko publish` is tested with Docker and its registry, not yet on a real cloud.
 - Elements are builders (`div().class(...)`), not an HTML-like `view!` macro yet.

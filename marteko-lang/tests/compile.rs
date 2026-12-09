@@ -145,6 +145,23 @@ print missing
     assert_eq!(lines, ["3, -4, 0", "3.5", "3.5", "empty"]);
 }
 
+#[test]
+fn groups_by_the_combination_of_fields() {
+    let source = r#"type Sale
+    Text customer
+    Decimal month
+    Number price
+List of Sale sales = list new Sale with customer "Ada", month -0.0, price 2, new Sale with customer "Lin", month 0.0, price 3, new Sale with customer "Ada", month 1.0, price 4, new Sale with customer "Ada", month 0.0, price 5
+List of Text totals =
+    from sales
+    group by customer, month
+    select "{customer}: {sum of price}"
+for each Text total in totals
+    print total
+"#;
+    assert_eq!(run(source).lines().collect::<Vec<_>>(), ["Ada: 7", "Lin: 3", "Ada: 4"]);
+}
+
 /// Compiles and expects an error; returns "message | help".
 fn error(source: &str) -> String {
     match marteko_lang::compile(source, "test.mko") {
@@ -579,7 +596,7 @@ fn query_mistakes() {
     assert!(q("    selct author").contains("did you mean `select`?"));
     assert!(q("    group by author").contains("the next line is a `select`"));
     assert!(q("    group by author\n    take 2\n    select author").contains("the next line is a `select`"));
-    assert!(q("    group by author, text\n    select author").contains("takes one field"));
+    assert!(q("    group by author, author\n    select author").contains("already in this group by"));
     assert!(q("    group by authr\n    select author").contains("did you mean `author`?"));
     assert!(q("    group by \"x\"\n    select author").contains("needs a field"));
     assert!(q("    group by author\n    select text").contains("`text` can be different for everything in the group"));

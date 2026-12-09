@@ -464,7 +464,7 @@ impl Compiler {
                 }
                 StepKind::Take(n) if take.is_none() => take = Some(self.expect(n, &Type::Number)?),
                 StepKind::Skip(n) if !cut => skip = Some(self.expect(n, &Type::Number)?),
-                StepKind::Group(by, select) if order.is_none() && !cut => {
+                StepKind::Group(fields, select) if order.is_none() && !cut && let [by] = fields.as_slice() => {
                     if let Some((code, ty)) = self.stored_groups(list, item, &wheres, by, select)? {
                         return Ok((code, ty, &steps[done + 1..]));
                     }

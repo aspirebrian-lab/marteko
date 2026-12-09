@@ -168,6 +168,6 @@ show
                 item "This works for SQLite, Postgres, SQL Server, MongoDB and MartekoDB. Your code stays the same."
                 item "What a visitor sends is never part of the SQL text, so nobody can put their own SQL in it."
                 item "Marteko sees which fields you search by with is, and makes the indexes."
-                item "Not there yet: joining two lists in one question. Ask two questions instead. And group by takes one field, with no highest, lowest or average yet."
+                item "In builds from source, Marteko can match two lists, group by several fields, and calculate the highest, lowest or average. These steps run in Marteko after reading the rows."
             link "Next: MartekoDB" to OwnDatabase with class "next"
     use Foot

@@ -26,6 +26,60 @@ pub(super) struct By {
     path: String,
 }
 
+struct GroupKey {
+    bind: String,
+    lookup: String,
+    insert: String,
+    display_type: String,
+    display: String,
+}
+
+impl GroupKey {
+    fn new(fields: &[By]) -> Self {
+        if let [by] = fields {
+            let path = &by.path;
+            let (lookup, insert) = match by.ty {
+                Type::Text => (format!("{path}.as_str()"), format!("{path}.clone()")),
+                Type::Decimal => (format!("&({path} + 0.0).to_bits()"), format!("({path} + 0.0).to_bits()")),
+                _ => (format!("&{path}"), path.clone()),
+            };
+            return Self {
+                bind: format!("let {} = &__x;", by.item),
+                lookup,
+                insert,
+                display_type: by.ty.rust(),
+                display: format!("{path}.clone()"),
+            };
+        }
+        let mut bind = String::new();
+        let mut types = Vec::new();
+        let mut display = Vec::new();
+        let mut hash_values = Vec::new();
+        for by in fields {
+            let path = &by.path;
+            writeln!(bind, "let {} = &__x;", by.item).unwrap();
+            types.push(by.ty.rust());
+            display.push(format!("{path}.clone()"));
+            // Same equality as the single-field keys, including -0 and 0.
+            hash_values.push(match by.ty {
+                Type::Decimal => format!("({path} + 0.0).to_bits()"),
+                Type::Text => format!("{path}.clone()"),
+                _ => path.clone(),
+            });
+        }
+        // Nested pairs avoid Rust's trait limits for flat tuples.
+        let hash = hash_values.into_iter().rev().fold("()".to_owned(), |tail, value| format!("({value}, {tail})"));
+        writeln!(bind, "let __hash = {hash};").unwrap();
+        Self {
+            bind,
+            lookup: "&__hash".into(),
+            insert: "__hash".into(),
+            display_type: format!("({})", types.join(", ")),
+            display: format!("({})", display.join(", ")),
+        }
+    }
+}
+
 impl Compiler {
     pub(super) fn group_by(&mut self, item: &Type, by: &Expr) -> Result<By, Error> {
         let (ExprKind::Name(name) | ExprKind::Field(_, name)) = &by.kind else {
@@ -51,12 +105,18 @@ impl Compiler {
     }
 
     /// The `select`: Rust code that uses `__key` and what is in the group.
-    fn group_select(&mut self, by: &By, select: &Expr, group: Group) -> Result<(String, Type), Error> {
-        let mut key = Var::new(by.ty.clone(), "(*__key)");
-        key.note = "the same in the whole group".into();
+    fn group_select(&mut self, fields: &[By], select: &Expr, group: Group) -> Result<(String, Type), Error> {
+        let mut vars = HashMap::new();
+        for (index, by) in fields.iter().enumerate() {
+            let path = if fields.len() == 1 { "(*__key)".into() } else { format!("__key.{index}") };
+            let mut key = Var::new(by.ty.clone(), path);
+            key.note = "the same in the whole group".into();
+            vars.insert(by.name.clone(), key);
+        }
         let mut items = Var::new(Type::List(Box::new(group.item.clone())), "(*__group)");
         items.note = "everything in this group".into();
-        self.scopes.push(HashMap::from([(by.name.clone(), key), ("group".to_string(), items)]));
+        vars.insert("group".to_string(), items);
+        self.scopes.push(vars);
         self.closures += 1;
         let outside = self.group.replace(group);
         let made = self.expr(select, None);
@@ -72,8 +132,16 @@ impl Compiler {
 
     /// Rust code that turns the list `__q` into a list of what `select` makes. `refs`: they
     /// are references to the items.
-    pub(super) fn group_step(&mut self, item: &Type, refs: bool, by: &Expr, select: &Expr) -> Result<(String, Type), Error> {
-        let by = self.group_by(item, by)?;
+    pub(super) fn group_step(&mut self, item: &Type, refs: bool, fields: &[Expr], select: &Expr) -> Result<(String, Type), Error> {
+        let mut names = HashSet::new();
+        let mut by = Vec::new();
+        for field in fields {
+            let key = self.group_by(item, field)?;
+            if !names.insert(key.name.clone()) {
+                return Err(err(field, format!("`{}` is already in this group by", key.name)));
+            }
+            by.push(key);
+        }
         let (made, ty) = self.group_select(&by, select, Group { item: item.clone(), sums: None })?;
         let mut code = String::new();
         // Who wants the list itself needs the items, and not references to them.
@@ -82,24 +150,19 @@ impl Compiler {
             writeln!(code, "    let __q: Vec<{}> = __q.into_iter().cloned().collect();", item.rust()).unwrap();
         }
         let amp = if refs && !copy { "&" } else { "" };
-        let (v, path, key) = (&by.item, &by.path, by.ty.rust());
-        // A Decimal has no hash. Adding 0 makes -0 the same as 0.
-        let (hash, look, keep) = match by.ty {
-            Type::Text => ("String", format!("{path}.as_str()"), format!("{path}.clone()")),
-            Type::Decimal => ("u64", format!("&({path} + 0.0).to_bits()"), format!("({path} + 0.0).to_bits()")),
-            _ => (key.as_str(), format!("&{path}"), path.clone()),
-        };
+        let key = GroupKey::new(&by);
+        let GroupKey { bind, lookup, insert, display_type, display } = key;
         write!(
             code,
-            "    let mut __groups: Vec<({key}, Vec<{amp}{}>)> = Vec::new();
-    let mut __places: std::collections::HashMap<{hash}, usize> = std::collections::HashMap::new();
+            "    let mut __groups: Vec<({display_type}, Vec<{amp}{}>)> = Vec::new();
+    let mut __places = std::collections::HashMap::new();
     for __x in __q {{
-        let {v} = &__x;
-        let __place = match __places.get({look}) {{
+        {bind}
+        let __place = match __places.get({lookup}) {{
             Some(__place) => *__place,
             None => {{
-                __places.insert({keep}, __groups.len());
-                __groups.push(({path}.clone(), Vec::new()));
+                __places.insert({insert}, __groups.len());
+                __groups.push(({display}, Vec::new()));
                 __groups.len() - 1
             }}
         }};
@@ -147,7 +210,7 @@ impl Compiler {
         let reads: Vec<String> = columns.iter().enumerate().map(|(i, ty)| format!("<{ty} as ::marteko_server::Field>::read(__row, {i})")).collect();
         let names: String = (0..sums.len()).map(|i| format!(", __sum{i}")).collect();
         let group = Group { item: item.clone(), sums: Some(sums.clone()) };
-        let (made, ty) = self.group_select(by, select, group)?;
+        let (made, ty) = self.group_select(std::slice::from_ref(by), select, group)?;
         let after = format!(".iter().map(|(__key, __count{names})| {made}).collect::<Vec<{}>>()", ty.rust());
         Ok(Some(InDatabase { read: format!("|__row| ({})", reads.join(", ")), sums, after, ty }))
     }

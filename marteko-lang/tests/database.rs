@@ -636,9 +636,11 @@ fn numeric_aggregates_read_stored_lists_and_groups() {
 type Sale
     Id id
     Text day
+    Number shop
     Number price
 type Daily
     Text day
+    Number shop
     optional Number high
     optional Number low
     optional Decimal mean
@@ -649,8 +651,8 @@ uses: ShopData
 returns: List of Daily
     List of Daily found =
         from sales
-        group by day
-        select new Daily with day day, high highest of price in group, low lowest of price in group, mean average of price in group
+        group by day, shop
+        select new Daily with day day, shop shop, high highest of price in group, low lowest of price in group, mean average of price in group
     return found
 action AverageSale
 uses: ShopData
@@ -668,16 +670,20 @@ returns: List of Daily
 uses: ShopData
     arrange
         Decimal emptyAverage = run AverageSale
-        add new Sale with day "Mon", price 2 to sales
-        add new Sale with day "Mon", price 5 to sales
+        add new Sale with day "Mon", shop 1, price 2 to sales
+        add new Sale with day "Mon", shop 1, price 5 to sales
+        add new Sale with day "Mon", shop 2, price 8 to sales
+        add new Sale with day "Tue", shop 1, price 1 to sales
         Decimal overall = run AverageSale
     act
         List of Daily found = run DailySales
     assert
         emptyAverage is 0
-        overall is 3.5
-        count of found is 1
-        found contains new Daily with day "Mon", high 5, low 2, mean 3.5
+        overall is 4
+        count of found is 3
+        found contains new Daily with day "Mon", shop 1, high 5, low 2, mean 3.5
+        found contains new Daily with day "Mon", shop 2, high 8, low 8, mean 8.0
+        found contains new Daily with day "Tue", shop 1, high 1, low 1, mean 1.0
 "#;
     let (said, code) = run("numeric-aggregates", &[("app.mko", app), ("aggregate.mko", test)]);
     assert_eq!(code, 0, "{said}");

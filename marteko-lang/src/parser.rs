@@ -670,7 +670,7 @@ pub enum StepKind {
     Skip(Expr),
     Select(Expr),
     /// `group by colour`, and the `select` below it.
-    Group(Expr, Expr),
+    Group(Vec<Expr>, Expr),
     Distinct,
 }
 
@@ -2361,10 +2361,10 @@ fn query_lines(lines: &[Line], i: &mut usize, end: usize) -> Result<(Expr, Vec<S
             "distinct" => StepKind::Distinct,
             "group" => {
                 c.expect_word("by")?;
-                let by = c.value()?;
+                let mut by = vec![c.value()?];
                 let wrong = |message: &str| Error::new(line.number, first.col, first.len, message);
-                if c.eat(&Tok::Comma) {
-                    return Err(wrong("`group by` takes one field").help("write one field, like `group by colour`"));
+                while c.eat(&Tok::Comma) {
+                    by.push(c.value()?);
                 }
                 c.end()?;
                 let Some(next) = lines[*i..end].first().filter(|l| l.indent == indent && l.tokens[0].is("select")) else {

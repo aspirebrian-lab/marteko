@@ -51,6 +51,23 @@ show
                 for each Text colour in colours
                     print colour
             paragraph "There are also skip, distinct and group by. You ask a database in the same way."
+            heading "Group by several fields" with id "group-by"
+            paragraph "Separate the fields with commas. Marteko makes one group for each combination. The select line can use each field and the group itself."
+            code
+                type Sale
+                    Text month
+                    Text customer
+                    Number price
+
+                List of Sale sales = list new Sale with month "May", customer "Ada", price 8, new Sale with month "May", customer "Ada", price 2, new Sale with month "May", customer "Lin", price 5
+
+                List of Text totals =
+                    from sales
+                    group by customer, month
+                    select "{customer} in {month}: {sum of price}"
+                for each Text total in totals
+                    print total
+            paragraph "Available in builds from source. For stored lists, Marteko groups the rows after the database returns them."
             heading "Match two lists" with id "match"
             paragraph "Give each side a name and say what makes two items match. Each matching pair produces one result, in list order."
             code

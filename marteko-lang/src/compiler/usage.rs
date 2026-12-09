@@ -85,7 +85,9 @@ pub(super) fn visit_expr(expr: &Expr, f: &mut dyn FnMut(&Expr)) {
                     | StepKind::Skip(e)
                     | StepKind::Select(e) => visit_expr(e, f),
                     StepKind::Group(by, e) => {
-                        visit_expr(by, f);
+                        for field in by {
+                            visit_expr(field, f);
+                        }
                         visit_expr(e, f);
                     }
                     StepKind::Distinct => {}

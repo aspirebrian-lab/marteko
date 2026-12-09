@@ -132,7 +132,10 @@ impl<'a> Reader<'a> {
                 StepKind::Take(n) if take.is_none() => take = Some(self.count(n)?),
                 StepKind::Skip(n) if !cut => skip = Some(self.count(n)?),
                 StepKind::Select(what) => show = Some(self.select(what)?),
-                StepKind::Group(by, select) if !cut && self.query.sort.is_none() => show = Some(self.group(by, select)?),
+                StepKind::Group(fields, select) if !cut && self.query.sort.is_none() && let [by] = fields.as_slice() => show = Some(self.group(by, select)?),
+                StepKind::Group(fields, _) if fields.len() > 1 => {
+                    return not_now(step, "grouping on multiple fields is available in Marteko programs");
+                }
                 StepKind::Distinct => return not_now(step, "the database cannot do `distinct` yet: use `group by`"),
                 _ => return not_now(step, "this step comes too late: first `where`, then `sort by`, then `skip` and `take`"),
             }
