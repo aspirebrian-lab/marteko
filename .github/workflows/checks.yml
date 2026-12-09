@@ -1,5 +1,5 @@
 name: checks
-# Only by hand, because it takes about 25 of the free minutes: gh workflow run checks --ref servers
+# Only by hand, because it takes about 25 of the free minutes: gh workflow run checks --ref main
 on:
   workflow_dispatch:
 concurrency:
