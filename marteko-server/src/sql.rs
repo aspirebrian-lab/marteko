@@ -6,7 +6,7 @@
 
 use std::fmt::Write;
 
-use crate::question::{ColumnKind, Compare, Most, Question, Side, Table, Test, What};
+use crate::question::{ColumnKind, Compare, MatchStep, Most, Question, Side, Table, Test, What};
 
 /// A program only has the kinds that its `app.settings` names.
 #[cfg_attr(not(all(feature = "postgres", feature = "sqlserver", feature = "mongodb", feature = "own")), allow(dead_code))]
@@ -43,6 +43,37 @@ struct Writer<'a> {
 }
 
 impl Dialect {
+    pub(crate) fn match_words(self, first: &Table, steps: &[MatchStep]) -> String {
+        let quoted = |name: &str| match self {
+            SqlServer => format!("[{}]", name.replace(']', "]]")),
+            _ => format!("\"{}\"", name.replace('"', "\"\"")),
+        };
+        let mut columns = Vec::new();
+        let mut order = Vec::new();
+        for (i, table) in std::iter::once(first).chain(steps.iter().map(|s| s.table)).enumerate() {
+            order.push(format!("t{i}.{}", quoted("id")));
+            columns.extend(std::iter::once("id").chain(table.columns.iter().map(|c| c.name))
+                .map(|column| format!("t{i}.{}", quoted(column))));
+        }
+        let mut sql = format!("SELECT {} FROM {} AS t0", columns.join(", "), quoted(first.name));
+        for (i, step) in steps.iter().enumerate() {
+            let current = i + 1;
+            let kind = if step.optional { "LEFT JOIN" } else { "JOIN" };
+            let key = |alias, field: &str| format!("t{alias}.{}", quoted(field));
+            let right = key(current, step.field);
+            let earlier = key(step.earlier, step.earlier_field);
+            // The stored Number decoder reads null as zero. Keep the
+            // right-hand column bare so the database can use its index.
+            let earlier = if step.earlier_field == "id" { earlier } else { format!("COALESCE({earlier}, 0)") };
+            write!(sql, " {kind} {} AS t{current} ON {right} = {earlier}", quoted(step.table.name)).unwrap();
+            if step.field != "id" {
+                write!(sql, " OR ({right} IS NULL AND {earlier} = 0)").unwrap();
+            }
+        }
+        write!(sql, " ORDER BY {}", order.join(", ")).unwrap();
+        sql
+    }
+
     /// The name that OpenTelemetry has for it.
     pub fn name(self) -> &'static str {
         match self {

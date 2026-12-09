@@ -682,8 +682,8 @@ returns: List of ResultRow
     return run FindMatches
 "#;
     let compiled = marteko_lang::compile(app, "app.mko").unwrap();
-    assert_eq!(compiled.matches(".sqlite_match(").count(), 1);
-    assert!(compiled.contains("LEFT JOIN"));
+    assert_eq!(compiled.matches(".database_match(").count(), 1);
+    assert!(compiled.contains("optional: true"));
     let test = r#"test "orders, duplicates and left misses agree"
 uses: ShopData
     arrange

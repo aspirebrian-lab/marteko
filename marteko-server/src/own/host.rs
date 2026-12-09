@@ -20,11 +20,12 @@ use crate::http::{Request, Response};
 use crate::link::{Done, Trouble};
 use crate::log::{Level, log};
 use crate::login::random;
-use crate::question::{ColumnKind, Compare, Value, What};
+use crate::question::{ColumnKind, Value, What};
 
 use super::entra::Entra;
 use super::plan::Plan;
-use super::query::{Look, Query, Term, Want};
+use super::matches::{self, MatchPlan};
+use super::query::{Look, Query};
 pub use super::query::{Asked, Seen, Show, Words};
 use super::record::{self, Reader, number, text};
 use super::state::{Field, Shape, State};
@@ -145,14 +146,6 @@ pub(super) fn planned(state: &State, query: &Query) -> Done<Rc<Plan>> {
     Ok(Rc::new(Plan::new(state, query)?))
 }
 
-struct MatchPlan {
-    plan: Rc<Plan>,
-    columns: u64,
-    /// The earlier row and the position of its key in the projected columns.
-    key: Option<(usize, usize)>,
-    optional: bool,
-}
-
 fn match_table(r: &mut Reader<'_>) -> Option<Query> {
     let mut query = Query::new(What::Items, r.text()?);
     let count = r.count()?;
@@ -176,7 +169,7 @@ fn match_plan(state: &State, user: &User, bytes: &[u8]) -> Result<Vec<MatchPlan>
     let first = match_table(&mut r).ok_or_else(bad)?;
     let count = r.count().filter(|n| (1..64).contains(n)).ok_or_else(bad)?;
     allowed(user, What::Items, &first.list)?;
-    let mut plans = vec![MatchPlan { plan: planned(state, &first)?, columns: 1 + first.columns.len() as u64, key: None, optional: false }];
+    let mut plans = vec![MatchPlan { plan: Plan::new(state, &first).map_err(wrong)?, columns: 1 + first.columns.len(), key: None, optional: false }];
     let mut tables = vec![first];
     for i in 0..count {
         let mut table = match_table(&mut r).ok_or_else(bad)?;
@@ -196,56 +189,19 @@ fn match_plan(state: &State, user: &User, bytes: &[u8]) -> Result<Vec<MatchPlan>
         let column = if earlier_field == "id" { 0 } else {
             1 + other.columns.iter().position(|name| name == earlier_field).ok_or_else(bad)?
         };
-        table.tests.push(Want::Compare(Compare::Is, Term::Field(field.into()), Term::Given));
-        let plan = planned(state, &table)?;
+        table.tests.push(matches::key_test(field));
+        let plan = Plan::new(state, &table).map_err(wrong)?;
         if !plan.indexed() {
             return Err(wrong("a match needs an index"));
         }
-        plans.push(MatchPlan { plan, columns: 1 + table.columns.len() as u64, key: Some((earlier, column)), optional });
+        let key = plans[..earlier].iter().map(|plan| plan.columns).sum::<usize>() + column;
+        plans.push(MatchPlan { plan, columns: 1 + table.columns.len(), key: Some(key), optional });
         tables.push(table);
     }
-    if !r.0.is_empty() || plans.iter().map(|s| s.columns).sum::<u64>() > 2000 {
+    if !r.0.is_empty() || plans.iter().map(|s| s.columns).sum::<usize>() > 2000 {
         return Err(bad());
     }
     Ok(plans)
-}
-
-type MatchOutput<'a> = dyn FnMut(&[Vec<u8>]) -> Result<(), No> + 'a;
-
-fn match_rows(
-    state: &State,
-    steps: &[MatchPlan],
-    rows: &mut Vec<Vec<u8>>,
-    output: &mut MatchOutput<'_>,
-) -> Result<(), No> {
-    let Some(step) = steps.get(rows.len()) else { return output(rows) };
-    let values = step.key.map(|(earlier, column)| {
-        match Reader(&rows[earlier]).view(column) {
-            Some(super::view::View::Whole(key)) => Ok(Value::Whole(key)),
-            _ => Err(wrong("a match key must be a whole number")),
-        }
-    }).transpose()?;
-    let mut found = false;
-    let mut result = Ok(());
-    step.plan.run(&state.lists[step.plan.list], None, values.as_slice(), true, &mut |row| {
-        if result.is_err() { return; }
-        found = true;
-        let mut cells = Vec::new();
-        for i in 0..row.len() {
-            record::view(&mut cells, row.view(i));
-        }
-        rows.push(cells);
-        result = match_rows(state, steps, rows, output);
-        rows.pop();
-    }).map_err(|e| broken(super::text(e).into()))?;
-    result?;
-    if !found && step.optional {
-        rows.push(vec![0; step.columns as usize]);
-        let result = match_rows(state, steps, rows, output);
-        rows.pop();
-        result?;
-    }
-    Ok(())
 }
 
 pub(super) fn reads(what: What) -> bool {
@@ -742,20 +698,17 @@ impl Host {
         let steps = match_plan(&state, user, query)?;
         let start = out.len();
         out.extend([0; 12]);
-        let columns = steps.iter().map(|s| s.columns).sum();
         let mut count = 0u32;
-        match_rows(&state, &steps, &mut Vec::with_capacity(steps.len()), &mut |rows| {
-            let size = out.len() - start + rows.iter().map(Vec::len).sum::<usize>();
-            if size > (64 << 20) - 10 {
-                return Err(wrong("the matched rows exceed 64 MB"));
-            }
-            number(out, columns);
-            for row in rows {
-                out.extend_from_slice(row);
+        matches::run(&state, &steps, 0, &mut Vec::new(), &mut |cells| {
+            let at = out.len();
+            wire::values(out, cells.iter().map(super::view::View::of));
+            if out.len() - start > 64 << 20 {
+                out.truncate(at);
+                return Err("the matched rows exceed 64 MB".to_string().into());
             }
             count += 1;
             Ok(())
-        })?;
+        }).map_err(broken)?;
         out[start + 8..start + 12].copy_from_slice(&count.to_le_bytes());
         let mut hash = DefaultHasher::new();
         hash.write(&out[start + 8..]);

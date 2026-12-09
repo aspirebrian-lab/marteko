@@ -245,7 +245,7 @@ impl Connection {
         loop {
             // SAFETY: the statement belongs to this connection.
             match unsafe { sqlite3_step(statement) } {
-                ROW => row(&Row(statement, 0, PhantomData)),
+                ROW => row(&Row(statement, PhantomData)),
                 DONE => return Ok(()),
                 _ => return Err(self.error()),
             }
@@ -277,36 +277,31 @@ impl Drop for Clean {
 }
 
 /// The row where SQLite is now.
-pub struct Row<'a>(*mut RawStatement, usize, PhantomData<&'a ()>);
+pub struct Row<'a>(*mut RawStatement, PhantomData<&'a ()>);
 
 // SAFETY, for all of these: a `Row` only exists while SQLite stands on a row. A
 // column that is not there gives null.
 impl Row<'_> {
-    pub(crate) fn at(&self, offset: usize) -> Row<'_> {
-        Row(self.0, self.1 + offset, PhantomData)
-    }
-
     pub fn is_null(&self, i: usize) -> bool {
-        unsafe { sqlite3_column_type(self.0, (self.1 + i) as c_int) == NULL }
+        unsafe { sqlite3_column_type(self.0, i as c_int) == NULL }
     }
 
     pub fn whole(&self, i: usize) -> i64 {
-        unsafe { sqlite3_column_int64(self.0, (self.1 + i) as c_int) }
+        unsafe { sqlite3_column_int64(self.0, i as c_int) }
     }
 
     pub fn real(&self, i: usize) -> f64 {
-        unsafe { sqlite3_column_double(self.0, (self.1 + i) as c_int) }
+        unsafe { sqlite3_column_double(self.0, i as c_int) }
     }
 
     pub fn text(&self, i: usize) -> Cow<'_, str> {
         // The text must be asked for before its length.
-        let i = (self.1 + i) as c_int;
         unsafe {
             let text = sqlite3_column_text(self.0, i as c_int);
             if text.is_null() {
                 return Cow::Borrowed("");
             }
-            let len = sqlite3_column_bytes(self.0, i) as usize;
+            let len = sqlite3_column_bytes(self.0, i as c_int) as usize;
             String::from_utf8_lossy(slice::from_raw_parts(text, len))
         }
     }

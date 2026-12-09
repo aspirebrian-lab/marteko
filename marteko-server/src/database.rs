@@ -617,38 +617,19 @@ impl Database {
         })
     }
 
-    /// Runs a compiler-generated SQLite join on the current database connection.
-    /// Other backends use the generated in-memory query.
+    /// Runs one compiler-generated joined read when the connection supports it.
     #[doc(hidden)]
-    pub fn sqlite_match<T>(&self, sql: &'static str, read: impl Fn(&Row) -> T) -> Option<Vec<T>> {
-        if self.0.dialect != Dialect::Sqlite {
-            return None;
-        }
-        Some(self.with(false, |c| {
-            let mut found = Vec::new();
-            c.run_once(sql, |row| found.push(read(row)))?;
-            Ok(found)
-        }))
-    }
-
-    /// Runs one joined read on a compatible standalone MartekoDB server.
-    #[doc(hidden)]
-    pub fn standalone_match<T>(
+    pub fn database_match<T>(
         &self,
-        _first: &'static Table,
-        _steps: &'static [crate::MatchStep],
-        _read: impl Fn(&Row) -> T,
+        first: &'static Table,
+        steps: &'static [crate::MatchStep],
+        read: impl Fn(&Row) -> T,
     ) -> Option<Vec<T>> {
-        #[cfg(feature = "own-far")]
-        if self.0.dialect == Dialect::Marteko {
-            return self.with(false, |c| {
-                let Link::OwnFar(c) = c else { return Ok(None) };
-                let mut found = Vec::new();
-                let supported = c.match_rows(_first, _steps, |row| found.push(_read(&Row::OwnFar(row))))?;
-                Ok(supported.then_some(found))
-            });
-        }
-        None
+        self.with(false, |c| {
+            let mut found = Vec::new();
+            let supported = c.match_rows(first, steps, |row| found.push(read(row)))?;
+            Ok(supported.then_some(found))
+        })
     }
 
     /// The first item, if there is one.

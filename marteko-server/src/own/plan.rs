@@ -158,7 +158,6 @@ impl Planner<'_> {
 }
 
 impl Plan {
-    #[cfg(feature = "own-server")]
     pub(super) fn indexed(&self) -> bool {
         matches!(self.from, From::Id(_) | From::Index(..))
     }

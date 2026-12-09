@@ -403,6 +403,26 @@ impl Connection {
         self.settle(row)
     }
 
+    /// An unnamed statement with binary results, like a normal question.
+    pub fn match_once(&mut self, sql: &str, row: impl FnMut(&Row)) -> Done<()> {
+        message(&mut self.out, b'P', |out| {
+            out.push(0);
+            text(out, sql);
+            count(out, 0);
+        });
+        message(&mut self.out, b'B', |out| {
+            out.extend([0, 0]);
+            count(out, 0);
+            count(out, 0);
+            count(out, 1);
+            count(out, 1);
+        });
+        message(&mut self.out, b'E', |out| out.extend([0; 5]));
+        message(&mut self.out, b'S', |_| {});
+        self.owed += 1;
+        self.settle(row)
+    }
+
     /// The server finds out itself when two units cannot both be right: then one of them
     /// starts again.
     pub fn begin(&mut self, alone: bool) -> Done<()> {

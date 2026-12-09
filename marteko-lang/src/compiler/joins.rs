@@ -10,10 +10,6 @@ struct SqlSource {
     fields: Vec<(String, Type)>,
 }
 
-fn quote(name: &str) -> String {
-    format!("\"{}\"", name.replace('"', "\"\""))
-}
-
 fn join_column<'a>(expr: &'a Expr, sources: &[SqlSource]) -> Option<(usize, &'a str, Type)> {
     let ExprKind::Field(base, field) = &expr.kind else {
         return None;
@@ -176,7 +172,6 @@ impl Compiler {
         }
         let (table, item) = self.stored_list(source)?;
         let first = self.table_index(&table)?;
-        let mut from = format!("FROM {} AS t0", quote(&table));
         let mut sources = vec![SqlSource {
             alias: left.into(),
             table,
@@ -217,15 +212,6 @@ impl Compiler {
             }
             let source = &mut sources[current];
             source.optional = *optional;
-            let kind = if *optional { "LEFT JOIN" } else { "JOIN" };
-            write!(
-                from,
-                " {kind} {} AS t{current} ON t{a}.{} = t{b}.{}",
-                quote(&source.table),
-                quote(a_field),
-                quote(b_field)
-            )
-            .unwrap();
             let key = if a == current { a_field } else { b_field };
             let (earlier, earlier_field) = if a == current { (b, b_field) } else { (a, a_field) };
             let table_at = self.table_index(&source.table)?;
@@ -236,19 +222,10 @@ impl Compiler {
                 indexes.push((source.table.clone(), vec![key.to_string()]));
             }
         }
-        let mut columns = Vec::new();
-        let mut order = Vec::new();
+        let mut offset = 0;
         let mut read = String::new();
         let mut bindings = String::new();
         for (i, source) in sources.iter().enumerate() {
-            let offset = columns.len();
-            columns.extend(
-                source
-                    .fields
-                    .iter()
-                    .map(|(field, _)| format!("t{i}.{}", quote(field))),
-            );
-            order.push(format!("t{i}.\"id\""));
             let item = &source.item;
             write!(read, "__match_row.match_item::<{item}>({offset})").unwrap();
             if source.optional {
@@ -263,21 +240,16 @@ impl Compiler {
                 write!(bindings, "ref {row},").unwrap();
             }
             read.push(',');
+            offset += source.fields.len();
         }
-        if columns.len() > 2000 {
+        if offset > 2000 {
             return None;
         }
         self.indexes.extend(indexes);
-        let sql = format!(
-            "SELECT {} {from} ORDER BY {}",
-            columns.join(", "),
-            order.join(", ")
-        );
         let data = database::DATA;
         Some((format!(
-            "{{ let __decode_match = |__match_row: &::marteko_server::Row| ({read});
-                self.{data}.sqlite_match({sql:?}, __decode_match).or_else(||
-                    self.{data}.standalone_match(&__TABLES[{first}], const {{ &[{remote_steps}] }}, __decode_match)) }}"
+            "self.{data}.database_match(&__TABLES[{first}], const {{ &[{remote_steps}] }},
+                |__match_row| ({read}))"
         ), bindings))
     }
 }

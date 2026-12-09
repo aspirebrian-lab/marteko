@@ -47,6 +47,7 @@ pub mod host;
 #[cfg(all(test, feature = "own-far", feature = "own-server"))]
 pub(crate) mod host_tests;
 mod memory;
+mod matches;
 mod numbers;
 mod part;
 #[cfg(feature = "own-server")]

@@ -112,6 +112,38 @@ macro_rules! each {
 }
 
 impl Link {
+    pub fn match_rows(
+        &mut self,
+        first: &'static crate::Table,
+        steps: &[crate::MatchStep],
+        mut row: impl FnMut(&Row),
+    ) -> Done<bool> {
+        let dialect = match self {
+            Self::File(_) => crate::sql::Dialect::Sqlite,
+            #[cfg(feature = "postgres")]
+            Self::Postgres(c) => {
+                let sql = crate::sql::Dialect::Postgres.match_words(first, steps);
+                c.match_once(&sql, |r| row(&Row::Postgres(r)))?;
+                return Ok(true);
+            }
+            #[cfg(feature = "sqlserver")]
+            Self::SqlServer(_) => {
+                if 1 + first.columns.len() + steps.iter().map(|s| 1 + s.table.columns.len()).sum::<usize>() > 1024 {
+                    return Ok(false);
+                }
+                crate::sql::Dialect::SqlServer
+            }
+            #[cfg(feature = "mongodb")]
+            Self::MongoDb(c) => return c.match_rows(first, steps, |r| row(&Row::MongoDb(r))),
+            #[cfg(feature = "own")]
+            Self::Own(c) => return c.stored_match(first, steps, |r| row(&Row::Own(r))),
+            #[cfg(feature = "own-far")]
+            Self::OwnFar(c) => return c.match_rows(first, steps, |r| row(&Row::OwnFar(r))),
+        };
+        self.run_once(&dialect.match_words(first, steps), &mut row)?;
+        Ok(true)
+    }
+
     pub fn dialect(&self) -> Dialect {
         match self {
             Link::File(_) => Dialect::Sqlite,
@@ -266,9 +298,8 @@ pub enum Row<'a> {
     #[cfg(feature = "own-far")]
     #[doc(hidden)]
     OwnFar(&'a own::far::Row<'a>),
-    #[cfg(feature = "own-far")]
     #[doc(hidden)]
-    OwnFarAt(&'a own::far::Row<'a>, usize),
+    Window(&'a Row<'a>, usize),
 }
 
 macro_rules! read {
@@ -287,8 +318,7 @@ macro_rules! read {
                     Row::Own(row) => row.$name(i),
                     #[cfg(feature = "own-far")]
                     Row::OwnFar(row) => row.$name(i),
-                    #[cfg(feature = "own-far")]
-                    Row::OwnFarAt(row, offset) => row.$name(offset + i),
+                    Row::Window(row, offset) => row.$name(offset + i),
                 }
             })*
         }
@@ -304,19 +334,9 @@ read!(
 );
 
 impl Row<'_> {
-    /// Reads one table's columns in a compiler-generated SQLite join.
+    /// Reads one table's columns in a compiler-generated join.
     #[doc(hidden)]
     pub fn match_item<T: crate::Stored>(&self, offset: usize) -> Option<T> {
-        #[cfg(feature = "own-far")]
-        if let Row::OwnFar(row) = self {
-            return (!row.is_null(offset)).then(|| T::read(&Row::OwnFarAt(row, offset)));
-        }
-        #[allow(unreachable_patterns)]
-        let row = match self {
-            Row::File(row) => row,
-            _ => unreachable!("SQLite match rows are local"),
-        };
-        let part = row.at(offset);
-        (!part.is_null(0)).then(|| T::read(&Row::File(&part)))
+        (!self.is_null(offset)).then(|| T::read(&Row::Window(self, offset)))
     }
 }

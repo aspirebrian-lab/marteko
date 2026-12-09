@@ -55,6 +55,57 @@ fn texts(db: &Database) -> Vec<String> {
     db.select::<Note>(&ALL, &[]).into_iter().map(|n| n.text).collect()
 }
 
+#[test]
+fn native_match_results_agree_across_backends() {
+    static SOURCE: Table = table(
+        &[TEXT, Column { name: "stars", kind: ColumnKind::Whole, optional: false }],
+        &[],
+    );
+    static TARGET: Table = Table { name: "labels", indexes: &[&["stars"]], ..SOURCE };
+    static STEPS: &[MatchStep] = &[
+        MatchStep { table: &TARGET, field: "id", earlier: 0, earlier_field: "stars", optional: true },
+    ];
+    static FIELD_STEPS: &[MatchStep] = &[
+        MatchStep { table: &TARGET, field: "stars", earlier: 0, earlier_field: "stars", optional: true },
+    ];
+    const LEFT: Question = Question::new(What::Items, &SOURCE);
+    const RIGHT: Question = Question::new(What::Items, &TARGET);
+    const ADD_LEFT: Question = Question::new(What::Add, &SOURCE);
+    const ADD_RIGHT: Question = Question::new(What::Add, &TARGET);
+    for temp in each() {
+        let db = temp.open(&[Table { ..SOURCE }, Table { ..TARGET }]).unwrap();
+        let read = |r: &Row| (r.match_item::<Note>(0).unwrap(), r.match_item::<Note>(3));
+        assert_eq!(db.database_match(&SOURCE, STEPS, read), Some(vec![]));
+        for (text, key) in [("A", 1), ("B", 2), ("C", 1), ("D", 0)] {
+            db.add(&ADD_LEFT, &mut Note { id: 0, text: text.into(), stars: Some(key) });
+        }
+        for (text, key) in [("First", 1), ("Second", 1), ("Zero", 0)] {
+            db.add(&ADD_RIGHT, &mut Note { id: 0, text: text.into(), stars: Some(key) });
+        }
+        let targets = db.select::<Note>(&RIGHT, &[]);
+        let expected: Vec<_> = db.select::<Note>(&LEFT, &[]).into_iter().map(|note| {
+            let other = targets.iter().find(|other| Some(other.id as i64) == note.stars).cloned();
+            (note, other)
+        }).collect();
+        let answer = db.database_match(&SOURCE, STEPS, read);
+        assert_eq!(answer, Some(expected));
+        let expected: Vec<_> = db.select::<Note>(&LEFT, &[]).into_iter().flat_map(|note| {
+            let mut matching: Vec<_> = targets.iter().filter(|other| other.stars == note.stars)
+                .map(|other| (note.clone(), Some(other.clone()))).collect();
+            if matching.is_empty() {
+                matching.push((note, None));
+            }
+            matching
+        }).collect();
+        assert_eq!(db.database_match(&SOURCE, FIELD_STEPS, read), Some(expected.clone()));
+        trying(|| {
+            let unit = db.begin();
+            assert_eq!(db.database_match(&SOURCE, FIELD_STEPS, read), Some(expected.clone()));
+            unit.end(true);
+        });
+    }
+}
+
 /// A database that is gone after the test.
 enum Temp {
     File(PathBuf),

@@ -29,7 +29,7 @@ use crate::login;
 use crate::md5::md5;
 use crate::numbers::Numbers;
 use crate::place::{Address, Safety};
-use crate::question::{Column, ColumnKind, Compare, Most, Question, Side, Table, Test, Value, What};
+use crate::question::{Column, ColumnKind, Compare, MatchStep, Most, Question, Side, Table, Test, Value, What};
 use crate::scram::{Hash, Scram};
 use crate::sql::{FIELDS, LOGINS, name_of};
 use crate::tables::index_name;
@@ -958,6 +958,67 @@ impl Connection {
             done.ok_or_else(|| lost(&strange("an item")))?;
         }
         Ok(())
+    }
+
+    pub fn match_rows(
+        &mut self,
+        first: &'static Table,
+        steps: &[MatchStep],
+        mut row: impl FnMut(&Row),
+    ) -> Done<bool> {
+        let mut pipeline = vec![Doc::new().doc("$project", Doc::new().whole("_id", 0).text("m0", "$$ROOT"))];
+        let mut order = Doc::new().whole("m0._id", 1);
+        for (i, step) in steps.iter().enumerate() {
+            let alias = format!("m{}", i + 1);
+            let key = format!("$m{}.{}", step.earlier, field(step.earlier_field));
+            let key = Doc::new().list("$ifNull", Doc::new().text("0", &key).whole("1", 0));
+            pipeline.push(Doc::new().doc("$set", Doc::new().doc("joinKey", key)));
+            if step.field != "id" {
+                // Stored required numbers decode missing and null as zero.
+                // An array of lookup keys keeps the foreign field indexable.
+                let zero = Doc::new().list("$eq", Doc::new().text("0", "$joinKey").whole("1", 0));
+                let lookup_keys = Doc::new().list("$cond", Doc::new().doc("0", zero)
+                    .list("1", Doc::new().whole("0", 0).nothing("1"))
+                    .text("2", "$joinKey"));
+                pipeline.push(Doc::new().doc("$set", Doc::new().doc("joinKey", lookup_keys)));
+            }
+            let lookup = Doc::new().text("from", step.table.name)
+                .text("localField", "joinKey").text("foreignField", field(step.field)).text("as", &alias);
+            pipeline.push(Doc::new().doc("$lookup", lookup));
+            let unwind = Doc::new().text("path", &format!("${alias}"))
+                .truth("preserveNullAndEmptyArrays", step.optional);
+            pipeline.push(Doc::new().doc("$unwind", unwind));
+            order = order.whole(&format!("{alias}._id"), 1);
+        }
+        pipeline.push(Doc::new().doc("$sort", order));
+        let command = Doc::new().text("aggregate", first.name)
+            .docs("pipeline", pipeline).doc("cursor", Doc::new()).truth("allowDiskUse", true);
+        let pieces = if self.turn.is_some() {
+            for table in std::iter::once(first).chain(steps.iter().map(|step| step.table)) {
+                self.take_list(table.name);
+            }
+            self.steps.push(Step { reads: Some(first.name), ..Step::new(command) });
+            self.settle(false)?
+        } else {
+            let first_piece = self.call(command, &[])?;
+            self.pieces(first_piece, first.name)?
+        };
+        for piece in pieces {
+            let items = items(&piece).ok_or_else(|| lost(&strange("a match")))?;
+            for item in items {
+                let mut cells = Vec::new();
+                for (i, table) in std::iter::once(first).chain(steps.iter().map(|s| s.table)).enumerate() {
+                    let doc = find(item, &format!("m{i}")).and_then(Cell::doc);
+                    cells.push(doc.and_then(|doc| find(doc, "_id")));
+                    cells.extend(table.columns.iter().map(|column| {
+                        doc.and_then(|doc| find(doc, column.name)
+                            .or_else(|| (column.kind == ColumnKind::List && !column.optional).then_some(Cell::NO_ITEMS)))
+                    }));
+                }
+                row(&Row(&cells));
+            }
+        }
+        Ok(true)
     }
 
     /// A number that no item of this list had before. It does not wait for other units.

@@ -99,8 +99,8 @@ show
                         select order
                 print count of activeOrders
             paragraph "Filter or sort an input in a separate query before matching. Apply where, sort by, skip and take to the selected rows in a separate query after matching."
-            paragraph "In builds from source, SQLite and standalone MartekoDB can match stored lists directly when each condition compares a Number or Id field of the new row with a field of an earlier required row of the same type. This includes match if found."
-            paragraph "Standalone MartekoDB uses its indexes and disk cache to find matching rows in one request. It sends the matching combinations to the app, where select runs. Other conditions, in-memory lists and backends without this support use the in-memory path."
+            paragraph "In builds from source, SQLite, PostgreSQL, SQL Server, MongoDB and MartekoDB can match stored lists directly when each condition compares a Number or Id field of the new row with a field of an earlier required row of the same type. This includes match if found."
+            paragraph "Embedded and standalone MartekoDB use indexed lookups when the indexes are available. Standalone MartekoDB sends the matching row combinations back in one response. Marteko evaluates select in the app. Other conditions, in-memory lists and standalone servers without this support use the in-memory path."
             heading "Change everything that fits"
             code
                 type Pen
