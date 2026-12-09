@@ -6,7 +6,7 @@ Colours, errors while you type, hover, go to definition, completion and snippets
 
 Install the Marteko CLI from [Begin here](https://martekolang.com/begin/) to enable live diagnostics, hover, and the run commands.
 
-Download [the VSIX](https://github.com/aspirebrian-lab/marteko/releases/download/v0.1.2/marteko-lang-0.1.1.vsix). On Windows, Linux, and macOS, install it with **Extensions → Install from VSIX…**, or run `code --install-extension marteko-lang-0.1.1.vsix`. Open a `.mko` file to get started.
+Download [the VSIX](https://github.com/aspirebrian-lab/marteko/releases/download/v0.1.2/marteko-lang-0.1.2.vsix). On Windows, Linux, and macOS, install it with **Extensions → Install from VSIX…**, or run `code --install-extension marteko-lang-0.1.2.vsix`. Open a `.mko` file to get started.
 
 ![A Marteko page with syntax highlighting in the Marteko Dark palette](https://raw.githubusercontent.com/aspirebrian-lab/marteko/main/editors/vscode/icons/preview.png)
 
@@ -15,6 +15,7 @@ Download [the VSIX](https://github.com/aspirebrian-lab/marteko/releases/download
 | Feature | How |
 | --- | --- |
 | Colours | `syntaxes/marteko.tmLanguage.json`, a TextMate grammar (also works with Shiki) |
+| Indentation | Vertical guides and space markers show block depth. The guide for the current block is highlighted. Tab inserts four spaces by default. |
 | Errors | The real compiler, through `marteko lsp`. The error and its fix appear under the line, while you type |
 | Hover | Put the mouse on a name: its type, or how a function or type is described, with the comment above it |
 | Go to definition | `Ctrl`+click or `F12` on a name: jumps to where it was made, also in another file |
