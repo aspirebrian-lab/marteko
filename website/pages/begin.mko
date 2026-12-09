@@ -27,10 +27,9 @@ show
             paragraph "Open localhost:3000. Change app.mko and save: the page in your browser follows by itself. When there is a mistake, you see it there too."
             heading "Marteko for VS Code"
             paragraph "The Marteko extension adds syntax highlighting, live diagnostics, hover information, and go to definition for .mko files."
-            paragraph
-                link "Marteko on the Visual Studio Marketplace" with href "https://marketplace.visualstudio.com/items?itemName=marteko.marteko-lang"
-            paragraph
-                link "Download the VSIX for manual installation" with href "https://github.com/aspirebrian-lab/marteko/releases/download/v0.1.2/marteko-lang-0.1.1.vsix"
+            paragraph with class "download-links"
+                link "Get it from the Marketplace" with href "https://marketplace.visualstudio.com/items?itemName=marteko.marteko-lang", class "go"
+                link "Download VSIX" with href "https://github.com/aspirebrian-lab/marteko/releases/download/v0.1.2/marteko-lang-0.1.1.vsix", class "go download-secondary"
             paragraph "To install the downloaded file, choose Extensions, then Install from VSIX… in VS Code."
             heading "Four rules to know"
             list

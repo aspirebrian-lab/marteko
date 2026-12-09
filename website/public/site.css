@@ -32,6 +32,8 @@ a { color: inherit; text-underline-offset: 3px; }
   box-shadow: var(--mk-shadow-hard); font-weight: 650; text-decoration: none; transition: transform var(--mk-fast) var(--mk-ease); }
 .go:hover { transform: translate(-1px, -1px); }
 .go:active { transform: translate(2px, 2px); }
+.download-links { display: flex; flex-wrap: wrap; gap: 12px; }
+.go.download-secondary { background: var(--mk-paper); color: var(--mk-ink); }
 .quiet { padding: 10px 4px; font-weight: 550; }
 
 /* The front page */
