@@ -589,7 +589,7 @@ fn groups_in_the_database() {
 }
 
 #[test]
-fn match_reads_both_stored_lists() {
+fn match_chains_three_stored_lists() {
     let app = r#"server Shop
 type Order
     Id id
@@ -597,17 +597,24 @@ type Order
 type Customer
     Id id
     Number customerNumber
+    Number regionNumber
     Text name
+type Region
+    Id id
+    Number regionNumber
+    Text label
 database ShopData
     List of Order orders
     List of Customer customers
+    List of Region regions
 action CustomerNames
 uses: ShopData
 returns: List of Text
     List of Text names =
         from orders as order
             match customers as customer where customerNumber of customer is customerNumber of order
-            select name of customer
+            match regions as region where regionNumber of region is regionNumber of customer
+            select "{name of customer} in {label of region}"
     return names
 answer load "/names"
 uses: ShopData
@@ -619,12 +626,13 @@ uses: ShopData
     arrange
         add new Order with customerNumber 8 to orders
         add new Order with customerNumber 9 to orders
-        add new Customer with customerNumber 8, name "Ada" to customers
+        add new Customer with customerNumber 8, regionNumber 1, name "Ada" to customers
+        add new Region with regionNumber 1, label "North" to regions
     act
         List of Text names = run CustomerNames
     assert
         count of names is 1
-        names contains "Ada"
+        names contains "Ada in North"
 "#;
     let (said, code) = run("match-stored", &[("app.mko", app), ("match.mko", test)]);
     assert_eq!(code, 0, "{said}");

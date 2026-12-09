@@ -68,7 +68,7 @@ show
                 for each Text total in totals
                     print total
             paragraph "Available in builds from source. For stored lists, Marteko groups the rows after the database returns them."
-            heading "Match two lists" with id "match"
+            heading "Match lists" with id "match"
             paragraph "Give each side a name and say what makes two items match. Each matching pair produces one result, in list order."
             code
                 type Order
@@ -87,7 +87,18 @@ show
                         select name of customer
                 print count of names
             paragraph "Use match if found to keep items from the first list when there is no match. In select, the second item is optional. You can put it into an optional field and handle a missing value with if nothing."
-            paragraph "Available in builds from source. The first version uses one match followed by select. In a server, Marteko reads database lists and matches them in memory."
+            paragraph "In builds from source, add more match lines before select to combine more than two lists. A match condition can use aliases from earlier lines. Each matching combination produces one result. An optional match keeps the incoming row on a miss, with an empty optional value for that alias."
+            code
+                List of Number orders = list 8, 9
+                List of Number customers = list 8, 9
+                List of Number active = list 8
+                List of Number activeOrders =
+                    from orders as order
+                        match customers as customer where customer is order
+                        match active as entry where entry is customer
+                        select order
+                print count of activeOrders
+            paragraph "Filter or sort an input in a separate query before matching. Apply where, sort by, skip and take to the selected rows in a separate query after matching. In a server, Marteko reads each database list and matches the rows in memory."
             heading "Change everything that fits"
             code
                 type Pen

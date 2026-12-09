@@ -100,6 +100,62 @@ for each OrderMatch row in rows
 }
 
 #[test]
+fn match_queries_chain_aliases_and_keep_optional_rows() {
+    let source = r#"type Customer
+    Number id
+    Number region
+
+type ResultRow
+    optional Number item
+    Text label
+
+List of Number orders = list 8, 9
+List of Customer customers = list new Customer with id 8, region 1, new Customer with id 8, region 2
+List of Number regions = list 1, 1, 3
+List of Text names =
+    from orders as order
+        match customers as customer where id of customer is order
+        match regions as region where region is region of customer
+        select "{order}:{region}"
+for each Text name in names
+    print name
+
+List of ResultRow kept =
+    from orders as order
+        match if found regions as region where region is order
+        match customers as customer where id of customer is order
+        select new ResultRow with item region, label "{order}:{region of customer}"
+function show_row
+input: ResultRow row
+    Number number = item of row
+        if nothing
+            print label of row
+            return
+    print number
+for each ResultRow row in kept
+    show_row with row
+
+List of Number empty = empty list
+List of Number none =
+    from orders as order
+        match regions as region where region is 1
+        match empty as item where item is region
+        select order
+print count of none
+"#;
+    assert_eq!(run(source).lines().collect::<Vec<_>>(), ["8:1", "8:1", "8:1", "8:2", "0"]);
+}
+
+#[test]
+fn match_steps_report_the_bad_step_and_reused_alias() {
+    let start = "List of Number values = list 1\nList of Number result =\n    from values as item\n        match values as other where item is other\n";
+    assert!(error(&format!("{start}        where item is 1\n        select item\n"))
+        .contains("only match steps go between"));
+    assert!(error(&format!("{start}        match values as other where item is other\n        select item\n"))
+        .contains("`other` exists already"));
+}
+
+#[test]
 fn numeric_aggregates_on_lists_and_groups() {
     let source = r#"type Sale
     Text day
