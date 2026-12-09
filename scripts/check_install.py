@@ -15,7 +15,8 @@ root = Path(__file__).resolve().parents[1]
 windows = os.name == "nt"
 exe = ".exe" if windows else ""
 installer = (
-    ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(root / "scripts/install.ps1")]
+    [str(Path(os.environ["SystemRoot"]) / "System32/WindowsPowerShell/v1.0/powershell.exe"),
+     "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(root / "scripts/install.ps1")]
     if windows else ["sh", str(root / "scripts/install.sh")]
 )
 
@@ -23,6 +24,9 @@ with tempfile.TemporaryDirectory(prefix="marteko install ") as folder:
     probe = Path(folder)
     install = probe / "Marteko's SDK"
     env = dict(os.environ, MARTEKO_INSTALL_DIR=str(install), MARTEKO_NO_PATH="1")
+    if windows:
+        # A PowerShell 7 runner must not pass its module locations to Windows PowerShell.
+        env.pop("PSModulePath", None)
     if len(sys.argv) > 1:
         env["MARTEKO_RELEASE_DIR"] = sys.argv[1]
     subprocess.run(installer, cwd=probe, env=env, check=True, timeout=300)
