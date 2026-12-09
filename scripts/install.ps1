@@ -25,11 +25,20 @@ try {
     }
     $archive = Join-Path $stage $asset
     $expected = (Get-Content -LiteralPath "$archive.sha256" -Raw).Trim()
-    if ((Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash -ne $expected) {
+    $sha256 = [Security.Cryptography.SHA256]::Create()
+    $stream = [IO.File]::OpenRead($archive)
+    try {
+        $actual = [BitConverter]::ToString($sha256.ComputeHash($stream)).Replace('-', '')
+    } finally {
+        $stream.Dispose()
+        $sha256.Dispose()
+    }
+    if ($actual -ne $expected) {
         throw 'The Marteko download failed its SHA-256 check.'
     }
     $bundle = Join-Path $stage 'bundle'
-    Expand-Archive -LiteralPath $archive -DestinationPath $bundle
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    [IO.Compression.ZipFile]::ExtractToDirectory($archive, $bundle)
     if (!(Test-Path -LiteralPath "$bundle/sdk/marteko/Cargo.toml" -PathType Leaf)) { throw 'The Marteko SDK is missing from the download.' }
     & "$bundle/bin/marteko.exe" --version
     if ($LASTEXITCODE) { throw 'The downloaded Marteko binary cannot run.' }

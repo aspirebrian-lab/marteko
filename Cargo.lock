@@ -63,7 +63,7 @@ checksum = "4e7648175b45a9a48536d676f68d918270699102aa8dab5496df06904c914600"
 
 [[package]]
 name = "chat-server"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "chat-shared",
  "marteko",
@@ -71,7 +71,7 @@ dependencies = [
 
 [[package]]
 name = "chat-shared"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "marteko",
 ]
@@ -264,7 +264,7 @@ checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
 
 [[package]]
 name = "marteko"
-version = "0.1.1"
+version = "0.1.2"
 
 [[package]]
 name = "marteko-bench"
@@ -275,7 +275,7 @@ dependencies = [
 
 [[package]]
 name = "marteko-cli"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "flate2",
  "marteko",
@@ -284,11 +284,11 @@ dependencies = [
 
 [[package]]
 name = "marteko-lang"
-version = "0.1.1"
+version = "0.1.2"
 
 [[package]]
 name = "marteko-server"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "aws-lc-rs",
  "libsqlite3-sys",
@@ -301,7 +301,7 @@ dependencies = [
 
 [[package]]
 name = "martekodb"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "marteko",
  "marteko-lang",
