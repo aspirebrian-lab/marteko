@@ -43,7 +43,7 @@ database, and `mimalloc` for memory in a container.
 | `examples/api/` | A Marteko server: the API of a small chat, with services, actions, live news, another server and documentation |
 | `examples/chat/` | A Marteko page app: the chat frontend, live on `examples/api` or on `chat-server` |
 | `website/` | The site of Marteko, in Marteko: explanation of the language, with examples that the compiler checks |
-| `editors/vscode/` | The VS Code extension: colours, errors while you type, hover, go to definition, completion. Install with `install.cmd` |
+| `editors/vscode/` | The VS Code extension: colours, errors while you type, hover, go to definition, and completion. Install from the [VS Code Marketplace](https://marketplace.visualstudio.com/items?itemName=marteko.marteko-lang). |
 | `docs/GUIDE.md` | Everything Marteko can do, with examples |
 
 ```powershell

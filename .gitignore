@@ -6,5 +6,8 @@ chat-server/data/
 *.db-wal
 *.db-shm
 app.local.settings
+.env
+.env.*
+!.env.example
 .hallmark/
 dist/
