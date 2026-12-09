@@ -788,6 +788,38 @@ fn multi_field_groups_and_extrema_are_the_same_everywhere() {
     }
 }
 
+/// MartekoDB averages a group itself, with the same running average as the app.
+#[cfg(feature = "own")]
+#[test]
+fn the_own_database_averages_groups() {
+    const SIZE: Column = Column { name: "size", kind: ColumnKind::Whole, optional: false };
+    static PENS: [Table; 1] = [table(&[TEXT, SIZE], &[&["text"]])];
+    const ADD: Question = Question::new(What::Add, &PENS[0]);
+    struct Pen(u64, String, i64);
+    impl Stored for Pen {
+        fn read(_: &Row) -> Pen {
+            unreachable!("only groups")
+        }
+        fn values(&self) -> Vec<Value<'_>> {
+            vec![self.0.value(), self.1.value(), self.2.value()]
+        }
+        fn id(&mut self) -> &mut u64 {
+            &mut self.0
+        }
+    }
+    const GROUPS: Question = Question {
+        by: "text",
+        extrema: &[("size", Extremum::Average)],
+        ..Question::new(What::Groups, &PENS[0])
+    };
+    let db = Temp::own().open(&PENS).unwrap();
+    for (text, size) in [("a", 2), ("a", 4), ("b", 6)] {
+        db.add(&ADD, &mut Pen(0, text.into(), size));
+    }
+    let found = db.groups(&GROUPS, &[], |r| (String::read(r, 0), i64::read(r, 1), f64::read(r, 2)));
+    assert_eq!(found, [("a".to_string(), 2, 3.0), ("b".to_string(), 1, 6.0)]);
+}
+
 /// `set` and `remove` below `from`.
 #[test]
 fn many_at_once() {

@@ -514,10 +514,10 @@ mod tests {
         let a = ask("from pens\ngroup by colour\nselect new Count with pens count of group, total sum of price, colour colour");
         assert_eq!((a.query.what, a.query.by.as_str(), a.query.sums), (What::Groups, "colour", vec!["price".into()]));
         assert_eq!(a.show, Show::Fields(vec![("pens".into(), 1), ("total".into(), 2), ("colour".into(), 0)]));
-        let a = ask("from pens\ngroup by colour, amount\nselect new Count with pens count of group, high highest of amount in group, colour colour");
+        let a = ask("from pens\ngroup by colour, amount\nselect new Count with pens count of group, high highest of amount in group, low lowest of amount in group, mean average of amount in group, colour colour");
         assert_eq!(a.query.keys, ["colour", "amount"]);
-        assert_eq!(a.query.extrema, [("amount".into(), Extremum::Highest)]);
-        assert_eq!(a.show, Show::Fields(vec![("pens".into(), 2), ("high".into(), 3), ("colour".into(), 0)]));
+        assert_eq!(a.query.extrema, [("amount".into(), Extremum::Highest), ("amount".into(), Extremum::Lowest), ("amount".into(), Extremum::Average)]);
+        assert_eq!(a.show, Show::Fields(vec![("pens".into(), 2), ("high".into(), 3), ("low".into(), 4), ("mean".into(), 5), ("colour".into(), 0)]));
         let a = ask("count of pens where not colour is empty or 5 is less than amount");
         assert_eq!((a.query.what, a.query.tests.len(), a.values), (What::Count, 1, vec![Value::Whole(5)]));
         assert_eq!(ask("any in pens where colour starts with \"r{most}\"").values, [Value::Text("r3".into())]);
