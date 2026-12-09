@@ -1295,5 +1295,8 @@ Your own CSS always wins over Marteko's, without `!important`.
 - `marteko publish` is tested with Docker and its registry, not yet on a real cloud.
 - Elements are builders (`div().class(...)`), not an HTML-like `view!` macro yet.
 - Web only; desktop and mobile renderers are future work.
-- `marteko dev` reloads the page; it does not keep state across reloads.
+- When `marteko dev` reloads after a save, the current page keeps its local values
+  such as text, numbers and lists of records. A change to their names or types
+  starts the page with its initial values. Parts start fresh and data from
+  `load` is fetched again. A manual refresh starts fresh too.
 - `VirtualList` needs a fixed row height.

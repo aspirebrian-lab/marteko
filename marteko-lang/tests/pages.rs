@@ -182,6 +182,20 @@ fn parts_send_values_to_their_view() {
 }
 
 #[test]
+fn reload_schema_checks_nested_types_and_ignores_declaration_order() {
+    let before = "type Pen\n    Number id\n    Text colour\npage Home\nText draft = \"\"\nList of Pen pens = empty list\nshow\n    paragraph draft";
+    let reordered = before
+        .replace("    Number id\n    Text colour", "    Text colour\n    Number id")
+        .replace("Text draft = \"\"\nList of Pen pens = empty list", "List of Pen pens = empty list\nText draft = \"\"");
+    let changed = before.replace("Number id", "Decimal id");
+    let schema = |source| marteko_lang::compile(source, "app.mko").unwrap();
+    let compatible = "page Home:draft:Text;pens:list(Pen(colour:Text,id:Number))";
+    assert!(schema(before).contains(compatible));
+    assert!(schema(&reordered).contains(compatible));
+    assert!(schema(&changed).contains("page Home:draft:Text;pens:list(Pen(colour:Text,id:Decimal))"));
+}
+
+#[test]
 fn part_event_diagnostics() {
     let part = "part Picker\nsends: Number chosen\nshow\n    button \"Pick\"\n        when clicked\n            send 3 to chosen";
     let home = "page Home\nshow\n    use Picker";

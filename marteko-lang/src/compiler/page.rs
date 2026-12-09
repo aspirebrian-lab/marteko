@@ -150,6 +150,46 @@ impl Compiler {
         }
     }
 
+    /// Includes record fields so a change inside a list or record invalidates old state.
+    fn reload_shape(&self, ty: &Type, seen: &mut HashSet<String>) -> Option<String> {
+        Some(match ty {
+            Type::Number | Type::Id | Type::Text | Type::Boolean | Type::Decimal => ty.show(),
+            Type::List(item) => format!("list({})", self.reload_shape(item, seen)?),
+            Type::Maybe(item) => format!("optional({})", self.reload_shape(item, seen)?),
+            Type::Named(name, args) if args.is_empty() && !self.choices.contains_key(name) => {
+                let fields = self.types.get(name)?;
+                if !seen.insert(name.clone()) {
+                    return Some(name.clone());
+                }
+                let mut fields: Vec<_> = fields.iter().collect();
+                fields.sort_by(|(left, _), (right, _)| left.cmp(right));
+                let shape = fields.into_iter().map(|(field, ty)| {
+                    Some(format!("{field}:{}", self.reload_shape(ty, seen)?))
+                }).collect::<Option<Vec<_>>>()?;
+                format!("{name}({})", shape.join(","))
+            }
+            _ => return None,
+        })
+    }
+
+    pub(super) fn reload_record(&self, def: &TypeDef) -> String {
+        let ty = Type::Named(def.name.clone(), Vec::new());
+        if self.reload_shape(&ty, &mut HashSet::new()).is_none() {
+            return String::new();
+        }
+        let mut to = Vec::new();
+        let mut from = Vec::new();
+        for (name, _) in &self.types[&def.name] {
+            let field = ident(name);
+            to.push(format!("({name:?}, ::marteko::reload::Value::save(&self.{field}))"));
+            from.push(format!("{field}: ::marteko::reload::Value::restore(value.get({name:?}))?"));
+        }
+        format!(
+            "impl ::marteko::reload::Value for {} {{\n    fn save(&self) -> ::marteko::json::Json {{ ::marteko::json::Json::object::<&str>([{}]) }}\n    fn restore(value: &::marteko::json::Json) -> Option<Self> {{ if !matches!(value, ::marteko::json::Json::Object(_)) {{ return None; }} Some(Self {{ {} }}) }}\n}}\n\n",
+            def.name, to.join(", "), from.join(", ")
+        )
+    }
+
     /// `impl JsonValue` for a `type`: its fields by name.
     pub(super) fn json_impl(&self, def: &TypeDef) -> String {
         let fields = &self.types[&def.name];
@@ -314,6 +354,8 @@ impl Compiler {
         let mut make = String::new();
         let mut init = String::new();
         let mut args = Vec::new();
+        let mut reload_fields = Vec::new();
+        let mut reload_types = Vec::new();
         for (name, ty) in inputs {
             let id = ident(name);
             writeln!(fields, "    {id}: ::marteko::Signal<{}>,", ty.rust()).unwrap();
@@ -390,13 +432,31 @@ impl Compiler {
                 self.loaded.push(name.clone());
             } else {
                 let code = self.let_value(value, &declared, name)?;
-                writeln!(init, "    page.{id}.set({code});").unwrap();
+                if !part && let Some(shape) = self.reload_shape(&declared, &mut HashSet::new()) {
+                    reload_types.push(format!("{name}:{shape}"));
+                    reload_fields.push(format!("({name:?}, page.{id}.with_untracked(::marteko::reload::Value::save))"));
+                    writeln!(init, "    page.{id}.set(__dev_saved.as_ref().and_then(|v| ::marteko::reload::Value::restore(v.get({name:?}))).unwrap_or_else(|| {code}));").unwrap();
+                } else {
+                    writeln!(init, "    page.{id}.set({code});").unwrap();
+                }
             }
             let mut var = Var::new(declared.clone(), format!("page.{id}"));
             var.signal = true;
             let var = self.kept(name, var);
             self.scopes[0].insert(name.clone(), var);
             self.state.push((name.clone(), declared));
+        }
+
+        if !reload_fields.is_empty() {
+            reload_types.sort();
+            let schema = format!("{}:{}", self.screen, reload_types.join(";"));
+            let dev = "cfg!(target_arch = \"wasm32\") && option_env!(\"MARTEKO_DEV_RELOAD\") == Some(\"1\")";
+            init.insert_str(0, &format!("    let __dev_saved = if {dev} {{ ::marteko::reload::restore({schema:?}) }} else {{ None }};\n"));
+            writeln!(
+                init,
+                "    if {dev} {{ ::marteko::reload::watch({schema:?}, move || ::marteko::json::Json::object([{}])); }}",
+                reload_fields.join(", ")
+            ).unwrap();
         }
 
         // Live events: `listen to "/api/events" with ServerEvent event`.

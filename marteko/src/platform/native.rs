@@ -486,6 +486,10 @@ pub(crate) fn initial_data() -> Option<String> {
     with_world(|w| w.initial_data.clone())
 }
 
+pub(crate) fn take_reload_state() -> Option<String> {
+    None
+}
+
 pub(crate) fn location_hash() -> String {
     with_world(|w| w.hash.clone())
 }

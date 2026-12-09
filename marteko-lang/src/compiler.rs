@@ -1170,6 +1170,9 @@ impl Compiler {
         if self.page_mode || sent {
             out.push_str(&self.json_impl(def));
         }
+        if self.page_mode {
+            out.push_str(&self.reload_record(def));
+        }
         out
     }
 

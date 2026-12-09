@@ -11,6 +11,8 @@
   const script = document.currentScript;
   const WASM_URL = (script && script.dataset.wasm) || "/app.wasm";
   const TEST_MODE = !!(script && script.hasAttribute("data-test"));
+  const devReload = () => !!document.getElementById("marteko-dev-reload");
+  const reloadKey = () => "marteko:reload:" + location.pathname + location.search + location.hash;
   const SVG_NS = "http://www.w3.org/2000/svg";
   const encoder = new TextEncoder();
   const decoder = new TextDecoder();
@@ -251,6 +253,22 @@
         const el = document.getElementById("marteko-data");
         return el ? writePrefixed(el.textContent) : 0;
       },
+      reload_enabled() {
+        return devReload() ? 1 : 0;
+      },
+      take_reload_state() {
+        if (!devReload()) return 0;
+        try {
+          const key = reloadKey();
+          const snapshot = sessionStorage.getItem(key);
+          sessionStorage.removeItem(key);
+          return writePrefixed(snapshot);
+        } catch { return 0; }
+      },
+      save_reload_state(ptr, len) {
+        if (!devReload()) return;
+        try { sessionStorage.setItem(reloadKey(), readString(ptr, len)); } catch { /* storage unavailable */ }
+      },
       location_hash() {
         return writePrefixed(location.hash);
       },
@@ -338,6 +356,9 @@
       return;
     }
     exports = result.instance.exports;
+    if (devReload()) {
+      window.addEventListener("marteko:dev-reload", () => exports.marteko_dev_snapshot?.());
+    }
     window.addEventListener("hashchange", () => {
       const [ptr, len] = writeString(location.hash);
       exports.marteko_hash_changed(ptr, len);

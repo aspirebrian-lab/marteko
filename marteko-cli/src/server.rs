@@ -40,7 +40,7 @@ impl Dev {
 
 /// Added to index.html in development: reload on "reload", show anything else
 /// as an error box (a build error).
-const RELOAD_SCRIPT: &str = r#"<script>(()=>{const s=new EventSource("/__marteko/reload");s.onmessage=e=>{if(e.data==="reload"){location.reload();return}let b=document.getElementById("marteko-dev-error");if(!b){b=document.createElement("pre");b.id="marteko-dev-error";b.style.cssText="position:fixed;left:16px;right:16px;bottom:16px;z-index:9999;margin:0;padding:14px 16px;max-height:60vh;overflow:auto;background:#15171d;color:#f3f0d8;border:2px solid #f5e642;border-radius:12px;box-shadow:4px 4px 0 #000;font:12.5px/1.5 ui-monospace,Consolas,monospace;white-space:pre-wrap";document.body.appendChild(b)}b.textContent="Build failed. Fix it and save; this page updates by itself.\n\n"+e.data}})()</script>"#;
+const RELOAD_SCRIPT: &str = r#"<script id="marteko-dev-reload">(()=>{const s=new EventSource("/__marteko/reload");s.onmessage=e=>{if(e.data==="reload"){window.dispatchEvent(new Event("marteko:dev-reload"));location.reload();return}let b=document.getElementById("marteko-dev-error");if(!b){b=document.createElement("pre");b.id="marteko-dev-error";b.style.cssText="position:fixed;left:16px;right:16px;bottom:16px;z-index:9999;margin:0;padding:14px 16px;max-height:60vh;overflow:auto;background:#15171d;color:#f3f0d8;border:2px solid #f5e642;border-radius:12px;box-shadow:4px 4px 0 #000;font:12.5px/1.5 ui-monospace,Consolas,monospace;white-space:pre-wrap";document.body.appendChild(b)}b.textContent="Build failed. Fix it and save; this page updates by itself.\n\n"+e.data}})()</script>"#;
 
 pub fn start(dev: Arc<Dev>) -> Result<(), String> {
     let address = format!("127.0.0.1:{}", dev.config.port);

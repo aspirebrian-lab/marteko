@@ -63,7 +63,7 @@ pub fn run() -> Result<(), String> {
 fn build_and_notify(dev: &Dev, reload: bool) {
     println!("  Building...");
     let started = Instant::now();
-    match compile(&dev.config) {
+    match compile(&dev.config, true) {
         Ok(()) => {
             *dev.error.lock().unwrap() = None;
             let size = std::fs::metadata(dev.config.wasm_path())

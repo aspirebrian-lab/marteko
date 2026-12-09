@@ -54,11 +54,12 @@ pub fn ensure_wasm_target() {
 
 /// Builds the app. On failure, returns the compiler's messages (without
 /// terminal colours) so `marteko dev` can show them in the browser too.
-pub fn compile(config: &Config) -> Result<(), String> {
+pub fn compile(config: &Config, dev: bool) -> Result<(), String> {
     if config.start.is_some() {
         crate::lang::generate_app(config).inspect_err(|e| eprintln!("\n{e}"))?;
     }
     let mut child = Command::new("cargo")
+        .env("MARTEKO_DEV_RELOAD", if dev { "1" } else { "0" })
         .args([
             "build",
             "--lib",
@@ -115,7 +116,7 @@ pub fn run() -> Result<(), String> {
     let config = Config::load()?;
     ensure_wasm_target();
     println!("\n  Building {} for production...\n", config.lib_name);
-    compile(&config).map_err(|_| "The build failed. See the messages above.".to_string())?;
+    compile(&config, false).map_err(|_| "The build failed. See the messages above.".to_string())?;
 
     let dist = config.root.join("dist");
     let _ = std::fs::remove_dir_all(&dist);

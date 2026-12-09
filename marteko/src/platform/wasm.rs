@@ -40,6 +40,12 @@ unsafe extern "C" {
     fn js_storage_set(key: *const u8, key_len: usize, value: *const u8, value_len: usize);
     #[link_name = "initial_data"]
     fn js_initial_data() -> *mut u8;
+    #[link_name = "reload_enabled"]
+    fn js_reload_enabled() -> u32;
+    #[link_name = "take_reload_state"]
+    fn js_take_reload_state() -> *mut u8;
+    #[link_name = "save_reload_state"]
+    fn js_save_reload_state(ptr: *const u8, len: usize);
     #[link_name = "location_hash"]
     fn js_location_hash() -> *mut u8;
     #[link_name = "set_hash"]
@@ -143,6 +149,18 @@ pub(crate) fn storage_set(key: &str, value: &str) {
 
 pub(crate) fn initial_data() -> Option<String> {
     take_prefixed(unsafe { js_initial_data() })
+}
+
+pub(crate) fn reload_enabled() -> bool {
+    unsafe { js_reload_enabled() != 0 }
+}
+
+pub(crate) fn take_reload_state() -> Option<String> {
+    take_prefixed(unsafe { js_take_reload_state() })
+}
+
+pub(crate) fn save_reload_state(data: &str) {
+    unsafe { js_save_reload_state(data.as_ptr(), data.len()) }
 }
 
 pub(crate) fn location_hash() -> String {

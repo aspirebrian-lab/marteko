@@ -45,6 +45,8 @@ mod view;
 pub mod browser;
 pub mod json;
 pub mod net;
+#[doc(hidden)]
+pub mod reload;
 pub mod router;
 pub mod ui;
 
