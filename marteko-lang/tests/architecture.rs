@@ -13,6 +13,26 @@ export Domain Price
 const DOMAIN: &str = "type Price\n    Number cents\n";
 const APPLICATION: &str = "function total\nreturns: Number\n    Price price = new Price with cents 3\n    return cents of price\n";
 
+const LAYERED: &str = r#"architecture Layered
+project Web at "startup" as presentation
+project Billing at "application" as business
+project Records at "domain" as data
+reference Web to Billing
+reference Billing to Records
+export Billing total
+export Records Price
+"#;
+
+const MODULAR: &str = r#"architecture Modular
+project Web at "startup"
+project Billing at "application"
+project Records at "domain"
+reference Web to Billing
+reference Billing to Records
+export Billing total
+export Records Price
+"#;
+
 fn app(manifest: &str, start: &str, application: &str) -> Vec<(String, String)> {
     [
         ("startup/app.mko", start),
@@ -152,4 +172,64 @@ fn startup_wires_an_infrastructure_service_through_a_domain_contract() {
         "presentation/answer.mko",
         "Presentation needs a direct reference to Domain",
     );
+}
+
+#[test]
+fn layered_references_follow_the_layers_unless_overridden() {
+    marteko_lang::compile_files(&app(LAYERED, "print total\n", APPLICATION)).unwrap();
+    for (from, to) in [
+        ("Web", "Records"),
+        ("Records", "Billing"),
+        ("Billing", "Web"),
+    ] {
+        fails(
+            app(
+                &format!("{LAYERED}reference {from} to {to}\n"),
+                "print total\n",
+                APPLICATION,
+            ),
+            "architecture.mko",
+            &format!("the Layered preset blocks {from} from referencing {to}"),
+        );
+    }
+    let direct = "Price price = new Price with cents 3\nprint cents of price\n";
+    let exception = format!("{LAYERED}rules\n    allow Web to reference Records\n");
+    fails(
+        app(&exception, direct, APPLICATION),
+        "startup/app.mko",
+        "Web needs a direct reference",
+    );
+    let explicit = format!("{exception}reference Web to Records\n");
+    marteko_lang::compile_files(&app(&explicit, direct, APPLICATION)).unwrap();
+}
+
+#[test]
+fn modular_references_are_explicit_and_acyclic() {
+    marteko_lang::compile_files(&app(MODULAR, "print total\n", APPLICATION)).unwrap();
+    for (removed, message) in [
+        (
+            "reference Web to Billing\n",
+            "Web needs a direct reference to Billing",
+        ),
+        ("export Billing total\n", "Billing does not export `total`"),
+    ] {
+        fails(
+            app(&MODULAR.replace(removed, ""), "print total\n", APPLICATION),
+            "startup/app.mko",
+            message,
+        );
+    }
+    for (extra, message) in [
+        ("reference Records to Web\n", "creates a project cycle"),
+        (
+            "rules\n    forbid Web to reference Billing\n",
+            "a forbid rule blocks Web",
+        ),
+    ] {
+        fails(
+            app(&format!("{MODULAR}{extra}"), "print total\n", APPLICATION),
+            "architecture.mko",
+            message,
+        );
+    }
 }

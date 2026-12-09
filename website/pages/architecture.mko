@@ -40,6 +40,45 @@ show
                 item "Infrastructure and Presentation can reference Application and Domain."
                 item "Startup can reference all four layers. Put service registration and app startup here."
             paragraph "A reference grants access to the target project's exports. Startup can call total in this example. To use Price directly, Startup must also declare a reference to Domain."
+            heading "Layered"
+            paragraph "Use Layered for an app split into Presentation, Business and Data. Presentation can reference Business. Business can reference Data. Skipping a layer requires an explicit allow rule."
+            paragraph "For this example, set start to web/app.mko."
+            section
+                code with file "web/app.mko"
+                    print total
+                code with file "architecture.mko"
+                    architecture Layered
+                    project Web at "web" as presentation
+                    project Billing at "billing" as business
+                    project Records at "records" as data
+                    reference Web to Billing
+                    reference Billing to Records
+                    export Billing total
+                    export Records cents
+                code with file "billing/total.mko"
+                    function total
+                    returns: Number
+                        return cents
+                code with file "records/cents.mko"
+                    function cents
+                    returns: Number
+                        return 3
+            heading "Modular"
+            paragraph "Use Modular to group code by feature. Projects have no layer roles. Pick which modules can talk to each other using direct references and exports. The compiler rejects cycles and access to private declarations."
+            paragraph "For this example, set start to orders/app.mko."
+            section
+                code with file "orders/app.mko"
+                    print stock
+                code with file "architecture.mko"
+                    architecture Modular
+                    project Orders at "orders"
+                    project Inventory at "inventory"
+                    reference Orders to Inventory
+                    export Inventory stock
+                code with file "inventory/stock.mko"
+                    function stock
+                    returns: Number
+                        return 3
             heading "Set your own rules"
             paragraph "Under a rules block, write allow Presentation to reference Infrastructure for an exception or forbid Application to reference Domain for a stricter rule. Declare each reference separately. The compiler rejects conflicting rules and cycles."
             paragraph "Use architecture Custom for your own project layout. By default any pair can declare a reference, subject to your rules and the cycle check. Projects without architecture.mko use the usual Marteko workflow."
