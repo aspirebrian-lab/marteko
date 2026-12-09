@@ -25,9 +25,13 @@ show
             heading "Your first page"
             pre "marteko new my-app\ncd my-app\nmarteko dev" with class "mk-code", tabindex "0"
             paragraph "Open localhost:3000. Change app.mko and save: the page in your browser follows by itself. When there is a mistake, you see it there too."
-            heading "Your editor"
-            paragraph "The VS Code extension gives you colours, errors as you type, and information about names."
-            link "VS Code extension and installation instructions" with href "https://github.com/aspirebrian-lab/marteko/tree/main/editors/vscode"
+            heading "Marteko for VS Code"
+            paragraph "The Marteko extension adds syntax highlighting, live diagnostics, hover information, and go to definition for .mko files."
+            paragraph
+                link "Marteko on the Visual Studio Marketplace" with href "https://marketplace.visualstudio.com/items?itemName=marteko.marteko-lang"
+            paragraph
+                link "Download the VSIX for manual installation" with href "https://github.com/aspirebrian-lab/marteko/releases/download/v0.1.2/marteko-lang-0.1.1.vsix"
+            paragraph "To install the downloaded file, choose Extensions, then Install from VSIX… in VS Code."
             heading "Four rules to know"
             list
                 item "A block is what is indented below a line, with 4 spaces. There are no braces."
