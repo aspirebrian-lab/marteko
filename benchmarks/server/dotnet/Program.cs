@@ -99,8 +99,25 @@ app.MapPost("/fill", async (BenchData db) =>
         from shelf in Enumerable.Range(1, 200)
         from n in Enumerable.Range(1, 50)
         select new Note { Shelf = shelf, Text = $"note {n}" });
+    db.Notes.AddRange(
+        from partition in Enumerable.Range(1_001, 27_000)
+        from n in Enumerable.Range(1, 3)
+        select new Note { Shelf = partition, Text = $"candidate {n}" });
     await db.SaveChangesAsync();
     return TypedResults.NoContent();
+});
+
+app.MapPost("/db-set/{wanted}", async Task<IResult> (long wanted, BenchData db) =>
+{
+    await db.Notes.Where(n => n.Shelf == wanted)
+        .ExecuteUpdateAsync(setters => setters.SetProperty(n => n.Text, "benchmark changed"));
+    return TypedResults.Ok("ok");
+});
+
+app.MapPost("/db-remove/{wanted}", async Task<IResult> (long wanted, BenchData db) =>
+{
+    await db.Notes.Where(n => n.Shelf == wanted).ExecuteDeleteAsync();
+    return TypedResults.Ok("ok");
 });
 
 app.MapGet("/notes/{wanted}", async Task<IResult> (long wanted, BenchData db) =>

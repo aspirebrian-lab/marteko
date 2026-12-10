@@ -52,7 +52,7 @@ fn outside(name: &str) -> Option<String> {
 
 fn home() -> Result<Home, String> {
     Ok(match outside("MARTEKO_AZURE") {
-        Some(address) => Home::Azure(address),
+        Some(address) => Home::Azure(address, None),
         None => {
             let folder = outside("MARTEKO_DATA").map(PathBuf::from).unwrap_or_default();
             Home::Folder(folder.join("MartekoDB.data"), None)

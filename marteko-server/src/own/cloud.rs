@@ -18,11 +18,15 @@
 
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
 use std::sync::{Arc, Condvar, Mutex, PoisonError, RwLock, Weak};
+use std::fs::{create_dir_all, remove_dir_all};
+use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use super::blob::{Container, MOST, No, PIECE};
 use super::record::{self, START};
+use super::part::{Cache, Load, Maker, Sorter};
 use super::state::{Before, Change, State};
+use super::view::Seen;
 use super::{Store, lock, look};
 use crate::bell::Bell;
 use crate::link::{Done, Trouble};
@@ -44,7 +48,7 @@ const TROUBLE: Duration = Duration::from_secs(5);
 /// A log that is shorter than this is never too long.
 const LONG: u64 = 64 << 20;
 /// How many items are written before others can change something again.
-const ITEMS: usize = 2000;
+const ITEMS: usize = 128;
 
 /// A log that gets this many bytes ends, and everything is written again.
 pub(super) struct Limits {
@@ -54,6 +58,110 @@ pub(super) struct Limits {
 }
 
 pub(super) const LIMITS: Limits = Limits { long: LONG, pieces: MOST_PIECES, look: LOOK };
+
+/// Local parts are a rebuildable cache. Azure remains the source of truth.
+pub(super) struct Local {
+    folder: PathBuf,
+    cache: Arc<Cache>,
+    next: AtomicU64,
+    fresh: usize,
+}
+
+impl Local {
+    pub fn new(memory: Option<usize>) -> Result<Arc<Local>, String> {
+        let limits = super::file::Limits::of_this_computer(memory);
+        let folder = std::env::temp_dir().join(format!("marteko-azure-{}", new_id()));
+        create_dir_all(&folder).map_err(|e| format!("{}: {e}", folder.display()))?;
+        Ok(Arc::new(Local { folder, cache: Cache::new(limits.cache), next: AtomicU64::new(0), fresh: limits.fresh }))
+    }
+
+    pub fn complete(&self, state: &mut State) -> Result<(), String> {
+        if state.lists.iter().any(|list| !list.missing().is_empty()) {
+            self.merge(state)?;
+        }
+        Ok(())
+    }
+
+    fn compact_if_needed(&self, state: &mut State) -> Result<(), String> {
+        if state.weight < self.fresh {
+            return Ok(());
+        }
+        state.freeze();
+        let lists = state.lists.clone();
+        let mut maker = Maker::new(&self.folder, self.next.fetch_add(1, Relaxed))?;
+        for list in &lists {
+            let Some(fresh) = &list.frozen else { continue };
+            maker.begin(&list.shape.name, None, fresh.items.len() as u64);
+            fresh.items.walk(None, false).try_for_each(|(id, item)| maker.item(*id, item.as_ref().map(Seen::Item)))?;
+            maker.end()?;
+            for (index, search) in fresh.indexes.iter().zip(&*list.searches) {
+                maker.begin(&list.shape.name, Some(&search.names), index.len() as u64);
+                index.walk(None, false).try_for_each(|(key, ())| maker.place(*key))?;
+                maker.end()?;
+            }
+        }
+        let part = maker.finish(&self.cache)?;
+        for list in &mut state.lists {
+            let layer = part.as_ref().and_then(|part| super::file::layer(part, list));
+            if let Some(layer) = layer {
+                list.set_layers(std::iter::once(layer).chain(list.layers.iter().cloned()).collect());
+            }
+            list.frozen = None;
+        }
+        if state.lists.iter().any(|list| list.layers.len() > 16) {
+            self.merge(state)?;
+        }
+        Ok(())
+    }
+
+    /// Bounds temporary disk use by merging a list's old local parts into one current part.
+    fn merge(&self, state: &mut State) -> Result<(), String> {
+        let next = || self.next.fetch_add(1, Relaxed);
+        let mut maker = Maker::new(&self.folder, next())?;
+        for list in &state.lists {
+            let count = list.fresh.items.len() as u64 + list.layers.iter().map(|layer| layer.items.section().count).sum::<u64>();
+            maker.begin(&list.shape.name, None, count);
+            let sorter_keys = (self.fresh / 8 / list.searches.len().max(1) / std::mem::size_of::<(u64, i64)>()).max(32);
+            let mut sorters: Vec<Sorter> = list.searches.iter()
+                .map(|_| Sorter::bounded(&self.folder, &self.cache, &next, sorter_keys)).collect();
+            let mut failed = None;
+            list.walk(false, Load::Once, &mut |seen| {
+                let item = seen.item();
+                if let Err(error) = maker.item(item.id, Some(Seen::Item(&item))) { failed = Some(error); return false; }
+                for (search, sorter) in list.searches.iter().zip(&mut sorters) {
+                    if let Err(error) = sorter.add((search.number(list.numbers, seen), item.id)) {
+                        failed = Some(error);
+                        return false;
+                    }
+                }
+                true
+            }).map_err(super::text)?;
+            if let Some(error) = failed { return Err(error); }
+            maker.end()?;
+            for (search, sorter) in list.searches.iter().zip(sorters) {
+                sorter.write(&mut maker, &list.shape.name, &search.names)?;
+            }
+        }
+        let part = maker.finish(&self.cache)?;
+        let old: Vec<_> = state.lists.iter().flat_map(|list| list.layers.iter().map(|layer| layer.items.part.clone()))
+            .fold(Vec::new(), |mut all, part| {
+                if !all.iter().any(|seen: &Arc<super::part::Part>| Arc::ptr_eq(seen, &part)) { all.push(part); }
+                all
+            });
+        for list in &mut state.lists {
+            let layers = part.as_ref().and_then(|part| super::file::layer(part, list)).into_iter().collect();
+            list.set_layers(layers);
+        }
+        old.iter().for_each(|part| part.gone.store(true, Relaxed));
+        Ok(())
+    }
+}
+
+impl Drop for Local {
+    fn drop(&mut self) {
+        let _ = remove_dir_all(&self.folder);
+    }
+}
 
 /// What the units and the thread share.
 pub(super) struct Log {
@@ -210,6 +318,7 @@ impl Wait {
 pub(super) struct Talker {
     blobs: Arc<Container>,
     log: Arc<Log>,
+    local: Arc<Local>,
     limits: Limits,
     at: At,
     /// Since when the log is ours.
@@ -234,7 +343,6 @@ struct Writing {
     busy: AtomicBool,
     /// How many bytes of changes there are since the last `items`, and how long that is.
     since: AtomicU64,
-    items: AtomicU64,
     not_before: Mutex<Option<Instant>>,
 }
 
@@ -297,6 +405,37 @@ fn read_part(bytes: &[u8]) -> Result<Part, String> {
     if read == Some(bytes.len()) { Ok(part) } else { Err(DAMAGED.into()) }
 }
 
+/// Reads a snapshot a piece at a time; only an unfinished record and one change group stay in RAM.
+fn read_items(blobs: &Container, name: &str, state: &mut State, local: &Local) -> Result<u64, No> {
+    let first = blobs.read_piece(name, 0)?;
+    let Some(rest) = first.strip_prefix(START) else { return Err(No::Never(DAMAGED.into())) };
+    let mut pending = rest.to_vec();
+    let mut offset = first.len() as u64;
+    let mut total = offset;
+    let mut piece = first;
+    loop {
+        let mut at = 0;
+        while let Some(record) = record::next(&pending[at..]) {
+            let mut changes = Vec::new();
+            record::read(record, |change| { changes.push(change); Some(()) }).ok_or_else(|| No::Never(DAMAGED.into()))?;
+            repeat(state, &changes).map_err(No::Never)?;
+            local.compact_if_needed(state).map_err(No::Never)?;
+            at += record::HEAD + record.len();
+        }
+        if at > 0 { pending.drain(..at); }
+        if piece.len() < PIECE {
+            if pending.is_empty() { return Ok(total); }
+            return Err(No::Never(DAMAGED.into()));
+        }
+        if pending.len() > MOST { return Err(No::Never(DAMAGED.into())); }
+        piece = blobs.read_piece(name, offset)?;
+        if piece.is_empty() { return if pending.is_empty() { Ok(total) } else { Err(No::Never(DAMAGED.into())) }; }
+        offset += piece.len() as u64;
+        total += piece.len() as u64;
+        pending.extend_from_slice(&piece);
+    }
+}
+
 fn repeat(state: &mut State, changes: &[Change]) -> Result<(), String> {
     changes.iter().try_for_each(|c| state.repeat(c)).ok_or_else(|| DAMAGED.into())
 }
@@ -326,12 +465,12 @@ enum Sent {
 
 impl Talker {
     /// Reads everything that is there.
-    pub fn open(blobs: Container, log: Arc<Log>, limits: Limits) -> Result<(Talker, State), No> {
-        let (since, items) = (AtomicU64::new(0), AtomicU64::new(0));
-        let writing = Writing { busy: AtomicBool::new(false), since, items, not_before: Mutex::default() };
+    pub fn open(blobs: Container, log: Arc<Log>, local: Arc<Local>, limits: Limits) -> Result<(Talker, State), No> {
+        let writing = Writing { busy: AtomicBool::new(false), since: AtomicU64::new(0), not_before: Mutex::default() };
         let mut talker = Talker {
             blobs: Arc::new(blobs),
             log,
+            local,
             limits,
             at: At::start(FIRST),
             lease: None,
@@ -361,10 +500,7 @@ impl Talker {
         self.at = At::start(items.unwrap_or(FIRST));
         self.writing.since.store(0, Relaxed);
         if items.is_some() {
-            let bytes = self.blobs.read(&self.at.items(), 0)?;
-            let records = bytes.strip_prefix(START).ok_or_else(|| No::Never(DAMAGED.into()))?;
-            repeat(&mut state, &read_part(records).map_err(No::Never)?.changes).map_err(No::Never)?;
-            self.writing.items.store(bytes.len() as u64, Relaxed);
+            read_items(&self.blobs, &self.at.items(), &mut state, &self.local)?;
         } else if names.is_empty() {
             self.blobs.make_log(&self.at.log())?;
             // Was it really the first one?
@@ -376,6 +512,7 @@ impl Talker {
             let mut bytes = self.enter()?;
             let part = read_part(&bytes.split_off(START.len())).map_err(No::Never)?;
             repeat(&mut state, &part.changes).map_err(No::Never)?;
+            self.local.compact_if_needed(&mut state).map_err(No::Never)?;
             self.at.pieces = part.pieces;
             let Some(next) = part.next else {
                 self.looked = Instant::now();
@@ -631,6 +768,14 @@ impl Talker {
                         let mut seen = store.state.write().unwrap_or_else(PoisonError::into_inner);
                         // What a start changed is there already.
                         now.iter().flat_map(|u| &u.changes).for_each(|c| seen.change(c, None));
+                        if let Err(text) = self.local.compact_if_needed(&mut seen) {
+                            crate::log::warning(format_args!("the local Azure data cache could not compact: {text}"));
+                        }
+                        if let Some(turn) = lock(&store.turn).as_mut()
+                            && let Err(text) = self.local.compact_if_needed(turn)
+                        {
+                            crate::log::warning(format_args!("the local Azure working cache could not compact: {text}"));
+                        }
                     }
                     now.iter().for_each(|u| u.waiter.tell(Ok(())));
                     if !after.is_empty() {
@@ -716,7 +861,10 @@ impl Talker {
         let state = newest.as_mut().expect("it has one in the cloud");
         let _told = self.undo(state, units)?;
         repeat(state, &part.changes)?;
-        repeat(&mut store.state.write().unwrap_or_else(PoisonError::into_inner), &part.changes)
+        self.local.compact_if_needed(state)?;
+        let mut seen = store.state.write().unwrap_or_else(PoisonError::into_inner);
+        repeat(&mut seen, &part.changes)?;
+        self.local.compact_if_needed(&mut seen)
     }
 
     /// Nothing of these happened. Whoever calls this has the turn, so nobody adds another one.
@@ -759,7 +907,9 @@ impl Talker {
     /// Starts a new log when this one is too long, and then writes everything again.
     fn maybe_end(&mut self, store: &Arc<Store>) -> Result<(), String> {
         let writing = &self.writing;
-        let long = writing.since.load(Relaxed) > self.limits.long.max(writing.items.load(Relaxed));
+        // Keep the replayable log bounded by the chosen memory budget, even when the snapshot
+        // itself is much larger. Otherwise a 20 GB database could accumulate a 20 GB log.
+        let long = writing.since.load(Relaxed) > self.limits.long.min(self.local.fresh as u64).max(1);
         let can_write = !writing.busy.load(Relaxed) && lock(&writing.not_before).is_none_or(|t| t < Instant::now());
         // Someone who has the log alone, has this one.
         if self.lease.is_some() || !(self.at.pieces > self.limits.pieces || (long && can_write)) {
@@ -803,8 +953,7 @@ impl Talker {
         let before = writing.since.load(Relaxed);
         let work = move || {
             match write_items(&store, &blobs, &at, shapes) {
-                Ok(size) => {
-                    writing.items.store(size, Relaxed);
+                Ok(_size) => {
                     writing.since.fetch_sub(before, Relaxed);
                 }
                 Err(text) => {
@@ -876,31 +1025,47 @@ fn everything(state: &RwLock<State>, on: &mut dyn FnMut(&[u8]) -> Result<(), Str
         record::write(&mut out, changes).ok_or("too much is in a few items")?;
         on(&out)
     };
-    let (number, shapes, logins) = {
+    let (number, shapes) = {
         let state = look(state);
-        let logins = state.logins.walk(None, false).map(|(token, login)| Change::LogIn(token.clone(), login.clone()));
-        (state.number, state.shapes(), logins.collect::<Vec<_>>())
+        (state.number, state.shapes())
     };
     let lists = shapes.len();
     give(&[Change::Shapes(shapes)])?;
-    logins.chunks(ITEMS).try_for_each(&mut give)?;
+    let mut login_from: Option<Box<str>> = None;
+    loop {
+        let batch: Vec<Change> = {
+            let state = look(state);
+            if state.number != number { return Err("a new version of the program started".into()); }
+        state.logins.walk(login_from.as_ref(), false).take(ITEMS)
+                .map(|(token, login)| Change::LogIn(token.clone(), login.clone())).collect()
+        };
+        if batch.is_empty() { break; }
+        login_from = match batch.last() { Some(Change::LogIn(token, _)) => Some(token.clone()), _ => unreachable!() };
+        give(&batch)?;
+    }
     for list in 0..lists {
-        let mut from = Some(i64::MIN);
-        while let Some(first) = from {
-            let part: Vec<Change> = {
+        let mut from = None;
+        loop {
+            let (mut batch, last, used) = {
                 let state = look(state);
                 if state.number != number {
                     return Err("a new version of the program started".into());
                 }
                 let list_now = &state.lists[list];
-                let items = list_now.fresh.items.walk(Some(&first), false).take(ITEMS).filter_map(|(_, item)| Some(Change::Put(list, item.clone()?)));
-                items.chain([Change::Used(list, list_now.last)]).collect()
+                let mut batch = Vec::with_capacity(ITEMS + 1);
+                let mut last = None;
+                list_now.walk_from(from, false, Load::Once, &mut |seen| {
+                    last = Some(seen.id());
+                    batch.push(Change::Put(list, seen.item()));
+                    batch.len() < ITEMS
+                }).map_err(super::text)?;
+                (batch, last, list_now.last)
             };
-            give(&part)?;
-            from = match part.iter().nth_back(1) {
-                Some(Change::Put(_, item)) if part.len() > ITEMS => item.id.checked_add(1),
-                _ => None,
-            };
+            batch.push(Change::Used(list, used));
+            give(&batch)?;
+            let Some(last) = last else { break };
+            from = last.checked_add(1);
+            if from.is_none() { break; }
         }
     }
     Ok(())
@@ -910,4 +1075,83 @@ fn everything(state: &RwLock<State>, on: &mut dyn FnMut(&[u8]) -> Result<(), Str
 fn new_id() -> String {
     let hex: String = random::<16>().iter().map(|b| format!("{b:02x}")).collect();
     [&hex[..8], &hex[8..12], &hex[12..16], &hex[16..20], &hex[20..]].join("-")
+}
+
+#[cfg(test)]
+mod local_tests {
+    use super::*;
+    use crate::question::ColumnKind;
+
+    #[test]
+    fn spills_rows_to_local_parts_and_reads_them_back() {
+        let local = Local::new(Some(16)).unwrap();
+        let shape = super::super::state::Shape {
+            name: "notes".into(),
+            fields: vec![super::super::state::Field { name: "text".into(), kind: ColumnKind::Text, optional: false, gone: false }],
+        };
+        let mut state = State::default();
+        state.search_by(vec![(shape.name.clone(), vec![])]);
+        state.change(&Change::Shapes(vec![shape]), None);
+        let text = "x".repeat(3 << 20);
+        state.change(&Change::Put(0, Arc::new(super::super::state::Item { id: 1, cells: vec![super::super::state::Cell::Text(text.clone().into())].into() })), None);
+        assert!(state.weight >= 2 << 20);
+
+        local.compact_if_needed(&mut state).unwrap();
+        assert_eq!(state.weight, 0);
+        assert!(state.lists[0].fresh.items.is_empty());
+        assert_eq!(state.lists[0].layers.len(), 1);
+        let mut found = None;
+        state.lists[0].walk(false, Load::Once, &mut |item| {
+            found = match item.view(0) { super::super::view::View::Text(text) => Some(text.to_string()), _ => None };
+            false
+        }).unwrap();
+        assert_eq!(found.as_deref(), Some(text.as_str()));
+        state.search_by(vec![("notes".into(), vec![vec!["text".into()]])]);
+        local.complete(&mut state).unwrap();
+        assert!(state.lists[0].missing().is_empty(), "the merged local part must have the current index");
+
+        for version in 0..16 {
+            let next = char::from(b'a' + (version % 26) as u8).to_string().repeat(3 << 20);
+            state.change(&Change::Put(0, Arc::new(super::super::state::Item {
+                id: 1,
+                cells: vec![super::super::state::Cell::Text(next.into())].into(),
+            })), None);
+            local.compact_if_needed(&mut state).unwrap();
+        }
+        assert_eq!(state.lists[0].layers.len(), 1);
+        let parts: Vec<_> = std::fs::read_dir(&local.folder).unwrap().map(|entry| entry.unwrap().file_name()).collect();
+        assert_eq!(parts.len(), 1, "old temporary parts should be removed after merging: {parts:?}");
+    }
+
+    #[test]
+    fn reads_a_snapshot_across_blob_ranges() {
+        let azure = super::super::fake_azure::Azure::start();
+        let blobs = Container::new(&azure.address(), "ShopData").unwrap();
+        blobs.names().unwrap();
+        let shape = super::super::state::Shape {
+            name: "notes".into(),
+            fields: vec![super::super::state::Field { name: "text".into(), kind: ColumnKind::Text, optional: false, gone: false }],
+        };
+        let text = "y".repeat(9 << 20);
+        let item = Arc::new(super::super::state::Item { id: 7, cells: vec![super::super::state::Cell::Text(text.clone().into())].into() });
+        let mut bytes = START.to_vec();
+        record::write(&mut bytes, [&Change::Shapes(vec![shape.clone()])]).unwrap();
+        record::write(&mut bytes, [&Change::Put(0, item), &Change::Used(0, 7)]).unwrap();
+        for (number, piece) in bytes.chunks(PIECE).enumerate() {
+            blobs.put_piece("1.items", "snapshot", number, piece).unwrap();
+        }
+        blobs.finish("1.items", "snapshot", bytes.len().div_ceil(PIECE), true).unwrap();
+
+        let local = Local::new(Some(16)).unwrap();
+        let mut state = State::default();
+        state.search_by(vec![(shape.name.clone(), vec![])]);
+        assert_eq!(read_items(&blobs, "1.items", &mut state, &local).unwrap(), bytes.len() as u64);
+        let mut found = None;
+        state.lists[0].walk(false, Load::Once, &mut |seen| {
+            found = match seen.view(0) { super::super::view::View::Text(text) => Some(text.to_string()), _ => None };
+            false
+        }).unwrap();
+        assert_eq!(found.as_deref(), Some(text.as_str()));
+        assert_eq!(state.weight, 0);
+    }
 }

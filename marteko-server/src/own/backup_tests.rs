@@ -263,7 +263,7 @@ fn to_azure_and_back() {
 
     // Over another database in Azure.
     let open = || {
-        let mut opened = Store::open_azure_with(&data.address(), "Shop", &Look::all(&NOTES), false, super::cloud::LIMITS).unwrap();
+        let mut opened = Store::open_azure_with(&data.address(), "Shop", &Look::all(&NOTES), false, None, super::cloud::LIMITS).unwrap();
         opened.unit.commit().unwrap();
         opened.store
     };

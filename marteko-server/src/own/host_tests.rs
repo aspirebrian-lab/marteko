@@ -45,7 +45,7 @@ impl Server {
 
     fn open(&self) -> Host {
         let home = match &self.azure {
-            Some(azure) => Home::Azure(azure.address()),
+            Some(azure) => Home::Azure(azure.address(), None),
             None => Home::Folder(self.folder.clone(), None),
         };
         Host::open(home, words, None).unwrap()

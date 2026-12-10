@@ -65,12 +65,35 @@ type NewNote
 database BenchData
     List of Note notes
 
-// 10,000 notes to look for, 50 on every shelf
+// 10,000 read notes, plus three rows for each fresh bulk-query batch.
 answer post "/fill"
 uses: BenchData
     repeat 200 times with Number shelf
         repeat 50 times with Number n
             add new Note with shelf shelf, text "note {n}" to notes
+    repeat 27000 times with Number group
+        Number batch_shelf = group + 1000
+        repeat 3 times with Number n
+            add new Note with shelf batch_shelf, text "candidate {n}" to notes
+
+// Every batch id is used once. That keeps deletes real during measurement.
+answer post "/db-set/{wanted}"
+input: Number wanted
+uses: BenchData
+returns: Text
+    from notes
+    where shelf is wanted
+    set text to "benchmark changed"
+    return "ok"
+
+answer post "/db-remove/{wanted}"
+input: Number wanted
+uses: BenchData
+returns: Text
+    from notes
+    where shelf is wanted
+    remove
+    return "ok"
 
 // Finds one of them
 answer load "/notes/{wanted}"

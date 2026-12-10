@@ -138,7 +138,7 @@ impl Temp {
             #[cfg(feature = "own")]
             Temp::Own(folder) => Database::open_own(folder, tables, None),
             #[cfg(feature = "own-azure")]
-            Temp::Azure(azure) => Database::open_azure(&azure.address(), "ShopData", tables),
+            Temp::Azure(azure) => Database::open_azure(&azure.address(), "ShopData", tables, None),
             #[cfg(all(feature = "own-far", feature = "own-server"))]
             Temp::OwnFar(server) => Database::open_own_far(crate::own::far::Server::new(&server.address()).unwrap(), tables),
         };

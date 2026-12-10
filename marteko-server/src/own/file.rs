@@ -622,7 +622,7 @@ fn place(part: &Arc<Part>, list: &str, by: Option<&Vec<String>>, width: usize) -
 }
 
 /// What a part that was just made has of this list.
-fn layer(part: &Arc<Part>, list: &List) -> Option<Layer> {
+pub(super) fn layer(part: &Arc<Part>, list: &List) -> Option<Layer> {
     let items = place(part, &list.shape.name, None, list.shape.fields.len())?;
     let index = |names: &Vec<String>| (names.clone(), place(part, &list.shape.name, Some(names), 0));
     Some(Layer::new(items, list.searches.iter().map(|s| index(&s.names)).collect()))

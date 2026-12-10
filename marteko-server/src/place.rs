@@ -13,7 +13,7 @@ pub enum Place {
     /// MartekoDB, in a folder on this computer: how much memory it can use, in megabytes.
     Marteko(Option<usize>),
     /// The same, in Azure Blob Storage.
-    MartekoAzure(String),
+    MartekoAzure(String, Option<usize>),
     /// The same, as a server.
     MartekoFar(String),
 }

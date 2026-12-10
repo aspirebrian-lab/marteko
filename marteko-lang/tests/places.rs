@@ -105,7 +105,7 @@ fn every_environment_has_its_own_place() {
     let own = "environments: dev, tst, prd\ndatabase ShopData\n    dev = marteko\n    tst = marteko azure secret \"shop\"\n    prd = marteko azure \"https://shop.blob.core.windows.net/data\"\n";
     let compiled = marteko_lang::compile_app(&files(&[("app.mko", APP), ("app.settings", own)])).unwrap();
     assert!(compiled.file && compiled.own && compiled.own_azure && compiled.secrets);
-    let part = r#"&[(Some(|_| ::marteko_server::Place::Marteko(None)), ::marteko_server::Setting::Is("")), (Some(::marteko_server::Place::MartekoAzure), ::marteko_server::Setting::Secret("shop")), (Some(::marteko_server::Place::MartekoAzure), ::marteko_server::Setting::Is("https://shop.blob.core.windows.net/data"))]"#;
+    let part = r#"&[(Some(|_| ::marteko_server::Place::Marteko(None)), ::marteko_server::Setting::Is("")), (Some(|address| ::marteko_server::Place::MartekoAzure(address, None)), ::marteko_server::Setting::Secret("shop")), (Some(|address| ::marteko_server::Place::MartekoAzure(address, None)), ::marteko_server::Setting::Is("https://shop.blob.core.windows.net/data"))]"#;
     assert!(compiled.rust.contains(part), "{}", compiled.rust);
 
     // And as a server of its own.
@@ -150,7 +150,8 @@ database ShopData = marteko
     says(below("marteko", "memory at most: 500 MB
     memory at most: 1 GB"), "the memory is here twice");
     says(below("postgres", "memory at most: 500 MB"), "this database has its own memory");
-    says(below("marteko azure \"https://a.net/b\"", "memory at most: 500 MB"), "all data is still in memory");
+    let azure = rust("database ShopData = marteko azure \"https://a.net/b\"\n    memory at most: 500 MB\n");
+    assert!(azure.contains("Place::MartekoAzure(address, None)") && azure.contains("database_with_memory(\"ShopData\"") && azure.contains("&[Some(500)]"), "{azure}");
     says(wrong("environments: dev, prd
 database ShopData
     memory at most: 500 MB

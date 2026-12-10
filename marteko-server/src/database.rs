@@ -354,7 +354,7 @@ impl Database {
                 Database::open_own(&folder, tables, *memory).unwrap_or_else(|e| stop(folder.display().to_string(), e))
             }
             #[cfg(feature = "own-azure")]
-            Place::MartekoAzure(address) => Database::open_azure(address, name, tables).unwrap_or_else(|e| stop(name.into(), e)),
+            Place::MartekoAzure(address, memory) => Database::open_azure(address, name, tables, *memory).unwrap_or_else(|e| stop(name.into(), e)),
             #[cfg(feature = "own-far")]
             Place::MartekoFar(address) => own::far::Server::new(address)
                 .map_err(Trouble::from)
@@ -411,8 +411,8 @@ impl Database {
     }
 
     #[cfg(feature = "own-azure")]
-    pub(crate) fn open_azure(address: &str, name: &str, tables: &[Table]) -> Done<Database> {
-        patiently("Azure", || own::Store::open_azure(address, name, tables).and_then(|opened| Database::fill_own(opened, tables)))
+    pub(crate) fn open_azure(address: &str, name: &str, tables: &[Table], memory: Option<usize>) -> Done<Database> {
+        patiently("Azure", || own::Store::open_azure(address, name, tables, memory).and_then(|opened| Database::fill_own(opened, tables)))
     }
 
     #[cfg(feature = "own-far")]

@@ -199,6 +199,15 @@ impl Settings {
         kind(self.get::<String>(name, "address", &vec![address; places.len()]))
     }
 
+    /// Where MartekoDB is, including its limit for memory.
+    pub fn database_with_memory(&mut self, name: &str, places: &[(Option<FarPlace>, Setting)], memory: &[Option<usize>]) -> Place {
+        let place = self.database(name, places);
+        match place {
+            Place::MartekoAzure(address, _) => Place::MartekoAzure(address, self.at.and_then(|at| memory.get(at).copied().flatten())),
+            place => place,
+        }
+    }
+
     /// `backup:` of the database, in every environment: when, where to, and how many days to
     /// keep it. `None`: there are no backups.
     #[cfg(feature = "own")]

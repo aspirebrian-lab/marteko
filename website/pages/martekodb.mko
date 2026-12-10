@@ -69,8 +69,10 @@ show
             paragraph "marteko export to shop-data writes every list to a JSON or CSV file. marteko import from shop-data reads them. Both work with every database, so this is also how you move from one to another."
             heading "In Azure Blob Storage"
             list
-                item "Here, everything must fit in memory. With a million short notes, a start takes a third of a second."
-                item "Your container needs no disk. More copies of your server can use the same data."
+                item "The database can be larger than memory. Below marteko azure in app.settings, memory at most: 500 MB limits working memory."
+                item "The server keeps rebuildable parts in its temporary folder. That disk needs room for the data and extra room while parts merge; Azure Blob Storage stays the durable copy."
+                item "A new Azure snapshot is written after a bounded amount of log data. Large databases can mean larger writes and higher Azure costs."
+                item "More copies of your server can use the same data."
                 item "A visitor only hears that something is stored when Azure has it. So storing takes longer than in a folder."
                 item "What one copy stores, the others show within about a second."
                 item "When Azure does not answer, visitors can still read. Storing gives an error, until it works again."
@@ -106,7 +108,7 @@ show
                         td "MartekoDB"
                     tr
                         th "More data than fits in memory, in Azure Blob Storage" with scope "row"
-                        td "Postgres or SQL Server"
+                        td "MartekoDB or Postgres or SQL Server"
                     tr
                         th "Many copies of the server that store all day" with scope "row"
                         td "Postgres or SQL Server"

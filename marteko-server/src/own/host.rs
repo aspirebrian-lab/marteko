@@ -54,8 +54,8 @@ const OWNER: &str = "Owner";
 pub enum Home {
     /// A folder, and how much memory it can use, in megabytes.
     Folder(PathBuf, Option<usize>),
-    /// The address of a container in Azure Blob Storage.
-    Azure(String),
+    /// The address of a container in Azure Blob Storage, and the memory limit in megabytes.
+    Azure(String, Option<usize>),
 }
 
 /// Why someone does not get an answer.
@@ -225,7 +225,7 @@ impl Home {
     pub fn backup(&self, file: &std::path::Path) -> Result<String, String> {
         match self {
             Home::Folder(folder, _) => of_folder(folder, file).map(|size| made(file, size)),
-            Home::Azure(address) => {
+            Home::Azure(address, _) => {
                 let mut snapshot = of_azure(address, NAME)?;
                 to_file(file, &mut || snapshot.next())
             }
@@ -237,7 +237,7 @@ impl Home {
         let from = Place::read(file)?;
         let done: Restored = match self {
             Home::Folder(folder, _) => to_folder(&from, folder)?,
-            Home::Azure(address) => to_azure(&from, address, NAME, std::path::Path::new(""))?,
+            Home::Azure(address, _) => to_azure(&from, address, NAME, std::path::Path::new(""))?,
         };
         Ok(done.to_string())
     }
@@ -249,7 +249,7 @@ impl Home {
                 file::start(&opened.store)?;
                 Ok(opened)
             }
-            Home::Azure(address) => Store::open_azure_with(address, NAME, looks, true, super::cloud::LIMITS),
+            Home::Azure(address, memory) => Store::open_azure_with(address, NAME, looks, true, *memory, super::cloud::LIMITS),
         }
     }
 }
@@ -607,7 +607,7 @@ impl Host {
                 Ok(()) => return Ok(out),
                 // In the cloud another server can be first. Then this looks again at what the
                 // unit read.
-                Err(No(409, _)) if unit.ends && tries < MAX_TRIES && matches!(self.home, Home::Azure(_)) => tries += 1,
+                Err(No(409, _)) if unit.ends && tries < MAX_TRIES && matches!(self.home, Home::Azure(..)) => tries += 1,
                 Err(no) => return Err(no),
             }
         }

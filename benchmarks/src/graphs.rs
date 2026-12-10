@@ -111,6 +111,20 @@ fn databases(from: &Path, into: &Path, web: &mut WebCharts) -> Result<(), String
         both_looks(&rows, into, "databases", "Windows: requests per second. Higher is better", SERVERS, &panels)?;
         web_group(web, &rows, "databases", "Requests per second", SERVERS, &panels);
     }
+    let linux_kinds = ["-linux-postgres", "-linux-sql-server", "-linux-mongodb"].map(of);
+    if linux_kinds.iter().all(|k| !k.is_empty()) {
+        let panels: [Panel; 6] = [
+            ("Postgres: read", "db one-linux-postgres", &speed),
+            ("SQL Server: read", "db one-linux-sql-server", &speed),
+            ("MongoDB: read", "db one-linux-mongodb", &speed),
+            ("Postgres: store", "db store-linux-postgres", &speed),
+            ("SQL Server: store", "db store-linux-sql-server", &speed),
+            ("MongoDB: store", "db store-linux-mongodb", &speed),
+        ];
+        let rows = linux_kinds.concat();
+        both_looks(&rows, into, "linux-databases", "Ubuntu 24.04 WSL2: requests per second. Higher is better", SERVERS, &panels)?;
+        web_group(web, &rows, "linux-databases", "Linux · requests per second", SERVERS, &panels);
+    }
     let panels: [Panel; 3] =
         [("Find one note", "db one", &speed), ("The last 20 of a shelf", "db 20", &speed), ("Store a note", "db store", &speed)];
     if let Some(mut remote) = read(&from.join("results-marteko-server.csv")) {
@@ -121,6 +135,16 @@ fn databases(from: &Path, into: &Path, web: &mut WebCharts) -> Result<(), String
             }
         }
         web_group(web, &remote, "martekodb-server", "Requests per second", names, &panels);
+    }
+    if let Some(mut remote) = read(&from.join("results-linux-marteko-server.csv")) {
+        let names = ["Marteko with MartekoDB server", ".NET with SQLite"];
+        for row in &mut remote {
+            if let Some(index) = SERVERS.iter().position(|name| *name == row.server) {
+                row.server = names[index].to_owned();
+            }
+        }
+        both_looks(&remote, into, "linux-martekodb-server", "Linux: requests per second. Higher is better", names, &panels)?;
+        web_group(web, &remote, "linux-martekodb-server", "Linux · requests per second", names, &panels);
     }
     // Both are Marteko here: only the database is different.
     let mut own = Vec::new();
@@ -134,6 +158,15 @@ fn databases(from: &Path, into: &Path, web: &mut WebCharts) -> Result<(), String
         // The MartekoDB docs page also uses the picture.
         both_looks(&own, &from.join("../website/public/graphs"), "martekodb", title, ["MartekoDB", "SQLite"], &panels)?;
         web_group(web, &own, "martekodb", "Requests per second", ["MartekoDB", "SQLite"], &panels);
+    }
+    let mut linux_own = Vec::new();
+    for (kind, name) in [("-linux-marteko", "MartekoDB"), ("-linux", "SQLite")] {
+        let rows = of(kind).into_iter().filter(|r| r.server == "Marteko");
+        linux_own.extend(rows.map(|r| Row { task: r.task.replace(kind, ""), server: name.to_string(), ..r }));
+    }
+    if linux_own.iter().any(|r| r.server == "MartekoDB") {
+        both_looks(&linux_own, into, "linux-martekodb", "Linux: requests per second, both in Marteko. Higher is better", ["MartekoDB", "SQLite"], &panels)?;
+        web_group(web, &linux_own, "linux-martekodb", "Linux · requests per second", ["MartekoDB", "SQLite"], &panels);
     }
     Ok(())
 }

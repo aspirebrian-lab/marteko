@@ -6,85 +6,84 @@
 <text x="940" y="58" text-anchor="end" fill="#666666">Across: how many visitors ask at the same time</text>
 <text x="20" y="98" font-size="13" font-weight="600" fill="#191919">Find one note</text>
 <path d="M52 294.0H274" stroke="#e6e6e6"/><text x="44" y="298.0" text-anchor="end" fill="#666666">0</text>
-<path d="M52 250.0H274" stroke="#e6e6e6"/><text x="44" y="254.0" text-anchor="end" fill="#666666">100K</text>
-<path d="M52 206.0H274" stroke="#e6e6e6"/><text x="44" y="210.0" text-anchor="end" fill="#666666">200K</text>
-<path d="M52 162.0H274" stroke="#e6e6e6"/><text x="44" y="166.0" text-anchor="end" fill="#666666">300K</text>
-<path d="M52 118.0H274" stroke="#e6e6e6"/><text x="44" y="122.0" text-anchor="end" fill="#666666">400K</text>
+<path d="M52 235.3H274" stroke="#e6e6e6"/><text x="44" y="239.3" text-anchor="end" fill="#666666">100K</text>
+<path d="M52 176.7H274" stroke="#e6e6e6"/><text x="44" y="180.7" text-anchor="end" fill="#666666">200K</text>
+<path d="M52 118.0H274" stroke="#e6e6e6"/><text x="44" y="122.0" text-anchor="end" fill="#666666">300K</text>
 <text x="52.0" y="312" text-anchor="middle" fill="#666666">1</text>
 <text x="101.3" y="312" text-anchor="middle" fill="#666666">4</text>
 <text x="150.7" y="312" text-anchor="middle" fill="#666666">16</text>
 <text x="200.0" y="312" text-anchor="middle" fill="#666666">64</text>
 <text x="249.3" y="312" text-anchor="middle" fill="#666666">256</text>
 <text x="274.0" y="312" text-anchor="middle" fill="#666666">512</text>
-<polyline points="52.0,275.7 101.3,236.1 150.7,151.9 200.0,137.4 249.3,151.7 274.0,152.7" fill="none" stroke="#257de0" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
-<circle cx="52.0" cy="275.7" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>MartekoDB, 1 visitors: 41.6K</title></circle>
-<circle cx="101.3" cy="236.1" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>MartekoDB, 4 visitors: 132K</title></circle>
-<circle cx="150.7" cy="151.9" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>MartekoDB, 16 visitors: 323K</title></circle>
-<circle cx="200.0" cy="137.4" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>MartekoDB, 64 visitors: 356K</title></circle>
-<circle cx="249.3" cy="151.7" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>MartekoDB, 256 visitors: 323K</title></circle>
-<circle cx="274.0" cy="152.7" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>MartekoDB, 512 visitors: 321K</title></circle>
-<polyline points="52.0,277.9 101.3,243.7 150.7,169.3 200.0,153.1 249.3,166.6 274.0,175.7" fill="none" stroke="#f47230" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
-<circle cx="52.0" cy="277.9" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>SQLite, 1 visitors: 36.5K</title></circle>
-<circle cx="101.3" cy="243.7" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>SQLite, 4 visitors: 114K</title></circle>
-<circle cx="150.7" cy="169.3" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>SQLite, 16 visitors: 283K</title></circle>
-<circle cx="200.0" cy="153.1" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>SQLite, 64 visitors: 320K</title></circle>
-<circle cx="249.3" cy="166.6" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>SQLite, 256 visitors: 290K</title></circle>
-<circle cx="274.0" cy="175.7" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>SQLite, 512 visitors: 269K</title></circle>
-<text x="283" y="156.7" fill="#191919">321K</text>
-<text x="283" y="179.7" fill="#191919">269K</text>
+<polyline points="52.0,280.7 101.3,246.4 150.7,149.7 200.0,141.8 249.3,159.1 274.0,160.6" fill="none" stroke="#257de0" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="52.0" cy="280.7" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>MartekoDB, 1 visitors: 22.7K</title></circle>
+<circle cx="101.3" cy="246.4" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>MartekoDB, 4 visitors: 81.1K</title></circle>
+<circle cx="150.7" cy="149.7" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>MartekoDB, 16 visitors: 246K</title></circle>
+<circle cx="200.0" cy="141.8" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>MartekoDB, 64 visitors: 259K</title></circle>
+<circle cx="249.3" cy="159.1" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>MartekoDB, 256 visitors: 230K</title></circle>
+<circle cx="274.0" cy="160.6" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>MartekoDB, 512 visitors: 227K</title></circle>
+<polyline points="52.0,282.8 101.3,253.0 150.7,169.7 200.0,162.9 249.3,165.8 274.0,183.2" fill="none" stroke="#f47230" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="52.0" cy="282.8" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>SQLite, 1 visitors: 19.1K</title></circle>
+<circle cx="101.3" cy="253.0" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>SQLite, 4 visitors: 69.8K</title></circle>
+<circle cx="150.7" cy="169.7" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>SQLite, 16 visitors: 212K</title></circle>
+<circle cx="200.0" cy="162.9" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>SQLite, 64 visitors: 223K</title></circle>
+<circle cx="249.3" cy="165.8" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>SQLite, 256 visitors: 218K</title></circle>
+<circle cx="274.0" cy="183.2" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>SQLite, 512 visitors: 189K</title></circle>
+<text x="283" y="164.6" fill="#191919">227K</text>
+<text x="283" y="187.2" fill="#191919">189K</text>
 <text x="340" y="98" font-size="13" font-weight="600" fill="#191919">The last 20 of a shelf</text>
 <path d="M372 294.0H594" stroke="#e6e6e6"/><text x="364" y="298.0" text-anchor="end" fill="#666666">0</text>
-<path d="M372 250.0H594" stroke="#e6e6e6"/><text x="364" y="254.0" text-anchor="end" fill="#666666">100K</text>
-<path d="M372 206.0H594" stroke="#e6e6e6"/><text x="364" y="210.0" text-anchor="end" fill="#666666">200K</text>
-<path d="M372 162.0H594" stroke="#e6e6e6"/><text x="364" y="166.0" text-anchor="end" fill="#666666">300K</text>
-<path d="M372 118.0H594" stroke="#e6e6e6"/><text x="364" y="122.0" text-anchor="end" fill="#666666">400K</text>
+<path d="M372 235.3H594" stroke="#e6e6e6"/><text x="364" y="239.3" text-anchor="end" fill="#666666">100K</text>
+<path d="M372 176.7H594" stroke="#e6e6e6"/><text x="364" y="180.7" text-anchor="end" fill="#666666">200K</text>
+<path d="M372 118.0H594" stroke="#e6e6e6"/><text x="364" y="122.0" text-anchor="end" fill="#666666">300K</text>
 <text x="372.0" y="312" text-anchor="middle" fill="#666666">1</text>
 <text x="421.3" y="312" text-anchor="middle" fill="#666666">4</text>
 <text x="470.7" y="312" text-anchor="middle" fill="#666666">16</text>
 <text x="520.0" y="312" text-anchor="middle" fill="#666666">64</text>
 <text x="569.3" y="312" text-anchor="middle" fill="#666666">256</text>
 <text x="594.0" y="312" text-anchor="middle" fill="#666666">512</text>
-<polyline points="372.0,279.3 421.3,244.9 470.7,176.5 520.0,161.6 569.3,174.6 594.0,178.6" fill="none" stroke="#257de0" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
-<circle cx="372.0" cy="279.3" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>MartekoDB, 1 visitors: 33.4K</title></circle>
-<circle cx="421.3" cy="244.9" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>MartekoDB, 4 visitors: 112K</title></circle>
-<circle cx="470.7" cy="176.5" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>MartekoDB, 16 visitors: 267K</title></circle>
-<circle cx="520.0" cy="161.6" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>MartekoDB, 64 visitors: 301K</title></circle>
-<circle cx="569.3" cy="174.6" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>MartekoDB, 256 visitors: 271K</title></circle>
-<circle cx="594.0" cy="178.6" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>MartekoDB, 512 visitors: 262K</title></circle>
-<polyline points="372.0,283.3 421.3,259.9 470.7,208.8 520.0,195.3 569.3,200.7 594.0,204.5" fill="none" stroke="#f47230" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
-<circle cx="372.0" cy="283.3" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>SQLite, 1 visitors: 24.3K</title></circle>
-<circle cx="421.3" cy="259.9" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>SQLite, 4 visitors: 77.5K</title></circle>
-<circle cx="470.7" cy="208.8" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>SQLite, 16 visitors: 194K</title></circle>
-<circle cx="520.0" cy="195.3" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>SQLite, 64 visitors: 224K</title></circle>
-<circle cx="569.3" cy="200.7" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>SQLite, 256 visitors: 212K</title></circle>
-<circle cx="594.0" cy="204.5" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>SQLite, 512 visitors: 203K</title></circle>
-<text x="603" y="182.6" fill="#191919">262K</text>
-<text x="603" y="208.5" fill="#191919">203K</text>
+<polyline points="372.0,282.7 421.3,254.6 470.7,178.5 520.0,169.2 569.3,184.8 594.0,180.7" fill="none" stroke="#257de0" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="372.0" cy="282.7" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>MartekoDB, 1 visitors: 19.2K</title></circle>
+<circle cx="421.3" cy="254.6" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>MartekoDB, 4 visitors: 67.1K</title></circle>
+<circle cx="470.7" cy="178.5" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>MartekoDB, 16 visitors: 197K</title></circle>
+<circle cx="520.0" cy="169.2" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>MartekoDB, 64 visitors: 213K</title></circle>
+<circle cx="569.3" cy="184.8" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>MartekoDB, 256 visitors: 186K</title></circle>
+<circle cx="594.0" cy="180.7" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>MartekoDB, 512 visitors: 193K</title></circle>
+<polyline points="372.0,287.0 421.3,266.3 470.7,211.9 520.0,200.4 569.3,205.2 594.0,212.6" fill="none" stroke="#f47230" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="372.0" cy="287.0" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>SQLite, 1 visitors: 12K</title></circle>
+<circle cx="421.3" cy="266.3" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>SQLite, 4 visitors: 47.3K</title></circle>
+<circle cx="470.7" cy="211.9" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>SQLite, 16 visitors: 140K</title></circle>
+<circle cx="520.0" cy="200.4" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>SQLite, 64 visitors: 160K</title></circle>
+<circle cx="569.3" cy="205.2" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>SQLite, 256 visitors: 151K</title></circle>
+<circle cx="594.0" cy="212.6" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>SQLite, 512 visitors: 139K</title></circle>
+<text x="603" y="184.7" fill="#191919">193K</text>
+<text x="603" y="216.6" fill="#191919">139K</text>
 <text x="660" y="98" font-size="13" font-weight="600" fill="#191919">Store a note</text>
 <path d="M692 294.0H914" stroke="#e6e6e6"/><text x="684" y="298.0" text-anchor="end" fill="#666666">0</text>
-<path d="M692 235.3H914" stroke="#e6e6e6"/><text x="684" y="239.3" text-anchor="end" fill="#666666">100K</text>
-<path d="M692 176.7H914" stroke="#e6e6e6"/><text x="684" y="180.7" text-anchor="end" fill="#666666">200K</text>
-<path d="M692 118.0H914" stroke="#e6e6e6"/><text x="684" y="122.0" text-anchor="end" fill="#666666">300K</text>
+<path d="M692 250.0H914" stroke="#e6e6e6"/><text x="684" y="254.0" text-anchor="end" fill="#666666">50K</text>
+<path d="M692 206.0H914" stroke="#e6e6e6"/><text x="684" y="210.0" text-anchor="end" fill="#666666">100K</text>
+<path d="M692 162.0H914" stroke="#e6e6e6"/><text x="684" y="166.0" text-anchor="end" fill="#666666">150K</text>
+<path d="M692 118.0H914" stroke="#e6e6e6"/><text x="684" y="122.0" text-anchor="end" fill="#666666">200K</text>
 <text x="692.0" y="312" text-anchor="middle" fill="#666666">1</text>
 <text x="741.3" y="312" text-anchor="middle" fill="#666666">4</text>
 <text x="790.7" y="312" text-anchor="middle" fill="#666666">16</text>
 <text x="840.0" y="312" text-anchor="middle" fill="#666666">64</text>
 <text x="889.3" y="312" text-anchor="middle" fill="#666666">256</text>
 <text x="914.0" y="312" text-anchor="middle" fill="#666666">512</text>
-<polyline points="692.0,273.4 741.3,230.7 790.7,184.9 840.0,148.0 889.3,161.6 914.0,176.2" fill="none" stroke="#257de0" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
-<circle cx="692.0" cy="273.4" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>MartekoDB, 1 visitors: 35.2K</title></circle>
-<circle cx="741.3" cy="230.7" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>MartekoDB, 4 visitors: 108K</title></circle>
-<circle cx="790.7" cy="184.9" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>MartekoDB, 16 visitors: 186K</title></circle>
-<circle cx="840.0" cy="148.0" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>MartekoDB, 64 visitors: 249K</title></circle>
-<circle cx="889.3" cy="161.6" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>MartekoDB, 256 visitors: 226K</title></circle>
-<circle cx="914.0" cy="176.2" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>MartekoDB, 512 visitors: 201K</title></circle>
-<polyline points="692.0,285.9 741.3,282.5 790.7,282.9 840.0,283.0 889.3,283.6 914.0,283.2" fill="none" stroke="#f47230" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
-<circle cx="692.0" cy="285.9" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>SQLite, 1 visitors: 13.9K</title></circle>
-<circle cx="741.3" cy="282.5" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>SQLite, 4 visitors: 19.5K</title></circle>
-<circle cx="790.7" cy="282.9" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>SQLite, 16 visitors: 18.9K</title></circle>
-<circle cx="840.0" cy="283.0" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>SQLite, 64 visitors: 18.8K</title></circle>
-<circle cx="889.3" cy="283.6" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>SQLite, 256 visitors: 17.7K</title></circle>
-<circle cx="914.0" cy="283.2" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>SQLite, 512 visitors: 18.5K</title></circle>
-<text x="923" y="180.2" fill="#191919">201K</text>
-<text x="923" y="287.2" fill="#191919">18.5K</text>
+<polyline points="692.0,277.9 741.3,238.8 790.7,161.3 840.0,133.7 889.3,151.4 914.0,160.9" fill="none" stroke="#257de0" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="692.0" cy="277.9" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>MartekoDB, 1 visitors: 18.3K</title></circle>
+<circle cx="741.3" cy="238.8" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>MartekoDB, 4 visitors: 62.7K</title></circle>
+<circle cx="790.7" cy="161.3" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>MartekoDB, 16 visitors: 151K</title></circle>
+<circle cx="840.0" cy="133.7" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>MartekoDB, 64 visitors: 182K</title></circle>
+<circle cx="889.3" cy="151.4" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>MartekoDB, 256 visitors: 162K</title></circle>
+<circle cx="914.0" cy="160.9" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>MartekoDB, 512 visitors: 151K</title></circle>
+<polyline points="692.0,286.7 741.3,283.4 790.7,283.5 840.0,283.2 889.3,283.8 914.0,283.2" fill="none" stroke="#f47230" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="692.0" cy="286.7" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>SQLite, 1 visitors: 8.3K</title></circle>
+<circle cx="741.3" cy="283.4" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>SQLite, 4 visitors: 12.1K</title></circle>
+<circle cx="790.7" cy="283.5" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>SQLite, 16 visitors: 12K</title></circle>
+<circle cx="840.0" cy="283.2" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>SQLite, 64 visitors: 12.3K</title></circle>
+<circle cx="889.3" cy="283.8" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>SQLite, 256 visitors: 11.6K</title></circle>
+<circle cx="914.0" cy="283.2" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>SQLite, 512 visitors: 12.3K</title></circle>
+<text x="923" y="164.9" fill="#191919">151K</text>
+<text x="923" y="287.2" fill="#191919">12.3K</text>
 </svg>

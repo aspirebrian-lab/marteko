@@ -524,7 +524,8 @@ starts:
 - It uses about a quarter of the memory of the computer or container. You can say how much, below
   `marteko`: `memory at most: 500 MB`, or `2 GB`. `MARTEKO_MEMORY=500` in the environment does the
   same, and goes before it. It also keeps a small list of where everything is, which grows with the
-  data. In Azure Blob Storage, everything is still in memory, so there is no such line.
+  data. With `marteko azure`, the same setting limits the working memory; the server keeps rebuildable
+  parts in its temporary folder, while Azure Blob Storage remains the durable source of truth.
 - What you search by with `is` has an index. Everything else reads the whole list, also from
   the disk.
 - A folder from an older version is changed when the server starts. An older version cannot read
@@ -532,15 +533,19 @@ starts:
 - One server at a time can use the folder. For a copy, use [a backup](#your-data): a copy of the folder
   itself is only good when the server does not run.
 
-With `azure`, it is in Azure Blob Storage, and the container needs no disk:
+With `azure`, Azure Blob Storage is the durable source of truth. The server uses its temporary
+folder for rebuildable parts, so that the whole database does not need to fit in memory:
 
 - Give the managed identity of the server the role "Storage Blob Data Contributor". On your own
   computer, `az login` is enough. An address with a key (SAS) also works: put it in the vault, and
   write `marteko azure secret "shop-data"`. The key must be able to read, write, add, remove and list.
 - A visitor only hears that something is stored when Azure has it. Everyone who waits goes together.
   With an Azure that needs 10 ms, that was 95 each second with 1 visitor, and 5,500 with 64.
-- Here, everything must fit in memory. A million short notes take about 200 MB, and then a start
-  takes a third of a second.
+- `memory at most: 500 MB` (or `2 GB`) limits the working memory here too. The temporary folder
+  needs room for the data and extra room while parts are merged. If it is lost, the server can
+  rebuild it from Azure.
+- The server writes a new Azure snapshot after a bounded amount of log data. Larger databases can
+  therefore cause larger snapshot writes and higher storage costs.
 - More copies of the server can use it. When two change
   something at the same time, one of them does it again. What one copy stores, the others show
   within about a second.
@@ -665,8 +670,9 @@ What to know:
 
 - Run one copy of this server. Azure Container Apps supplies its own HTTPS front door. An app
   refuses `http://`, except on your own computer, or with `?tls=off`.
-- With `MARTEKO_AZURE` everything must fit in memory. In a folder it does not, but then the server needs a real
-  disk, like in a virtual machine.
+- With `MARTEKO_AZURE`, the database can be larger than memory. `MARTEKO_MEMORY=500` sets its working
+  memory limit in megabytes. The server needs temporary disk space for rebuildable parts, plus extra
+  room while they merge. Azure Blob Storage stays the durable copy.
 - Two apps can have the same list, each with its own fields. Give a field that only one of them knows
   `optional`.
 - When an app starts with new lists or a new search, everyone waits while the index is made.

@@ -123,28 +123,38 @@ impl Store {
 
     fn open_looks(folder: &Path, looks: &[Look], shared: bool, limits: file::Limits) -> Result<Opened, String> {
         let (log, state) = file::Log::open(folder, limits)?;
+        #[cfg(feature = "own-azure")]
+        return Store::start(state, looks, shared, Log::File(Box::new(log)), None);
+        #[cfg(not(feature = "own-azure"))]
         Store::start(state, looks, shared, Log::File(Box::new(log)))
     }
 
     /// Opens the database at this address in Azure, or makes it. `name`: the folder in there.
     #[cfg(feature = "own-azure")]
-    pub fn open_azure(address: &str, name: &str, tables: &[Table]) -> Done<Opened> {
-        Store::open_azure_with(address, name, &Look::all(tables), false, cloud::LIMITS)
+    pub fn open_azure(address: &str, name: &str, tables: &[Table], memory: Option<usize>) -> Done<Opened> {
+        Store::open_azure_with(address, name, &Look::all(tables), false, memory, cloud::LIMITS)
     }
 
     #[cfg(feature = "own-azure")]
-    fn open_azure_with(address: &str, name: &str, looks: &[Look], shared: bool, limits: cloud::Limits) -> Done<Opened> {
+    fn open_azure_with(address: &str, name: &str, looks: &[Look], shared: bool, memory: Option<usize>, limits: cloud::Limits) -> Done<Opened> {
         let log = cloud::Log::new();
-        let (talker, state) = cloud::Talker::open(blob::Container::new(address, name)?, log.clone(), limits)
+        let local = cloud::Local::new(memory).map_err(|text| Trouble { text, again: false, waited: false })?;
+        let (talker, state) = cloud::Talker::open(blob::Container::new(address, name)?, log.clone(), local.clone(), limits)
             .map_err(|no| crate::link::Trouble { again: !matches!(no, blob::No::Never(_)), text: no.text(), waited: false })?;
-        let opened = Store::start(state, looks, shared, Log::Cloud(log))?;
+        let opened = Store::start(state, looks, shared, Log::Cloud(log), Some(&local))?;
         let store = Arc::downgrade(&opened.store);
         std::thread::Builder::new().name("marteko data".into()).spawn(move || talker.run(&store)).map_err(|e| e.to_string())?;
         Ok(opened)
     }
 
     /// `shared`: other programs use it too, and they can have more lists and fields.
-    fn start(mut state: State, looks: &[Look], shared: bool, log: Log) -> Result<Opened, String> {
+    fn start(
+        mut state: State,
+        looks: &[Look],
+        shared: bool,
+        log: Log,
+        #[cfg(feature = "own-azure")] local: Option<&cloud::Local>,
+    ) -> Result<Opened, String> {
         let (shapes, new) = fit(&state, looks, shared)?;
         let shapes = (shapes != state.shapes()).then_some(Change::Shapes(shapes));
         if let Some(shapes) = &shapes {
@@ -155,6 +165,10 @@ impl Store {
             known_searches(&state, &mut searches)?;
         }
         state.search_by(searches);
+        #[cfg(feature = "own-azure")]
+        if let Some(local) = local {
+            local.complete(&mut state)?;
+        }
         #[cfg_attr(not(feature = "own-azure"), allow(irrefutable_let_patterns))]
         if let Log::File(log) = &log {
             log.complete(&mut state, shapes.is_some())?;

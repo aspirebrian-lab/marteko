@@ -227,6 +227,15 @@ notes, an index on the shelf, a log next to the file (WAL) and
 | `db one` | Finds one note by its id |
 | `db 20` | The last 20 notes of a shelf |
 | `db store` | Stores a note, and sends it back with its id |
+| `db set below` | Changes three notes with one `from ... where ... set` query |
+| `db remove below` | Removes three notes with one `from ... where ... remove` query |
+
+The two bulk-query tasks use five requests per visitor in each measured round.
+Each request gets a fresh three-note group, so a delete never turns into a timed
+no-op. Their rate is requests divided by the synchronized batch time; it is a
+finite-batch result, not the four-second steady loop used by the other tasks.
+Before measuring, the harness checks two changed notes, two removed notes and
+one untouched neighboring group on both servers.
 
 Requests per second:
 
@@ -334,7 +343,9 @@ only draws the graphs again and regenerates the data for the site's `/speed` cha
 
 ## MartekoDB, 8 December 2026
 
-A short run (`QUICK=1`) on Windows, with few rounds. The big one is below. Marteko
+A short run (`QUICK=1`) uses two rounds at 1 and 64 visitors. Set `QUICK_VISITORS=512`
+for a focused high-concurrency check, for example when profiling one named workload.
+The big one is below. Marteko
 uses its own database, and .NET uses SQLite, because .NET has nothing like it in the box:
 
 ```bash
@@ -512,3 +523,29 @@ The fastest of 5 runs. Windows had no C compiler.
 - A real cloud, a real Linux server, and visitors or a database on another computer.
 - MartekoDB in Azure Blob Storage.
 - macOS, and anything else than .NET: no Go, Java or Node.
+
+## Full database and server profile, 10 December 2026
+
+This rerun supersedes the older partial database results and the preliminary follow-up status
+above. All 62 Big Bench scenarios completed: six database setups on each of Windows 11 and
+Ubuntu 24.04 in WSL2, five database workloads at 1, 4, 16, 64, 256 and 512 visitors, and both
+`far` workloads at those same visitor levels. The database workloads include single reads,
+20-item reads, stores, bulk `set below` and bulk `remove below`. The checked-in
+[`results-big-bench.csv`](results-big-bench.csv) contains 384 final measured records, with
+throughput, waits, CPU, memory, rounds, source patch and run logs. The graphs and per-platform
+CSV files in this folder are generated from these final measurements.
+
+Linux PostgreSQL 17, SQL Server 2022 and MongoDB 9 ran in local WSL containers. Their ports were
+loopback-only and no Windows firewall rule was added. The first attempts failed because the
+Windows-hosted database ports could not be reached from WSL. After using local WSL containers,
+PostgreSQL also needed a higher local `max_connections` setting. MongoDB needed the working
+WSL-to-Windows loopback port, and the Windows `far` rerun needed the full `far` filter rather
+than only `far slow`. These were setup and selection failures, not remaining blocked scenarios.
+
+At 512 visitors, average read/read-20/store throughput ratios ranged from 1.06x to 15.75x on
+Windows and 1.11x to 41.06x on Linux for Marteko setups. Those averages cover each backend's
+three separate task ratios; individual tasks can be slower, particularly database writes or
+bulk changes with the external databases. The page lists every setup and task separately.
+Results describe one computer and this benchmark harness; they are not cloud, production, or
+cross-machine measurements. See [`reports/big-bench-2026-12-10.md`](reports/big-bench-2026-12-10.md)
+for the rerun summary and fixes.

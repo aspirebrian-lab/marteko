@@ -16,14 +16,43 @@ fn limits(long: u64, pieces: u64) -> Limits {
 }
 
 fn open_with(azure: &Azure, tables: &[Table], limits: impl Fn() -> Limits) -> Arc<Store> {
+    open_with_memory(azure, tables, None, limits)
+}
+
+fn open_with_memory(azure: &Azure, tables: &[Table], memory: Option<usize>, limits: impl Fn() -> Limits) -> Arc<Store> {
     let until = Instant::now() + Duration::from_secs(20);
     loop {
-        let opened = Store::open_azure_with(&azure.address(), "ShopData", &Look::all(tables), false, limits());
+        let opened = Store::open_azure_with(&azure.address(), "ShopData", &Look::all(tables), false, memory, limits());
         match opened.and_then(|mut o| o.unit.commit().map(|()| o.store.clone())) {
             Ok(store) => return store,
             Err(e) => assert!(e.again && Instant::now() < until, "{}", e.text),
         }
     }
+}
+
+#[test]
+fn a_blob_snapshot_larger_than_memory_reopens() {
+    let azure = Azure::start();
+    let started = Instant::now();
+    let quick_snapshot = || limits(0, u64::MAX);
+    let store = open_with_memory(&azure, &NOTES, Some(16), quick_snapshot);
+    let text = "z".repeat(9 << 20);
+    let id = add(&mut Connection::new(&store), &text, 9);
+    drop(store);
+
+    let until = Instant::now() + Duration::from_secs(20);
+    while !azure.names().iter().any(|name| name.ends_with(".items")) {
+        assert!(Instant::now() < until, "Azure snapshot was not written");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    let reopened = open_with_memory(&azure, &NOTES, Some(16), quick_snapshot);
+    let found = all(&reopened);
+    assert_eq!(found.get(&id), Some(&(text, 9)));
+    println!(
+        "fake Azure large-snapshot check: memory limit 16 MB, row 9 MiB, {} reads / {} writes, {} read bytes / {} written bytes, {:?}",
+        azure.reads.load(Ordering::Relaxed), azure.writes.load(Ordering::Relaxed),
+        azure.read_bytes.load(Ordering::Relaxed), azure.write_bytes.load(Ordering::Relaxed), started.elapsed()
+    );
 }
 
 fn open(azure: &Azure) -> Arc<Store> {
@@ -257,7 +286,7 @@ fn a_server_that_was_away_too_long() {
 
 #[test]
 fn what_azure_refuses() {
-    let wrong = |address: &str| Store::open_azure(address, "ShopData", &NOTES).map(|_| ()).unwrap_err().text;
+    let wrong = |address: &str| Store::open_azure(address, "ShopData", &NOTES, None).map(|_| ()).unwrap_err().text;
 
     assert!(wrong("http://shop.blob.core.windows.net/data").contains("must start with https://"));
     // Nothing of the key shows.

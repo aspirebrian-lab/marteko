@@ -28,6 +28,10 @@ pub(crate) struct Azure {
     /// One of so many questions goes wrong. 0: none.
     pub bad: AtomicUsize,
     count: AtomicUsize,
+    pub reads: AtomicUsize,
+    pub writes: AtomicUsize,
+    pub read_bytes: AtomicU64,
+    pub write_bytes: AtomicU64,
     address: Mutex<String>,
 }
 
@@ -77,6 +81,14 @@ impl Azure {
             let mut words = head.split(' ');
             let (method, url) = (words.next().unwrap(), words.next().unwrap());
             let count = self.count.fetch_add(1, Ordering::Relaxed) + 1;
+            match method {
+                "GET" => { self.reads.fetch_add(1, Ordering::Relaxed); }
+                "PUT" | "DELETE" => {
+                    self.writes.fetch_add(1, Ordering::Relaxed);
+                    self.write_bytes.fetch_add(body.len() as u64, Ordering::Relaxed);
+                }
+                _ => {}
+            }
             let bad = self.bad.load(Ordering::Relaxed);
             let how = if bad > 0 && count.is_multiple_of(bad) { count / bad % 3 + 1 } else { 0 };
             // It never came, it was too busy, or the answer is lost.
@@ -84,6 +96,9 @@ impl Azure {
                 return;
             }
             let (status, said) = if how == 2 { (503, code("ServerBusy")) } else { self.answer(method, url, &fields, &body) };
+            if method == "GET" && (200..300).contains(&status) {
+                self.read_bytes.fetch_add(said.len() as u64, Ordering::Relaxed);
+            }
             if how == 3 {
                 return;
             }

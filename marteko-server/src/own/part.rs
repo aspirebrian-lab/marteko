@@ -667,7 +667,16 @@ pub(super) struct Sorter<'a> {
 impl<'a> Sorter<'a> {
     pub fn new(folder: &'a Path, cache: &'a Arc<Cache>, next: &'a dyn Fn() -> u64, count: u64) -> Sorter<'a> {
         // So there never are very many files.
-        let most = SORT.max(count as usize / 256);
+        Self::with_most(folder, cache, next, SORT.max(count as usize / 256))
+    }
+
+    /// Like `new`, with an explicit bound for memory-sensitive callers.
+    #[cfg(feature = "own-azure")]
+    pub fn bounded(folder: &'a Path, cache: &'a Arc<Cache>, next: &'a dyn Fn() -> u64, most: usize) -> Sorter<'a> {
+        Self::with_most(folder, cache, next, most.max(1))
+    }
+
+    fn with_most(folder: &'a Path, cache: &'a Arc<Cache>, next: &'a dyn Fn() -> u64, most: usize) -> Sorter<'a> {
         Sorter { folder, cache, next, most, keys: Vec::new(), count: 0, waits: Vec::new() }
     }
 

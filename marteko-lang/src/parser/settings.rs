@@ -425,10 +425,7 @@ fn parse_memory(place: &mut PlaceDef, line: &Line) -> Result<bool, Error> {
     let first = &line.tokens[0];
     match place.kind {
         DatabaseKind::Marteko => {}
-        DatabaseKind::MartekoAzure => {
-            return Err(tok_error(first, "in Azure Blob Storage, all data is still in memory, so it cannot have a limit")
-                .help("remove this line; only `marteko`, in a folder, can have more data than memory"));
-        }
+        DatabaseKind::MartekoAzure => {}
         _ => {
             return Err(tok_error(first, "this database has its own memory")
                 .help("only `marteko` has this setting; remove this line"));

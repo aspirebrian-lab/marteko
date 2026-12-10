@@ -198,11 +198,17 @@ impl Compiler {
                     DatabaseKind::Sqlite => format!("(None, {})", setting(address)),
                     // It needs no address.
                     DatabaseKind::Marteko => format!("(Some(|_| ::marteko_server::Place::Marteko({memory:?})), ::marteko_server::Setting::Is(\"\"))"),
+                    DatabaseKind::MartekoAzure => format!("(Some(|address| ::marteko_server::Place::MartekoAzure(address, None)), {})", setting(address)),
                     kind => format!("(Some(::marteko_server::Place::{kind:?}), {})", setting(address)),
                 })
                 .collect();
             fields.push_str("    __database: ::marteko_server::Place,\n");
-            writeln!(made, "        __database: __from.database({:?}, &[{}]),", database.name, places.join(", ")).unwrap();
+            if database.places.iter().any(|place| place.memory.is_some()) {
+                let memories = database.places.iter().map(|p| format!("{:?}", p.memory)).collect::<Vec<_>>().join(", ");
+                writeln!(made, "        __database: __from.database_with_memory({:?}, &[{}], &[{}]),", database.name, places.join(", "), memories).unwrap();
+            } else {
+                writeln!(made, "        __database: __from.database({:?}, &[{}]),", database.name, places.join(", ")).unwrap();
+            }
             if self.backups().next().is_some() {
                 let backup = |BackupDef { when, to, keep, .. }: &BackupDef| {
                     format!("Some((::marteko_server::When::{}, {}, {keep:?}))", when.rust(), setting(&Some(to.clone())))

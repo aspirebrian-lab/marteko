@@ -56,7 +56,7 @@ fn lists_without(lists: &'static [Table], without: &dyn Fn(&str) -> bool) -> Vec
 
 fn export(name: &str, lists: &'static [Table], place: &Place, folder: &Path, csv: bool) -> Result<String, String> {
     #[cfg(feature = "own")]
-    if matches!(place, Place::Marteko(_) | Place::MartekoAzure(_) | Place::MartekoFar(_)) {
+    if matches!(place, Place::Marteko(_) | Place::MartekoAzure(..) | Place::MartekoFar(_)) {
         let copy = Copy::make(name, place)?;
         let db = Database::open_own(&copy.0, &lists_without(lists, &|_| true), None).map_err(|e| e.text)?;
         return moves::export(&db, lists, folder, csv);
@@ -122,7 +122,7 @@ fn make(name: &str, place: &Place, file: &Path) -> Result<String, String> {
         #[cfg(feature = "own")]
         Place::Marteko(_) => backup::of_folder(&crate::database::own_folder(name), file).map(|size| backup::made(file, size)),
         #[cfg(feature = "own-azure")]
-        Place::MartekoAzure(address) => {
+        Place::MartekoAzure(address, _) => {
             let mut snapshot = backup::of_azure(address, name)?;
             backup::to_file(file, &mut || snapshot.next())
         }
@@ -142,7 +142,7 @@ fn put_back(name: &str, place: &Place, file: &str) -> Result<String, String> {
         #[cfg(feature = "own")]
         Place::Marteko(_) => backup::to_folder(&backup::Place::read(file)?, &crate::database::own_folder(name)).map(|r| r.to_string()),
         #[cfg(feature = "own-azure")]
-        Place::MartekoAzure(address) => backup::to_azure(&backup::Place::read(file)?, address, name, Path::new("")).map(|r| r.to_string()),
+        Place::MartekoAzure(address, _) => backup::to_azure(&backup::Place::read(file)?, address, name, Path::new("")).map(|r| r.to_string()),
         Place::MartekoFar(_) => {
             Err("other apps can use this database too. Stop the server of the database, and run `martekodb restore` there".into())
         }

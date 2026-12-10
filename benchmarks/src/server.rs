@@ -18,12 +18,20 @@ use std::io::{ErrorKind, Read, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Barrier, OnceLock};
 use std::time::{Duration, Instant};
+use socket2::{Domain, Protocol, Socket, Type};
+
+static NEXT_LOCAL_ADDRESS: AtomicUsize = AtomicUsize::new(2);
 
 const WARM_UP: Duration = Duration::from_secs(3);
 const MEASURE: Duration = Duration::from_secs(4);
+/// Slow hosts can take longer than one measurement window to drain a request.
+const REQUEST_TIMEOUT: Duration = Duration::from_secs(60);
 const ROUNDS: usize = 3;
+/// A finite set of fresh groups keeps every bulk update/delete request meaningful.
+const BULK_REQUESTS_PER_VISITOR: usize = 5;
 /// How many visitors ask at the same time.
 const VISITORS: [usize; 6] = [1, 4, 16, 64, 256, 512];
 
@@ -31,7 +39,7 @@ fn quick() -> bool {
     std::env::var_os("QUICK").is_some()
 }
 
-const TASKS: [(&str, &str, &str, &str); 10] = [
+const TASKS: [(&str, &str, &str, &str); 12] = [
     ("hello", "GET", "/hello", ""),
     ("log", "GET", "/log/3", ""),
     ("one item", "GET", "/items/50", ""),
@@ -40,6 +48,8 @@ const TASKS: [(&str, &str, &str, &str); 10] = [
     ("db one", "GET", "/notes/5000", ""),
     ("db 20", "GET", "/shelves/7", ""),
     ("db store", "POST", "/notes", r#"{"shelf":0,"text":"a new note"}"#),
+    ("db set below", "POST", "/db-set/{wanted}", ""),
+    ("db remove below", "POST", "/db-remove/{wanted}", ""),
     ("far", "GET", "/far/50", ""),
     ("far slow", "GET", "/slow", ""),
 ];
@@ -122,11 +132,13 @@ fn run() -> Result<(), String> {
     }
     for s in &servers {
         let begin = Instant::now();
-        let (status, body) = s.ask(&request("POST", "/fill", "{}"))?;
+        // SQL Server can take longer than the ordinary 10-second request timeout
+        // to insert the full fixture on a cold Linux container.
+        let (status, body) = s.ask_with_timeout(&request("POST", "/fill", "{}"), Duration::from_secs(120))?;
         if status != 204 {
             return Err(format!("{} does not fill its database: {body}", s.name));
         }
-        println!("  {:<6} stores 10,000 notes in {:.0} ms", s.name, ms(begin.elapsed()));
+        println!("  {:<6} stores 91,000 notes in {:.0} ms", s.name, ms(begin.elapsed()));
     }
     if let Some(place) = &place {
         for name in DATABASES {
@@ -134,22 +146,78 @@ fn run() -> Result<(), String> {
         }
     }
     let tasks = || TASKS.into_iter().filter(|(name, ..)| name.contains(&wanted));
+    // Prove the two new queries change exactly their own three-note group.
+    for s in &servers {
+        let (status, _) = s.ask(&request("POST", "/db-set/1001", ""))?;
+        if status != 200 {
+            return Err(format!("{} cannot run the bulk set query: HTTP {status}", s.name));
+        }
+        for id in [10_001, 10_003] {
+            let (status, body) = s.ask(&request("GET", &format!("/notes/{id}"), ""))?;
+            if status != 200 || !body.contains("benchmark changed") {
+                return Err(format!("{} bulk set missed note {id}: HTTP {status}, {body}", s.name));
+            }
+        }
+        let (status, _) = s.ask(&request("POST", "/db-remove/1002", ""))?;
+        if status != 200 {
+            return Err(format!("{} cannot run the bulk remove query: HTTP {status}", s.name));
+        }
+        for id in [10_004, 10_006] {
+            let (status, _) = s.ask(&request("GET", &format!("/notes/{id}"), ""))?;
+            if status != 400 {
+                return Err(format!("{} bulk remove left note {id}: HTTP {status}", s.name));
+            }
+        }
+        let (status, _) = s.ask(&request("GET", "/notes/10007", ""))?;
+        if status != 200 {
+            return Err(format!("{} bulk remove reached outside its group", s.name));
+        }
+    }
+
     for (name, method, path, body) in tasks() {
+        if path.contains("{wanted}") {
+            continue;
+        }
         let request = request(method, path, body);
         let answers: Vec<(u16, String)> =
             servers.iter().map(|s| s.ask(&request).map_err(|e| format!("{}, `{name}`: {e}", s.name))).collect::<Result<_, _>>()?;
         // A server gives out the ids before they are used, so some are never there.
         let skips = own == Some("marteko server") && method == "POST";
-        if answers[0].0 != 200 || (answers[0] != answers[1] && !skips) {
+        if !(200..300).contains(&answers[0].0) || answers[0].0 != answers[1].0 || (answers[0] != answers[1] && !skips) {
             return Err(format!("`{name}` gives different answers: {answers:?}"));
         }
-        for s in &servers {
-            patient(s, name, &request, 64, if quick() { WARM_UP / 3 } else { WARM_UP })?;
+        if !path.contains("{wanted}") {
+            for s in &servers {
+                patient(s, name, &request, 64, if quick() { WARM_UP / 3 } else { WARM_UP }, 0)?;
+            }
         }
     }
 
-    let (time, rounds, visitors) =
-        if quick() { (Duration::from_secs(1), 2, &[1, 64, 512][..]) } else { (MEASURE, ROUNDS, &VISITORS[..]) };
+    // Each batch uses its own group ids. Set and delete therefore always touch
+    // rows that have not already been consumed by warmup or an earlier round.
+    let mut next_group = 1_003;
+    for (name, method, path, body) in tasks().filter(|(_, _, path, _)| path.contains("{wanted}")) {
+        let request = request(method, path, body);
+        let group = next_group;
+        for s in &servers {
+            patient(s, name, &request, 64, if quick() { WARM_UP / 3 } else { WARM_UP }, group)?;
+        }
+        next_group += BULK_REQUESTS_PER_VISITOR * 64;
+    }
+
+    // At 512 the short database smoke run can saturate local sockets (HTTP 500)
+    // before the full, retried benchmark does. Keep its default profile stable,
+    // but let a focused workload opt into high concurrency for profiling.
+    let quick_visitors: Vec<usize> = std::env::var("QUICK_VISITORS")
+        .ok()
+        .map(|value| value.split(',').filter_map(|n| n.parse().ok()).filter(|n| *n > 0).collect())
+        .filter(|levels: &Vec<usize>| !levels.is_empty())
+        .unwrap_or_else(|| vec![1, 64]);
+    let (time, rounds, visitors) = if quick() {
+        (Duration::from_secs(1), 2, quick_visitors.as_slice())
+    } else {
+        (MEASURE, ROUNDS, &VISITORS[..])
+    };
     let mut rows = Vec::new();
     for &visitors in visitors {
         let first = rows.len();
@@ -163,13 +231,17 @@ fn run() -> Result<(), String> {
             let mut best: [Option<Load>; 2] = [None, None];
             // In turns, so a busy moment of the computer hits both.
             for _ in 0..rounds {
+                let group = next_group;
                 for (s, best) in servers.iter().zip(&mut best) {
                     let before = s.worked();
-                    let mut now = patient(s, name, &request, visitors, time)?;
+                    let mut now = patient(s, name, &request, visitors, time, group)?;
                     now.work = (s.worked() - before).as_secs_f64() * 1e6 / now.count as f64;
                     if best.as_ref().is_none_or(|b| now.per_second > b.per_second) {
                         *best = Some(now);
                     }
+                }
+                if has_dynamic_group(&request) {
+                    next_group += BULK_REQUESTS_PER_VISITOR * visitors;
                 }
             }
             let [Some(marteko), Some(dotnet)] = best else {
@@ -420,7 +492,10 @@ impl Server {
         }
         let begin = Instant::now();
         let child = command
-            .stdout(Stdio::null())
+            // Keep the child server's diagnostics with the benchmark log. A
+            // database error otherwise looks only like an opaque HTTP 500.
+            .stdout(Stdio::inherit())
+            .stderr(Stdio::inherit())
             .spawn()
             .map_err(|e| format!("{name} does not start: {e}"))?;
         let mut server = Server { name, child, port, started: Duration::ZERO };
@@ -428,7 +503,7 @@ impl Server {
         // Windows needs half a second to say that nobody listens: do not wait for it.
         let at = SocketAddr::from(([127, 0, 0, 1], port));
         let open = || TcpStream::connect_timeout(&at, Duration::from_millis(5)).is_ok();
-        while !open() || server.ask(&hello).is_err() {
+        while !open() || !server.ask(&hello).is_ok_and(|(status, _)| status == 200) {
             if begin.elapsed() > Duration::from_secs(20) {
                 return Err(format!("{name} does not answer"));
             }
@@ -440,7 +515,11 @@ impl Server {
 
     /// The status and the body.
     fn ask(&self, request: &[u8]) -> Result<(u16, String), String> {
-        let mut visitor = Visitor::connect(self.port)?;
+        self.ask_with_timeout(request, Duration::from_secs(10))
+    }
+
+    fn ask_with_timeout(&self, request: &[u8], timeout: Duration) -> Result<(u16, String), String> {
+        let mut visitor = Visitor::connect(self.port, timeout)?;
         visitor.ask(request)?;
         let text = String::from_utf8_lossy(&visitor.buffer[..visitor.filled]).into_owned();
         let (head, body) = text.split_once("\r\n\r\n").unwrap_or((&text, ""));
@@ -510,6 +589,14 @@ fn request(method: &str, path: &str, body: &str) -> Vec<u8> {
     (text + "\r\n" + body).into_bytes()
 }
 
+fn has_dynamic_group(request: &[u8]) -> bool {
+    request.windows(b"{wanted}".len()).any(|part| part == b"{wanted}")
+}
+
+fn request_for_group(template: &[u8], group: usize) -> Vec<u8> {
+    String::from_utf8_lossy(template).replace("{wanted}", &group.to_string()).into_bytes()
+}
+
 fn chunked(head: &str) -> bool {
     head.to_ascii_lowercase().contains("transfer-encoding: chunked")
 }
@@ -522,27 +609,52 @@ struct Visitor {
 }
 
 impl Visitor {
-    fn connect(port: u16) -> Result<Visitor, String> {
+    fn connect(port: u16, timeout: Duration) -> Result<Visitor, String> {
+        Self::connect_from(port, timeout, 0)
+    }
+
+    fn connect_from(port: u16, timeout: Duration, _visitor_id: usize) -> Result<Visitor, String> {
         let at = SocketAddr::from(([127, 0, 0, 1], port));
-        // Windows sometimes picks a port for us that is not free yet after the
-        // round before. Then try another one.
-        let stream = (0..50)
-            .map(|_| TcpStream::connect(at))
-            .find(|s| !s.as_ref().is_err_and(|e| e.kind() == ErrorKind::AddrInUse))
-            .ok_or("no port is free for a visitor")?
-            .map_err(|e| e.to_string())?;
+        // Spread local connections over the loopback /8. Windows can retain
+        // thousands of closed connections in TIME_WAIT across workloads; a
+        // unique source address keeps those tuples from exhausting one port pool.
+        let address = NEXT_LOCAL_ADDRESS.fetch_add(1, Ordering::Relaxed) % 0x00ff_fffe + 2;
+        let source = SocketAddr::from(([127, (address >> 16) as u8, (address >> 8) as u8, address as u8], 0));
+        let socket = (0..50)
+            .find_map(|_| {
+                let socket = match Socket::new(Domain::IPV4, Type::STREAM, Some(Protocol::TCP)) {
+                    Ok(socket) => socket,
+                    Err(error) if matches!(error.kind(), ErrorKind::WouldBlock | ErrorKind::AddrInUse) => {
+                        std::thread::sleep(Duration::from_millis(10));
+                        return None;
+                    }
+                    Err(error) => return Some(Err(error)),
+                };
+                match socket.bind(&source.into()).and_then(|_| socket.connect(&at.into())) {
+                    Ok(()) => Some(Ok(socket)),
+                    Err(error) if matches!(error.kind(), ErrorKind::WouldBlock | ErrorKind::AddrInUse) => {
+                        std::thread::sleep(Duration::from_millis(10));
+                        None
+                    }
+                    Err(error) => Some(Err(error)),
+                }
+            })
+            .unwrap_or_else(|| Err(std::io::Error::new(ErrorKind::WouldBlock, "temporary local socket exhaustion after 50 attempts")))
+            .map_err(|error| format!("connecting from {source} to {at}: {error}"))?;
+        let stream: TcpStream = socket.into();
         stream.set_nodelay(true).map_err(|e| e.to_string())?;
-        stream.set_read_timeout(Some(Duration::from_secs(10))).map_err(|e| e.to_string())?;
+        stream.set_read_timeout(Some(timeout)).map_err(|e| e.to_string())?;
         Ok(Visitor { stream, buffer: vec![0; 64 * 1024], filled: 0 })
     }
 
     /// Sends a request and waits for the whole answer, which is then in `buffer`.
-    fn ask(&mut self, request: &[u8]) -> Result<(), String> {
-        self.stream.write_all(request).map_err(|e| e.to_string())?;
+    fn ask(&mut self, request: &[u8]) -> Result<u16, String> {
+        self.stream.write_all(request).map_err(|e| format!("writing request: {e}"))?;
         self.filled = 0;
         let mut end = None;
+        let mut status = 0;
         loop {
-            let n = self.stream.read(&mut self.buffer[self.filled..]).map_err(|e| e.to_string())?;
+            let n = self.stream.read(&mut self.buffer[self.filled..]).map_err(|e| format!("reading response: {e}"))?;
             if n == 0 {
                 return Err("the server closed the connection".into());
             }
@@ -552,9 +664,7 @@ impl Visitor {
                 && let Some(at) = now.windows(4).position(|w| w == b"\r\n\r\n")
             {
                 let head = String::from_utf8_lossy(&now[..at]).to_ascii_lowercase();
-                if !head.starts_with("http/1.1 20") {
-                    return Err(format!("not a good answer: {head}"));
-                }
+                status = head.lines().next().and_then(|line| line.split_whitespace().nth(1)).and_then(|code| code.parse().ok()).unwrap_or(0);
                 let length = head
                     .lines()
                     .find_map(|l| l.strip_prefix("content-length:"))
@@ -563,8 +673,8 @@ impl Visitor {
                 end = Some(length.map(|l| at + 4 + l));
             }
             match end {
-                Some(Some(end)) if self.filled >= end => return Ok(()),
-                Some(None) if now.ends_with(b"0\r\n\r\n") => return Ok(()),
+                Some(Some(end)) if self.filled >= end => return Ok(status),
+                Some(None) if now.ends_with(b"0\r\n\r\n") => return Ok(status),
                 _ => {}
             }
         }
@@ -591,42 +701,73 @@ impl Load {
 
 /// Windows sometimes has no room for more connections, and .NET sometimes gives an error while
 /// it warms up. That says so, and tries again: everything takes hours.
-fn patient(s: &Server, name: &str, request: &[u8], visitors: usize, time: Duration) -> Result<Load, String> {
+fn patient(s: &Server, name: &str, request: &[u8], visitors: usize, time: Duration, group: usize) -> Result<Load, String> {
+    // A failed bulk query may already have consumed ids. Do not retry it against
+    // the same rows; fail the run so it can start with a fresh database.
+    if has_dynamic_group(request) {
+        return load(s.port, request, visitors, time, group).map_err(|e| format!("{}, `{name}`: {e}", s.name));
+    }
     for _ in 0..3 {
-        match load(s.port, request, visitors, time) {
+        match load(s.port, request, visitors, time, group) {
             Ok(load) => return Ok(load),
             Err(e) => println!("  {}, `{name}`: {}; once more, in 2 minutes", s.name, e.lines().next().unwrap_or_default()),
         }
-        std::thread::sleep(Duration::from_secs(120));
+        // Let diagnostic and partial reruns recover quickly. The wait is
+        // outside the measured interval and defaults to the old two minutes.
+        let retry = std::env::var("BENCH_RETRY_DELAY_SECONDS")
+            .ok()
+            .and_then(|seconds| seconds.parse().ok())
+            .unwrap_or(120);
+        std::thread::sleep(Duration::from_secs(retry));
     }
-    load(s.port, request, visitors, time).map_err(|e| format!("{}, `{name}`: {e}", s.name))
+    load(s.port, request, visitors, time, group).map_err(|e| format!("{}, `{name}`: {e}", s.name))
 }
 
 /// Everyone asks, waits for the answer, and asks again, until the time is up.
-fn load(port: u16, request: &[u8], visitors: usize, time: Duration) -> Result<Load, String> {
+fn load(port: u16, request: &[u8], visitors: usize, time: Duration, group: usize) -> Result<Load, String> {
+    let finite = has_dynamic_group(request);
     let ready = Barrier::new(visitors);
     // One clock for everyone. With a clock each, a visitor who has to wait for
     // its first turn would count as if it was there from the start.
     let clock = OnceLock::new();
-    let results: Vec<Result<Vec<u32>, String>> = std::thread::scope(|s| {
+    let results: Vec<Result<(Vec<u32>, Duration), String>> = std::thread::scope(|s| {
         let all: Vec<_> = (0..visitors)
-            .map(|_| {
-                s.spawn(|| {
-                    let visitor = Visitor::connect(port);
+            .map(|visitor_id| {
+                let ready = &ready;
+                let clock = &clock;
+                let start_group = group + visitor_id * BULK_REQUESTS_PER_VISITOR;
+                s.spawn(move || {
+                    let visitor = Visitor::connect_from(port, REQUEST_TIMEOUT, visitor_id);
                     ready.wait();
                     let mut visitor = visitor?;
                     let mut waits = Vec::with_capacity(1 << 16);
                     let begin: &Instant = clock.get_or_init(Instant::now);
                     // It only waits for the server from its own first turn.
                     let mut before = begin.elapsed();
+                    if finite {
+                        for offset in 0..BULK_REQUESTS_PER_VISITOR {
+                            let next = request_for_group(request, start_group + offset);
+                            let status = visitor.ask(&next)?;
+                            if !(200..300).contains(&status) {
+                                return Err(format!("not a good answer: HTTP {status}"));
+                            }
+                            let now = begin.elapsed();
+                            waits.push((now - before).as_micros() as u32);
+                            before = now;
+                        }
+                        return Ok((waits, begin.elapsed()));
+                    }
                     loop {
-                        visitor.ask(request)?;
+                        let status = visitor.ask(request)?;
+                        if !(200..300).contains(&status) {
+                            return Err(format!("not a good answer: HTTP {status}"));
+                        }
                         let now = begin.elapsed();
                         waits.push((now - before).as_micros() as u32);
                         // An answer after the end tells how long this one
                         // waited, but it does not count for the speed.
                         if now >= time {
-                            return Ok(waits);
+                            return Ok((waits, now));
                         }
                         before = now;
                     }
@@ -636,14 +777,18 @@ fn load(port: u16, request: &[u8], visitors: usize, time: Duration) -> Result<Lo
         all.into_iter().map(|t| t.join().expect("a visitor")).collect()
     });
     let mut waits = Vec::new();
+    let mut elapsed = Duration::ZERO;
     for result in results {
-        waits.extend(result?);
+        let (samples, duration) = result?;
+        waits.extend(samples);
+        elapsed = elapsed.max(duration);
     }
-    let in_time = waits.len() - visitors;
+    let in_time = if finite { waits.len() } else { waits.len() - visitors };
+    let duration = if finite { elapsed.as_secs_f64() } else { time.as_secs_f64() };
     waits.sort_unstable();
     let at = |part: f64| waits[((waits.len() - 1) as f64 * part) as usize];
     Ok(Load {
-        per_second: in_time as f64 / time.as_secs_f64(),
+        per_second: in_time as f64 / duration,
         half: at(0.5),
         most: at(0.99),
         longest: at(1.0),

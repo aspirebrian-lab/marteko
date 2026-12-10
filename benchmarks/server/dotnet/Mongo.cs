@@ -42,17 +42,31 @@ class MongoNotes
 
         app.MapPost("/fill", async () =>
         {
-            var next = await Take(10_000);
-            var all = from shelf in Enumerable.Range(1, 200)
-                      from n in Enumerable.Range(1, 50)
-                      select new Note { Id = next++, Shelf = shelf, Text = $"note {n}" };
-            using var session = await db.Client.StartSessionAsync();
-            await session.WithTransactionAsync(async (s, stop) =>
-            {
-                await notes.InsertManyAsync(s, all, null, stop);
-                return true;
-            });
+            var next = await Take(91_000);
+            var regular = from shelf in Enumerable.Range(1, 200)
+                          from n in Enumerable.Range(1, 50)
+                          select new Note { Id = next++, Shelf = shelf, Text = $"note {n}" };
+            var batches = from shelf in Enumerable.Range(1_001, 27_000)
+                          from n in Enumerable.Range(1, 3)
+                          select new Note { Id = next++, Shelf = shelf, Text = $"candidate {n}" };
+            // Fixture loading is outside the measured requests. Keep it as two
+            // ordinary bulk inserts so a long setup does not need a large transaction.
+            await notes.InsertManyAsync(regular);
+            await notes.InsertManyAsync(batches);
             return TypedResults.NoContent();
+        });
+
+        app.MapPost("/db-set/{wanted}", async Task<IResult> (long wanted) =>
+        {
+            await notes.UpdateManyAsync(n => n.Shelf == wanted,
+                Builders<Note>.Update.Set(n => n.Text, "benchmark changed"));
+            return TypedResults.Ok("ok");
+        });
+
+        app.MapPost("/db-remove/{wanted}", async Task<IResult> (long wanted) =>
+        {
+            await notes.DeleteManyAsync(n => n.Shelf == wanted);
+            return TypedResults.Ok("ok");
         });
 
         app.MapGet("/notes/{wanted}", async Task<IResult> (long wanted) =>

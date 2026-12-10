@@ -75,7 +75,7 @@ impl Screen {
             Place::Marteko(_) => Source::Folder(Folder::new(&crate::database::own_folder(name))?),
             place => {
                 #[cfg(feature = "own-azure")]
-                if let Place::MartekoAzure(address) = place {
+                if let Place::MartekoAzure(address, _) = place {
                     crate::own::backup::is_in_azure(address, name)?;
                 }
                 crate::tool::is_there(name, place)?;

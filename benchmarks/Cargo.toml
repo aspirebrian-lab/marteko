@@ -15,3 +15,4 @@ path = "src/server.rs"
 
 [dependencies]
 marteko-lang = { path = "../marteko-lang" }
+socket2 = "0.6"

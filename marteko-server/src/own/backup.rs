@@ -35,6 +35,8 @@ const PIECE: usize = 8 << 20;
 /// Everything as it was at one moment.
 pub struct Snapshot {
     state: State,
+    #[cfg(feature = "own-azure")]
+    _local: Option<Arc<super::cloud::Local>>,
     /// The list that comes next, and from which id.
     list: usize,
     from: Option<i64>,
@@ -47,7 +49,7 @@ impl Snapshot {
     }
 
     pub(super) fn new(state: State) -> Snapshot {
-        Snapshot { state, list: 0, from: None, started: false }
+        Snapshot { state, #[cfg(feature = "own-azure")] _local: None, list: 0, from: None, started: false }
     }
 
     /// The next piece of the file. `None`: that was all.
@@ -428,6 +430,9 @@ pub fn to_folder(from: &Place, folder: &Path) -> Result<Restored, String> {
     }
     let fill = || {
         let (log, state) = file::Log::open(&making, file::Limits::of_this_computer(None))?;
+        #[cfg(feature = "own-azure")]
+        let mut opened = Store::start(state, &looks, false, Log::File(Box::new(log)), None)?;
+        #[cfg(not(feature = "own-azure"))]
         let mut opened = Store::start(state, &looks, false, Log::File(Box::new(log)))?;
         opened.unit.commit().map_err(|e| e.text)?;
         from.fill(&opened.store)?;
@@ -477,8 +482,11 @@ pub fn of_azure(address: &str, name: &str) -> Result<Snapshot, String> {
     use super::blob::{Container, No};
     is_in_azure(address, name)?;
     let container = Container::new(address, name)?;
-    let (_, state) = super::cloud::Talker::open(container, super::cloud::Log::new(), super::cloud::LIMITS).map_err(No::text)?;
-    Ok(Snapshot::new(state))
+    let local = super::cloud::Local::new(None)?;
+    let (_, state) = super::cloud::Talker::open(container, super::cloud::Log::new(), local.clone(), super::cloud::LIMITS).map_err(No::text)?;
+    let mut snapshot = Snapshot::new(state);
+    snapshot._local = Some(local);
+    Ok(snapshot)
 }
 
 /// Puts a copy back in Azure. What was there goes to a file in `aside` first. No server may use
@@ -498,7 +506,7 @@ pub fn to_azure(from: &Place, address: &str, name: &str, aside: &Path) -> Result
     }
     let fill = || {
         names.iter().try_for_each(|name| super::cloud::patiently(|| container.remove(name)).map_err(No::text))?;
-        let mut opened = Store::open_azure_with(address, name, &looks, false, super::cloud::LIMITS).map_err(|e| e.text)?;
+        let mut opened = Store::open_azure_with(address, name, &looks, false, None, super::cloud::LIMITS).map_err(|e| e.text)?;
         opened.unit.commit().map_err(|e| e.text)?;
         from.fill(&opened.store)
     };
