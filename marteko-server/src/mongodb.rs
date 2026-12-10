@@ -345,16 +345,18 @@ fn reading(q: &Question, values: &[Value]) -> Doc {
     let mut tests = filter.all(q.tests);
     if q.what == What::Any && q.scale {
         let [column] = q.set else { unreachable!("a scale check has one column") };
-        let path = Doc::new().text("0", &format!("${}", field(column)));
-        let number = Doc::new().doc("$isNumber", path.clone());
-        let absolute = Doc::new().doc("$abs", path.clone());
+        let path = format!("${}", field(column));
+        let number = Doc::new().text("$isNumber", &path);
+        let absolute = Doc::new().text("$abs", &path);
         let too_large = Doc::new().docs("$gt", [absolute.clone(), Doc::new().real("$literal", 1e100)]);
         let too_small = Doc::new().docs("$and", [
             Doc::new().docs("$lt", [absolute, Doc::new().real("$literal", 1e-100)]),
-            Doc::new().docs("$ne", [path, Doc::new().real("$literal", 0.0)]),
+            Doc::new().docs("$ne", [Doc::new().text("0", &path), Doc::new().real("$literal", 0.0)]),
         ]);
         let not_number = Doc::new().list("$not", Doc::new().doc("0", number));
-        let unsafe_value = Doc::new().docs("$or", [not_number, too_large, too_small]);
+        // These are aggregation expressions (`$isNumber`, `$abs`, and array forms of
+        // `$gt`/`$lt`), so MongoDB only accepts them under `$expr` in a match filter.
+        let unsafe_value = Doc::new().doc("$expr", Doc::new().docs("$or", [not_number, too_large, too_small]));
         tests = if q.tests.is_empty() { unsafe_value } else { Doc::new().docs("$and", [tests, unsafe_value]) };
     }
     if q.what == What::Count {
