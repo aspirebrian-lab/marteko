@@ -257,8 +257,8 @@ can fail
 - `/docs` shows every address, type and comment, and lets you try them.
   `/openapi.json` is the same for other tools. `MARTEKO_DOCS=off` hides both.
 - It listens on this computer only, on port 8080. Set `PORT` and `HOST` to
-  change that. There is no HTTPS yet, so do not put it on the internet
-  without a web server in front that has it.
+  change that. Use `settings Https` to serve TLS directly, or put a web server
+  in front for high-traffic deployments.
 
 Services: classes that answers use, made by Marteko (dependency injection).
 
@@ -663,8 +663,8 @@ resource shopdata 'Microsoft.App/containerApps@2024-03-01' = {
 
 What to know:
 
-- Run one copy of this server. It has no HTTPS of its own: put a web server in front of it. Azure
-  Container Apps has one. An app refuses `http://`, except on your own computer, or with `?tls=off`.
+- Run one copy of this server. Azure Container Apps supplies its own HTTPS front door. An app
+  refuses `http://`, except on your own computer, or with `?tls=off`.
 - With `MARTEKO_AZURE` everything must fit in memory. In a folder it does not, but then the server needs a real
   disk, like in a virtual machine.
 - Two apps can have the same list, each with its own fields. Give a field that only one of them knows
@@ -847,11 +847,30 @@ In an answer, an action, a class or a test: `uses: Mail mail`, and then `url of 
   and one program works in every environment.
 - Settings and secrets are read once, at the start. After a change, start the server
   again. When something is wrong, it does not start, and says everything at once.
+- Exception: `settings Https` enables HTTPS on the Marteko server itself. Set `Text certificate`
+  and `Text key` to PEM file paths. Keep the private key in a protected file, outside Git.
+  Marteko reads both at startup, then reloads them for new connections when either file changes.
+  A broken replacement leaves the last good certificate active; bad files at startup stop the server.
+  The environment can override these paths as `Https__certificate` and `Https__key`.
 - On Azure, turn on the managed identity of the server, and give it the role "Key Vault
   Secrets User" on the vault. With more than one identity, `AZURE_CLIENT_ID` says which.
   On your own computer it uses `az login`.
 - Tests have the values of the first environment, and nothing from outside. A secret is
   its own name there.
+
+For HTTPS without a separate web server in front, add this group to `app.settings`:
+
+```kotlin
+settings Https
+    Text certificate = "certs/server-chain.pem"
+    Text key = "certs/server-key.pem"
+```
+
+The certificate file must contain the PEM certificate chain and the key file a matching PEM
+private key. Marteko checks them before it starts listening. Replace the files atomically to
+rotate certificates; new TLS connections use the replacement without restarting the server.
+Existing connections keep the certificate they negotiated. An invalid replacement is logged
+and the last working certificate stays active.
 
 Other servers (`HttpClient`, Refit and Polly): describe one with `api`, in its own file.
 
@@ -1328,7 +1347,11 @@ Your own CSS always wins over Marteko's, without `!important`.
 ## Known limits (0.1)
 
 - On macOS every connection has its own thread, and at most 1024 are open at the same time.
-- A server has no HTTPS of its own: put a web server in front of it.
+- Direct HTTPS currently uses the thread-per-connection server path on every OS. A local Windows
+  release sample of 100 fresh requests measured 0.35 ms/request over HTTP and 2.57 ms/request over
+  HTTPS (about 7.3x for this tiny response). This is a smoke measurement, not the full throughput
+  benchmark. Prefer a front proxy for high-traffic deployments until TLS uses the optimized
+  Windows/Linux acceptors.
 - OpenTelemetry goes over HTTP (`http/protobuf`), not over gRPC. On Windows, the last second
   is not sent when the server stops.
 - The database is SQLite, MartekoDB, Postgres, SQL Server or MongoDB. Others, like Cosmos DB and

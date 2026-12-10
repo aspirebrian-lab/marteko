@@ -328,9 +328,19 @@ impl Compiler {
             }
         }
         let (name, _) = p.server.as_ref().expect("checked in check_files");
+        let serve = if self.is_settings("Https") {
+            "::marteko_server::serve_https"
+        } else {
+            "::marteko_server::serve"
+        };
+        let args = if self.is_settings("Https") {
+            ",\n        __SETTINGS.Https.certificate.clone(),\n        __SETTINGS.Https.key.clone(),"
+        } else {
+            ""
+        };
         write!(
             out,
-            "    ::marteko_server::serve(
+            "    {serve}(
         ::marteko_server::Server {{
             name: {name:?},
             about: {:?},
@@ -341,7 +351,7 @@ impl Compiler {
             types: vec![
 {}            ],
         }},
-        {kept},
+        {kept}{args}
     );
 }}
 ",

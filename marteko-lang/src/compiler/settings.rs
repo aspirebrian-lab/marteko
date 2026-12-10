@@ -42,6 +42,24 @@ impl Compiler {
             };
         };
         self.settings = Some(file.clone());
+        if let Some(https) = programs.iter().find_map(|(_, p)| p.types.iter().find(|d| d.name == "Https")) {
+            for name in ["certificate", "key"] {
+                let Some(field) = https.fields.iter().find(|f| f.name == name) else {
+                    return Err(tok_err(&https.tok, format!("settings Https needs `Text {name}`"))
+                        .in_file(crate::parser::FILE));
+                };
+                if field.ty.show() != "Text" {
+                    return Err(tok_err(&field.tok, format!("`{name}` in settings Https must be Text"))
+                        .in_file(crate::parser::FILE));
+                }
+            }
+            for field in &https.fields {
+                if !["certificate", "key"].contains(&field.name.as_str()) {
+                    return Err(tok_err(&field.tok, "settings Https only has `Text certificate` and `Text key`")
+                        .in_file(crate::parser::FILE));
+                }
+            }
+        }
         for (name, p) in programs {
             self.learn_local(&p.local_settings, programs).map_err(|e| e.in_file(name))?;
             for d in p.classes.iter().filter(|d| !d.settings.is_empty()) {

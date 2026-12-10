@@ -30,6 +30,19 @@ fn server_rules() {
 }
 
 #[test]
+fn https_settings_enable_tls_and_need_both_paths() {
+    let app = "server Shop\nanswer load \"/hello\"\nreturns: Text\n    return \"hi\"\n";
+    let settings = "settings Https\n    Text certificate = \"cert.pem\"\n    Text key = \"key.pem\"\n";
+    let rust = marteko_lang::compile_files(&files(&[("app.mko", app), ("app.settings", settings)]))
+        .unwrap();
+    assert!(rust.contains("::marteko_server::serve_https("));
+    assert!(rust.contains("__SETTINGS.Https.certificate.clone()"));
+    assert!(rust.contains("__SETTINGS.Https.key.clone()"));
+    let bad = "settings Https\n    Text certificate = \"cert.pem\"\n";
+    assert!(error_in(&[("app.mko", app), ("app.settings", bad)]).contains("needs `Text key`"));
+}
+
+#[test]
 fn address_rules() {
     let at = |path: &str| {
         error(&answer(&format!(

@@ -50,6 +50,8 @@ mod docs;
 #[cfg(windows)]
 mod fibers;
 mod http;
+#[cfg(feature = "server-tls")]
+mod https;
 mod limits;
 #[cfg(any(windows, feature = "database"))]
 mod link;
@@ -100,7 +102,7 @@ mod stop;
 mod tables;
 #[cfg(test)]
 mod tests;
-#[cfg(any(not(any(windows, target_os = "linux")), test))]
+#[cfg(any(not(any(windows, target_os = "linux")), feature = "server-tls", test))]
 mod threads;
 mod together;
 #[cfg(any(windows, feature = "database"))]
@@ -375,6 +377,36 @@ pub fn reply<T: JsonValue>(value: &T) -> Result<Reply, Problem> {
 /// It listens on this computer only, on port 8080. `PORT` and `HOST` in the
 /// environment change that, and `MARTEKO_DOCS=off` hides the documentation.
 pub fn serve<S: Send + Sync + 'static>(server: Server<S>, kept: S) {
+    serve_with(server, kept, |name, docs, respond| {
+        http::listen(name, docs, move |request| respond(request))
+    });
+}
+
+/// Starts HTTPS. Certificate and private-key files reload for new connections.
+#[cfg(feature = "server-tls")]
+pub fn serve_https<S: Send + Sync + 'static>(
+    server: Server<S>,
+    kept: S,
+    certificate: String,
+    key: String,
+) {
+    let config = match https::config(certificate, key) {
+        Ok(config) => config,
+        Err(message) => {
+            eprintln!("error: HTTPS setup failed: {message}");
+            std::process::exit(1);
+        }
+    };
+    serve_with(server, kept, move |name, docs, respond| {
+        http::listen_https(name, docs, config, move |request| respond(request))
+    });
+}
+
+fn serve_with<S: Send + Sync + 'static>(
+    server: Server<S>,
+    kept: S,
+    listen: impl FnOnce(&str, bool, Box<http::Respond>) -> Result<(), String>,
+) {
     let docs = std::env::var("MARTEKO_DOCS").as_deref() != Ok("off");
     let name = server.name;
     log::show_panics();
@@ -384,7 +416,7 @@ pub fn serve<S: Send + Sync + 'static>(server: Server<S>, kept: S) {
     let listen = || {
         clock::start(&app)?;
         let app = app.clone();
-        http::listen(name, docs, move |request| app.respond(request))
+        listen(name, docs, Box::new(move |request| app.respond(request)))
     };
     if let Err(message) = listen() {
         eprintln!("error: {message}");

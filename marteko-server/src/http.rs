@@ -251,6 +251,7 @@ pub(crate) enum Step {
 /// What came in over a connection, and is not answered yet.
 pub(crate) struct Arriving {
     peer: IpAddr,
+    https: bool,
     bytes: Vec<u8>,
     /// How much of `bytes` is filled.
     filled: usize,
@@ -272,7 +273,12 @@ impl Arriving {
     }
 
     pub fn from(peer: IpAddr) -> Arriving {
-        Arriving { peer, bytes: Vec::new(), filled: 0, head: None }
+        Arriving { peer, https: false, bytes: Vec::new(), filled: 0, head: None }
+    }
+
+    #[cfg(feature = "server-tls")]
+    pub fn from_https(peer: IpAddr) -> Arriving {
+        Arriving { peer, https: true, bytes: Vec::new(), filled: 0, head: None }
     }
 
     /// Where the next bytes must go. Call [`Arriving::arrived`] after that.
@@ -307,7 +313,13 @@ impl Arriving {
                 };
             };
             match read_head(&now[..start]) {
-                Ok(head) => self.head = Some(head),
+                Ok(mut head) => {
+                    // TLS is authoritative; headers cannot downgrade a secure request.
+                    if self.https {
+                        head.request.https = true;
+                    }
+                    self.head = Some(head);
+                }
                 Err((status, message)) => return Step::Broken(status, message),
             }
         }
@@ -492,6 +504,29 @@ pub fn listen(
     docs: bool,
     respond: impl Fn(&Request) -> Response + Send + Sync + 'static,
 ) -> Result<(), String> {
+    listen_with(name, docs, Box::new(respond), Mode::Http)
+}
+
+#[cfg(feature = "server-tls")]
+pub(crate) fn listen_https(
+    name: &str,
+    docs: bool,
+    config: Arc<rustls::ServerConfig>,
+    respond: impl Fn(&Request) -> Response + Send + Sync + 'static,
+) -> Result<(), String> {
+    listen_with(name, docs, Box::new(respond), Mode::Https(config))
+}
+
+#[cfg(feature = "server-tls")]
+enum Mode {
+    Http,
+    Https(Arc<rustls::ServerConfig>),
+}
+
+#[cfg(not(feature = "server-tls"))]
+enum Mode { Http }
+
+fn listen_with(name: &str, docs: bool, respond: Box<Respond>, mode: Mode) -> Result<(), String> {
     let host = std::env::var("HOST").unwrap_or_else(|_| "127.0.0.1".into());
     let port = std::env::var("PORT").unwrap_or_else(|_| "8080".into());
     let number: u16 = port
@@ -509,19 +544,29 @@ pub fn listen(
     } else {
         at.to_string()
     };
+    let scheme = match &mode {
+        Mode::Http => "http",
+        #[cfg(feature = "server-tls")]
+        Mode::Https(_) => "https",
+    };
     if crate::log::as_json() {
-        crate::log::log(Level::Info, format_args!("{name} is running on http://{shown}"), &[]);
+        crate::log::log(Level::Info, format_args!("{name} is running on {scheme}://{shown}"), &[]);
     } else {
-        println!("{name} is running on http://{shown}");
+        println!("{name} is running on {scheme}://{shown}");
         if docs {
-            println!("What it can do: http://{shown}/docs");
+            println!("What it can do: {scheme}://{shown}/docs");
         }
         println!("Press Ctrl+C to stop.");
     }
 
     #[cfg(not(windows))]
     crate::stop::listen().map_err(|e| format!("The server cannot start: {e}"))?;
-    run_on(&listener, Box::new(respond))
+    match mode {
+        Mode::Http => run_on(&listener, respond),
+        #[cfg(feature = "server-tls")]
+        Mode::Https(config) => crate::threads::run_https(&listener, respond, config)
+            .map_err(|e| format!("The HTTPS server cannot start: {e}")),
+    }
 }
 
 /// Answers whoever comes here, forever.

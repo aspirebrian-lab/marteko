@@ -10,6 +10,7 @@ license.workspace = true
 marteko = { path = "../marteko" }
 # HTTPS, to ask other servers something. The only code here that others made.
 rustls = { version = "0.23", optional = true, default-features = false, features = ["std", "tls12", "aws_lc_rs"] }
+rustls-pemfile = { version = "2.2", optional = true }
 # How to log in at Postgres and MongoDB. It is a part of `rustls` already.
 aws-lc-rs = { version = "1", optional = true, default-features = false }
 
@@ -22,6 +23,9 @@ rustls-platform-verifier = { version = "0.7", optional = true }
 webpki-roots = { version = "1", optional = true }
 # SQLite itself, as C code.
 libsqlite3-sys = { version = "0.40", optional = true, features = ["bundled"] }
+
+[dev-dependencies]
+rcgen = "0.14"
 
 [target.'cfg(target_env = "musl")'.dependencies]
 # Faster memory, for `marteko publish`.
@@ -56,3 +60,4 @@ outside = ["client"]
 telemetry = ["client"]
 client = ["net"]
 net = ["dep:rustls", "dep:rustls-platform-verifier", "dep:webpki-roots"]
+server-tls = ["dep:rustls", "dep:rustls-pemfile"]

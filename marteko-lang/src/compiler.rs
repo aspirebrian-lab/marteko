@@ -409,6 +409,8 @@ pub struct Compiled {
     pub secrets: bool,
     /// The server asks other servers something: another feature.
     pub outside: bool,
+    /// The server accepts HTTPS itself.
+    pub server_tls: bool,
     /// The environment that is for your own computer.
     pub environment: Option<String>,
     /// What `app.local.settings` says, for that environment: `Mail__key` and its
@@ -766,6 +768,7 @@ fn compile_with(c: &mut Compiler, programs: &[(String, Program)]) -> Result<Comp
             own_far: false,
             secrets: false,
             outside: false,
+            server_tls: false,
             environment: None,
             local_settings: Vec::new(),
         });
@@ -801,6 +804,10 @@ fn compile_with(c: &mut Compiler, programs: &[(String, Program)]) -> Result<Comp
             own_far: !c.testing && c.has_kind(DatabaseKind::MartekoFar),
             secrets: c.has_secrets(),
             outside: c.goes_outside,
+            server_tls: !c.testing
+                && c.settings
+                    .as_ref()
+                    .is_some_and(|s| s.groups.iter().any(|g| g.name == "Https")),
             environment: c.settings.as_ref().and_then(|s| Some(s.environments.first()?.0.clone())),
             local_settings: std::mem::take(&mut c.local_settings),
         });
@@ -827,6 +834,7 @@ fn compile_with(c: &mut Compiler, programs: &[(String, Program)]) -> Result<Comp
         own_far: false,
         secrets: false,
         outside: false,
+        server_tls: false,
         environment: None,
         local_settings: Vec::new(),
     })

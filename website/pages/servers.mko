@@ -149,5 +149,13 @@ show
 
                 every day at 03:00
                     log "Good night"
+            heading "Serve HTTPS yourself"
+            paragraph "For a small server or local deployment, Marteko can speak HTTPS directly. Put paths to a PEM certificate chain and its private key in app.settings. Keep the key file private and out of Git."
+            code with file "app.settings"
+                settings Https
+                    Text certificate = "certs/server-chain.pem"
+                    Text key = "certs/server-key.pem"
+            paragraph "Marteko checks the files before listening. Replacing them updates the certificate for new connections without restarting the server. A broken replacement keeps the last working certificate. The private key stays in its protected file."
+            paragraph "Direct HTTPS currently uses one thread per connection. In a one-off Windows release sample, fresh HTTPS requests took 2.6 ms each versus 0.35 ms over HTTP for a tiny response. For high-traffic deployments, use a front proxy until TLS uses the optimized acceptors."
             link "Next: databases" to Databases with class "next"
     use Foot

@@ -408,6 +408,7 @@ pub fn make_project(
                 ("secrets", compiled.secrets),
                 ("outside", compiled.outside),
                 ("telemetry", telemetry),
+                ("server-tls", compiled.server_tls),
             ];
             let features: Vec<&str> = features.iter().filter(|(_, on)| *on).map(|(f, _)| *f).collect();
             let screen = if suffix == DATA {
