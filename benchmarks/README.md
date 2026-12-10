@@ -542,8 +542,8 @@ PostgreSQL also needed a higher local `max_connections` setting. MongoDB needed 
 WSL-to-Windows loopback port, and the Windows `far` rerun needed the full `far` filter rather
 than only `far slow`. These were setup and selection failures, not remaining blocked scenarios.
 
-At 512 visitors, average read/read-20/store throughput ratios ranged from 1.06x to 15.75x on
-Windows and 1.11x to 41.06x on Linux for Marteko setups. Those averages cover each backend's
+At 512 visitors, average read/read-20/store throughput ratios ranged from 1.05x to 15.75x on
+Windows and 1.11x to 41.01x on Linux for Marteko setups. Those averages cover each backend's
 three separate task ratios; individual tasks can be slower, particularly database writes or
 bulk changes with the external databases. The page lists every setup and task separately.
 Results describe one computer and this benchmark harness; they are not cloud, production, or
