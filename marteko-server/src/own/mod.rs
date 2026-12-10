@@ -607,6 +607,17 @@ impl Connection {
     /// Changes or removes every item that fits.
     fn change_all(&mut self, plan: &Rc<Plan>, values: &[Value]) -> Done<()> {
         // It looks at everything first, so a change never decides about the next one.
+        let factor = if plan.scale {
+            let [Value::Real(factor), ..] = values else {
+                return Err("a computed update needs a Decimal factor".to_string().into());
+            };
+            if !factor.is_finite() {
+                return Err("a computed update factor must be finite".to_string().into());
+            }
+            Some(*factor)
+        } else {
+            None
+        };
         let mut changes = Vec::new();
         self.ask_with(|_| Ok(plan.clone()), values, |row| {
             let Row::Item(item, _) = row else { return };
@@ -614,7 +625,13 @@ impl Connection {
                 Change::Remove(plan.list, item.id())
             } else {
                 let mut cells = item.item().cells.clone();
-                plan.set.iter().zip(values).for_each(|(at, value)| cells[*at] = Cell::of(value));
+                if let Some(factor) = factor {
+                    let [at] = plan.set[..] else { unreachable!("the plan checks a computed update") };
+                    let old = View::of(&cells[at]).real();
+                    cells[at] = Cell::of(&Value::Real(old * factor));
+                } else {
+                    plan.set.iter().zip(values).for_each(|(at, value)| cells[*at] = Cell::of(value));
+                }
                 Change::Put(plan.list, Arc::new(Item { id: item.id(), cells }))
             });
         })?;

@@ -342,7 +342,21 @@ fn reading(q: &Question, values: &[Value]) -> Doc {
         return Doc::new().text("aggregate", LOGINS).docs("pipeline", steps).doc("cursor", Doc::new());
     }
     let mut filter = Filter(values.iter());
-    let tests = filter.all(q.tests);
+    let mut tests = filter.all(q.tests);
+    if q.what == What::Any && q.scale {
+        let [column] = q.set else { unreachable!("a scale check has one column") };
+        let path = Doc::new().text("0", &format!("${}", field(column)));
+        let number = Doc::new().doc("$isNumber", path.clone());
+        let absolute = Doc::new().doc("$abs", path.clone());
+        let too_large = Doc::new().docs("$gt", [absolute.clone(), Doc::new().real("$literal", 1e100)]);
+        let too_small = Doc::new().docs("$and", [
+            Doc::new().docs("$lt", [absolute, Doc::new().real("$literal", 1e-100)]),
+            Doc::new().docs("$ne", [path, Doc::new().real("$literal", 0.0)]),
+        ]);
+        let not_number = Doc::new().list("$not", Doc::new().doc("0", number));
+        let unsafe_value = Doc::new().docs("$or", [not_number, too_large, too_small]);
+        tests = if q.tests.is_empty() { unsafe_value } else { Doc::new().docs("$and", [tests, unsafe_value]) };
+    }
     if q.what == What::Count {
         let steps = [Doc::new().doc("$match", tests), Doc::new().text("$count", "n")];
         return Doc::new().text("aggregate", name).docs("pipeline", steps).doc("cursor", Doc::new());
@@ -436,7 +450,8 @@ fn changing(q: &Question, values: &[Value]) -> Doc {
                 one_column(doc, column.expect("the list has this field"), value)
             });
             let which = Filter(rest.iter()).all(q.tests);
-            update(q.table.name, Doc::new().doc("q", which).doc("u", Doc::new().doc("$set", new)).truth("multi", true))
+            let operation = if q.scale { "$mul" } else { "$set" };
+            update(q.table.name, Doc::new().doc("q", which).doc("u", Doc::new().doc(operation, new)).truth("multi", true))
         }
         What::RemoveAll => remove(q.table.name, Filter(values.iter()).all(q.tests), 0),
         What::LogIn => {
@@ -1284,6 +1299,32 @@ impl Drop for Connection {
     fn drop(&mut self) {
         self.broken = true;
         self.lose();
+    }
+}
+
+#[cfg(test)]
+mod computed_update_tests {
+    use super::*;
+
+    const PRICE: Column = Column { name: "price", kind: ColumnKind::Decimal, optional: false };
+    static PRICES: Table = Table { name: "prices", columns: &[PRICE], indexes: &[], searched: false, start: None };
+    const FILTER: &[Test] = &[Test::Compare(Compare::Is, Side::Field("price"), Side::Given, ColumnKind::Decimal)];
+    const SCALE: Question = Question { tests: FILTER, set: &["price"], scale: true, ..Question::new(What::UpdateAll, &PRICES) };
+    const CHECK: Question = Question { what: What::Any, ..SCALE };
+
+    #[test]
+    fn computed_update_uses_mul_and_check_rejects_unsafe_values() {
+        let update = changing(&SCALE, &[Value::Real(2.0), Value::Real(1.0)]);
+        let mut bytes = Vec::new();
+        update.end(&mut bytes);
+        let update = Cell::of(&bytes).json().to_string();
+        assert!(update.contains("$mul"), "{update}");
+        assert!(!update.contains("$set"), "{update}");
+
+        let check = words(&CHECK);
+        assert!(check.contains("$isNumber"), "{check}");
+        assert!(check.contains("$abs"), "{check}");
+        assert!(check.contains("$or"), "{check}");
     }
 }
 

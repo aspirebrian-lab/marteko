@@ -24,6 +24,8 @@ pub struct Query {
     pub sums: Vec<String>,
     pub extrema: Vec<(String, Extremum)>,
     pub set: Vec<String>,
+    /// Multiply one Decimal field by the first value in a bulk update.
+    pub scale: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -61,6 +63,7 @@ impl Query {
             sums: Vec::new(),
             extrema: Vec::new(),
             set: Vec::new(),
+            scale: false,
         }
     }
 }
@@ -82,6 +85,7 @@ impl From<&Question> for Query {
             sums: texts(q.sums),
             extrema: q.extrema.iter().map(|(name, how)| ((*name).into(), *how)).collect(),
             set: texts(q.set),
+            scale: q.scale,
             ..Query::new(q.what, q.table.name)
         }
     }

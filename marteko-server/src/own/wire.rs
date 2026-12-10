@@ -89,6 +89,11 @@ impl Query {
                 out.push(match how { Extremum::Lowest => 0, Extremum::Highest => 1, Extremum::Average => 2 });
             }
         }
+        // Old servers reject unknown trailing fields. Keep ordinary queries byte-for-byte
+        // compatible and send this only for the new computed-update operation.
+        if self.scale {
+            out.push(1);
+        }
     }
 
     pub(super) fn read(bytes: &[u8]) -> Option<Query> {
@@ -109,6 +114,7 @@ impl Query {
             sums: r.texts()?,
             extrema: Vec::new(),
             set: r.texts()?,
+            scale: false,
         };
         if !r.0.is_empty() && query.what == What::Groups {
             query.keys = r.texts()?;
@@ -122,6 +128,9 @@ impl Query {
                 };
                 Some((field, how))
             }).collect::<Option<_>>()?;
+        }
+        if !r.0.is_empty() {
+            query.scale = r.byte()? == 1;
         }
         r.0.is_empty().then_some(query)
     }
@@ -161,6 +170,28 @@ impl Want {
             4 => Want::LoggedIn,
             _ => return None,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn computed_update_flag_roundtrips_and_old_queries_stay_unchanged() {
+        let mut plain = Query::new(What::UpdateAll, "prices");
+        plain.set.push("price".into());
+        let mut bytes = Vec::new();
+        plain.write(&mut bytes);
+        assert_eq!(Query::read(&bytes), Some(plain));
+
+        let mut scaled = Query::new(What::UpdateAll, "prices");
+        scaled.set.push("price".into());
+        scaled.scale = true;
+        let mut bytes = Vec::new();
+        scaled.write(&mut bytes);
+        assert_eq!(bytes.last(), Some(&1));
+        assert_eq!(Query::read(&bytes), Some(scaled));
     }
 }
 

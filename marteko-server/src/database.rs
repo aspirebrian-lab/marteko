@@ -30,7 +30,7 @@ use crate::own;
 use crate::place::Place;
 #[cfg(feature = "far")]
 use crate::{place::Address, pool::{Got, Pool}};
-use crate::question::{Question, Table, Value};
+use crate::question::{ColumnKind, Question, Table, Value, What};
 use crate::sql::Dialect;
 use crate::{sqlite, tables, trace};
 
@@ -715,23 +715,33 @@ impl Database {
 
     #[doc(hidden)]
     pub fn try_scale_decimal(&self, update: &'static Question, check: &'static Question, values: &[Value]) -> bool {
+        if update.what != What::UpdateAll
+            || check.what != What::Any
+            || !std::ptr::eq(update.table, check.table)
+            || update.set.len() != 1
+            || update.set != check.set
+            || !update.table.columns.iter().any(|column| column.name == update.set[0] && column.kind == ColumnKind::Decimal)
+        {
+            return false;
+        }
         let [Value::Real(factor), filter @ ..] = values else { return false };
         if !factor.is_finite() {
             return false;
         }
-        let postgres = self.0.dialect == Dialect::Postgres;
-        if postgres {
-            // PostgreSQL raises on overflow or underflow to zero. Check a conservative
-            // range in the same serializable unit as the update.
-            if !(1e-100..=1e100).contains(&factor.abs()) || NOW.with_borrow(Option::is_none) {
+        let guarded = matches!(self.0.dialect, Dialect::Postgres | Dialect::SqlServer | Dialect::MongoDb);
+        if guarded {
+            // Check a conservative range in the same unit as the update. PostgreSQL
+            // rejects numeric overflow, SQL Server FLOAT can overflow, and MongoDB's
+            // `$mul` must not turn a missing or non-numeric value into zero.
+            if (*factor != 0.0 && !(1e-100..=1e100).contains(&factor.abs())) || NOW.with_borrow(Option::is_none) {
                 return false;
             }
-        } else if self.0.dialect != Dialect::Sqlite {
+        } else if !matches!(self.0.dialect, Dialect::Sqlite | Dialect::Marteko) {
             return false;
         }
         let _span = trace::database(self.0.dialect, update);
         self.with(true, |link| {
-            if postgres {
+            if guarded {
                 let mut outside = false;
                 link.ask(check, filter, |row| outside = row.whole(0) != 0)?;
                 if outside {

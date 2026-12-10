@@ -127,6 +127,12 @@ fn many_at_once() {
         "UPDATE notes SET rate = rate * $1 WHERE done AND (channel > $2)",
         "UPDATE notes SET rate = rate * @p1 WHERE (done <> 0) AND (channel > @p2)",
     ]);
+    const CHECK: Question = Question { what: What::Any, ..SCALE };
+    assert_eq!(all(&CHECK), [
+        "SELECT EXISTS(SELECT 1 FROM notes WHERE (done <> 0) AND (channel > ?1) AND (abs(rate) > 1e100 OR (abs(rate) < 1e-100 AND rate <> 0)))",
+        "SELECT CASE WHEN EXISTS(SELECT 1 FROM notes WHERE done AND (channel > $1) AND (abs(rate) > 1e100 OR (abs(rate) < 1e-100 AND rate <> 0))) THEN 1 ELSE 0 END",
+        "SELECT CASE WHEN EXISTS(SELECT 1 FROM notes WHERE (done <> 0) AND (channel > @p1) AND (abs(rate) > 1e100 OR (abs(rate) < 1e-100 AND rate <> 0))) THEN 1 ELSE 0 END",
+    ]);
     const GONE: Question = Question { tests: TESTS, ..Question::new(What::RemoveAll, &NOTES) };
     let [sqlite, postgres, _] = all(&GONE);
     assert_eq!(sqlite, "DELETE FROM notes WHERE (done <> 0) AND (channel > ?1)");

@@ -931,6 +931,10 @@ fn decimal_scale_matches_row_updates() {
     for temp in each() {
         let db = temp.open(&PRICES).unwrap();
         seed(&db);
+        let native = db.begin();
+        assert!(db.try_scale_decimal(&SCALE, &CHECK, &[Value::Real(factor), Value::Text(label.into())]));
+        assert_eq!(db.select::<Price>(&ALL, &[]), expected);
+        native.end(false);
         let before = db.select::<Price>(&ALL, &[]);
         for commit in [false, true] {
             let unit = db.begin();

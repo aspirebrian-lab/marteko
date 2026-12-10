@@ -106,6 +106,8 @@ pub(super) struct Plan {
     extrema: Vec<(Part, Extremum)>,
     /// For `What::UpdateAll`: where the fields that change are in an item.
     pub set: Vec<usize>,
+    /// For a computed Decimal update, multiply the one set field by the first value.
+    pub scale: bool,
     /// Where the columns of the question are in an item.
     columns: Vec<usize>,
     /// How many values it needs.
@@ -165,7 +167,7 @@ impl Plan {
 
     pub fn new(state: &State, q: &Query) -> Result<Plan, String> {
         let list = state.lists.iter().position(|l| l.shape.name == q.list);
-        let mut plan = Plan { list: list.unwrap_or(0), name: (&*q.list).into(), what: q.what, from: From::Everything, checks: Vec::new(), sort: None, take: None, skip: None, by: Vec::new(), sums: Vec::new(), extrema: Vec::new(), set: Vec::new(), columns: Vec::new(), blank: Box::default(), given: 0, stores: Vec::new() };
+        let mut plan = Plan { list: list.unwrap_or(0), name: (&*q.list).into(), what: q.what, from: From::Everything, checks: Vec::new(), sort: None, take: None, skip: None, by: Vec::new(), sums: Vec::new(), extrema: Vec::new(), set: Vec::new(), scale: q.scale, columns: Vec::new(), blank: Box::default(), given: 0, stores: Vec::new() };
         // Who is logged in is not in a list.
         plan.given = match q.what {
             What::LogIn => 4,
@@ -181,6 +183,11 @@ impl Plan {
         plan.columns = q.columns.iter().map(|name| planner.cell(name)).collect::<Result<_, _>>()?;
         plan.blank = found.shape.fields.iter().map(Field::blank).collect();
         plan.set = q.set.iter().map(|name| planner.cell(name)).collect::<Result<_, _>>()?;
+        if q.scale {
+            if q.what != What::UpdateAll || plan.set.len() != 1 || found.shape.fields[plan.set[0]].kind != ColumnKind::Decimal {
+                return Err("a computed update needs one Decimal field in a bulk update".into());
+            }
+        }
         let (first, stored) = match q.what {
             What::Add | What::Update => (1, &plan.columns[..]),
             _ => (0, &plan.set[..]),
