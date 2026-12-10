@@ -78,42 +78,42 @@ show
     if group is "databases"
         subheading "Requests per second"
         div with class "speed-charts"
-            use SpeedChart with name "Postgres: read", left "Marteko", right ".NET", points databases_0
-            use SpeedChart with name "SQL Server: read", left "Marteko", right ".NET", points databases_1
-            use SpeedChart with name "MongoDB: read", left "Marteko", right ".NET", points databases_2
-            use SpeedChart with name "Postgres: store", left "Marteko", right ".NET", points databases_3
-            use SpeedChart with name "SQL Server: store", left "Marteko", right ".NET", points databases_4
-            use SpeedChart with name "MongoDB: store", left "Marteko", right ".NET", points databases_5
+            use SpeedBarChart with name "Postgres: read", left "Marteko", right ".NET", points databases_0
+            use SpeedBarChart with name "SQL Server: read", left "Marteko", right ".NET", points databases_1
+            use SpeedBarChart with name "MongoDB: read", left "Marteko", right ".NET", points databases_2
+            use SpeedBarChart with name "Postgres: store", left "Marteko", right ".NET", points databases_3
+            use SpeedBarChart with name "SQL Server: store", left "Marteko", right ".NET", points databases_4
+            use SpeedBarChart with name "MongoDB: store", left "Marteko", right ".NET", points databases_5
     if group is "linux-databases"
         subheading "Linux · requests per second"
         div with class "speed-charts"
-            use SpeedChart with name "Postgres: read", left "Marteko", right ".NET", points linux_databases_0
-            use SpeedChart with name "SQL Server: read", left "Marteko", right ".NET", points linux_databases_1
-            use SpeedChart with name "MongoDB: read", left "Marteko", right ".NET", points linux_databases_2
-            use SpeedChart with name "Postgres: store", left "Marteko", right ".NET", points linux_databases_3
-            use SpeedChart with name "SQL Server: store", left "Marteko", right ".NET", points linux_databases_4
-            use SpeedChart with name "MongoDB: store", left "Marteko", right ".NET", points linux_databases_5
+            use SpeedBarChart with name "Postgres: read", left "Marteko", right ".NET", points linux_databases_0
+            use SpeedBarChart with name "SQL Server: read", left "Marteko", right ".NET", points linux_databases_1
+            use SpeedBarChart with name "MongoDB: read", left "Marteko", right ".NET", points linux_databases_2
+            use SpeedBarChart with name "Postgres: store", left "Marteko", right ".NET", points linux_databases_3
+            use SpeedBarChart with name "SQL Server: store", left "Marteko", right ".NET", points linux_databases_4
+            use SpeedBarChart with name "MongoDB: store", left "Marteko", right ".NET", points linux_databases_5
     if group is "martekodb-server"
         subheading "Requests per second"
         div with class "speed-charts"
-            use SpeedChart with name "Find one note", left "Marteko with MartekoDB server", right ".NET with SQLite", points martekodb_server_0
-            use SpeedChart with name "The last 20 of a shelf", left "Marteko with MartekoDB server", right ".NET with SQLite", points martekodb_server_1
-            use SpeedChart with name "Store a note", left "Marteko with MartekoDB server", right ".NET with SQLite", points martekodb_server_2
+            use SpeedBarChart with name "Find one note", left "Marteko with MartekoDB server", right ".NET with SQLite", points martekodb_server_0
+            use SpeedBarChart with name "The last 20 of a shelf", left "Marteko with MartekoDB server", right ".NET with SQLite", points martekodb_server_1
+            use SpeedBarChart with name "Store a note", left "Marteko with MartekoDB server", right ".NET with SQLite", points martekodb_server_2
     if group is "linux-martekodb-server"
         subheading "Linux · requests per second"
         div with class "speed-charts"
-            use SpeedChart with name "Find one note", left "Marteko with MartekoDB server", right ".NET with SQLite", points linux_martekodb_server_0
-            use SpeedChart with name "The last 20 of a shelf", left "Marteko with MartekoDB server", right ".NET with SQLite", points linux_martekodb_server_1
-            use SpeedChart with name "Store a note", left "Marteko with MartekoDB server", right ".NET with SQLite", points linux_martekodb_server_2
+            use SpeedBarChart with name "Find one note", left "Marteko with MartekoDB server", right ".NET with SQLite", points linux_martekodb_server_0
+            use SpeedBarChart with name "The last 20 of a shelf", left "Marteko with MartekoDB server", right ".NET with SQLite", points linux_martekodb_server_1
+            use SpeedBarChart with name "Store a note", left "Marteko with MartekoDB server", right ".NET with SQLite", points linux_martekodb_server_2
     if group is "martekodb"
         subheading "Requests per second"
         div with class "speed-charts"
-            use SpeedChart with name "Find one note", left "MartekoDB", right "SQLite", points martekodb_0
-            use SpeedChart with name "The last 20 of a shelf", left "MartekoDB", right "SQLite", points martekodb_1
-            use SpeedChart with name "Store a note", left "MartekoDB", right "SQLite", points martekodb_2
+            use SpeedBarChart with name "Find one note", left "MartekoDB", right "SQLite", points martekodb_0
+            use SpeedBarChart with name "The last 20 of a shelf", left "MartekoDB", right "SQLite", points martekodb_1
+            use SpeedBarChart with name "Store a note", left "MartekoDB", right "SQLite", points martekodb_2
     if group is "linux-martekodb"
         subheading "Linux · requests per second"
         div with class "speed-charts"
-            use SpeedChart with name "Find one note", left "MartekoDB", right "SQLite", points linux_martekodb_0
-            use SpeedChart with name "The last 20 of a shelf", left "MartekoDB", right "SQLite", points linux_martekodb_1
-            use SpeedChart with name "Store a note", left "MartekoDB", right "SQLite", points linux_martekodb_2
+            use SpeedBarChart with name "Find one note", left "MartekoDB", right "SQLite", points linux_martekodb_0
+            use SpeedBarChart with name "The last 20 of a shelf", left "MartekoDB", right "SQLite", points linux_martekodb_1
+            use SpeedBarChart with name "Store a note", left "MartekoDB", right "SQLite", points linux_martekodb_2

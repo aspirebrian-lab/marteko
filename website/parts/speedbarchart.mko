@@ -1,0 +1,9 @@
+part SpeedBarChart with Text name, Text left, Text right, List of SpeedPoint points
+
+show
+    section with class "speed-chart"
+        h4 name
+        bar chart of points
+            across visitors
+            bar left with first
+            bar right with second
