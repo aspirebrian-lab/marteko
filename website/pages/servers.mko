@@ -150,6 +150,7 @@ show
                 every day at 03:00
                     log "Good night"
             heading "Serve HTTPS yourself"
+            paragraph "Available in builds from the current source; not included in the Marteko 0.1.2 release yet."
             paragraph "For a small server or local deployment, Marteko can speak HTTPS directly. Put paths to a PEM certificate chain and its private key in app.settings. Keep the key file private and out of Git."
             code with file "app.settings"
                 settings Https
