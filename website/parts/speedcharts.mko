@@ -162,3 +162,9 @@ show
         div with class "speed-charts"
             use SpeedChart with name "Windows 11", left "Marteko", right ".NET baseline", points database_martekodb_server_windows
             use SpeedChart with name "Ubuntu 24.04 WSL2", left "Marteko", right ".NET baseline", points database_martekodb_server_linux
+    if group is "martekodb-docs"
+        subheading "Windows 11 · requests per second"
+        div with class "speed-charts"
+            use SpeedChart with name "Find one note", left "MartekoDB", right "SQLite", points martekodb_0
+            use SpeedChart with name "Read 20 notes", left "MartekoDB", right "SQLite", points martekodb_1
+            use SpeedChart with name "Store a note", left "MartekoDB", right "SQLite", points martekodb_2

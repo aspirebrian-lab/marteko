@@ -45,8 +45,8 @@ show
                 item "Every change goes to the end of a log. An answer is stored as a whole, or not at all."
                 item "In a folder, all data is on the disk. Ten million notes, 708 MB, worked with 104 MB of memory."
             heading "How fast it is"
-            paragraph "Embedded MartekoDB and SQLite, both using the Marteko server. Measured on Windows on December 9, 2026, with disk-backed storage."
-            use Graph with name "martekodb", tall "342", says "Three line graphs with requests per second for 1 to 512 visitors. At 64 visitors, MartekoDB reads 356,016 notes per second and SQLite reads 320,272. MartekoDB writes 248,805 notes per second and SQLite writes 18,796."
+            paragraph "Embedded MartekoDB and SQLite, both using the Marteko server. Measured on Windows 11 on December 11, 2026. These show requests per second at 1 to 512 visitors."
+            use SpeedCharts with group "martekodb-docs"
             link "All measurements" to Speed
             heading "In a folder"
             list
