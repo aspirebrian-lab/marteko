@@ -693,6 +693,22 @@ fn tests_mean_the_same_everywhere() {
     }
 }
 
+/// SQL and Mongo-looking text remains data when stored and used as a filter value.
+#[test]
+fn query_syntax_in_text_values_is_not_executed() {
+    const ATTACKS: [&str; 4] = ["' OR 1=1 --", "x'); DROP TABLE notes; --", "$ne", "$where"];
+    for temp in each() {
+        let db = temp.open(&NOTES).unwrap();
+        for attack in ATTACKS {
+            add(&db, attack);
+        }
+        for attack in ATTACKS {
+            assert_eq!(db.number(&SAME, &[Value::Text(attack.into())]), 1, "{attack}");
+        }
+        assert_eq!(texts(&db), ATTACKS);
+    }
+}
+
 /// Groups are the same with every kind of database, also in a unit.
 #[test]
 fn groups_are_the_same_everywhere() {
