@@ -28,16 +28,16 @@ show
     section with class "wide band"
         heading "Learn it once, use it everywhere"
         use Kinds
-    section with class "wide band"
+    section with class "wide band premium-panel package-panel"
         heading "Your favourite .NET package features, built in"
         paragraph "Dispatch actions and events like with MediatR, validate requests like with FluentValidation, and copy matching fields like with AutoMapper."
         link "See the built-in features and examples" with href "/docs/servers#built-in", class "next"
-    section with class "wide band split"
+    section with class "wide band split premium-panel"
         section
             heading "It finds the mistake before your visitor does"
             paragraph "Here nobody said what to do when there is no blue pen. Marteko does not run it, and says how to fix it."
         pre "error: `find` can find nothing, and that is not handled\n --> shop.mko:7:12\n  |\n7 | Pen blue = find in pens where colour is \"blue\"\n  |            ^^^^\n  = help: add an `if nothing` block below this line,\n    indented, saying what to do then" with class "mk-code", tabindex "0"
-    section with class "wide band split"
+    section with class "wide band split premium-panel stats-panel"
         section
             heading "Fast, because it is Rust underneath"
             paragraph "The same server, also made in .NET 10 with Entity Framework Core. Requests each second, with 64 visitors, on Windows 11 with 20 threads (8 December 2026)."

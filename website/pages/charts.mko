@@ -1,5 +1,18 @@
+type Sample
+    Number visitors
+    Number marteko
+    Number dotnet
+
+type OrderCount
+    Text month
+    Number placed
+    Number shipped
+
 page Charts at "/docs/charts"
 about "Draw line and bar charts from lists in a Marteko page."
+
+List of Sample results = list new Sample with visitors 1, marteko 43, dotnet 29, new Sample with visitors 4, marteko 138, dotnet 93, new Sample with visitors 16, marteko 210, dotnet 174, new Sample with visitors 64, marteko 268, dotnet 221
+List of OrderCount orders = list new OrderCount with month "Jan", placed 38, shipped 32, new OrderCount with month "Feb", placed 53, shipped 49, new OrderCount with month "Mar", placed 61, shipped 57, new OrderCount with month "Apr", placed 78, shipped 69, new OrderCount with month "May", placed 92, shipped 81
 
 show
     use Top
@@ -8,6 +21,11 @@ show
         article
             title "Charts"
             paragraph "Draw a chart from a list of records. When the list changes, the chart follows." with class "lead"
+            heading "Follow change over time"
+            line chart of results
+                across visitors
+                line "Marteko" with marteko
+                line ".NET" with dotnet
             code
                 type Sample
                     Number visitors
@@ -23,6 +41,10 @@ show
                         line "Marteko" with marteko
                         line ".NET" with dotnet
             heading "Compare categories"
+            bar chart of orders
+                across month
+                bar "Placed" with placed
+                bar "Shipped" with shipped
             code
                 type OrderCount
                     Text month
@@ -38,6 +60,6 @@ show
                         bar "Placed" with placed
                         bar "Shipped" with shipped
             paragraph "Use a Number or Decimal for each series. A line chart also needs a numeric field across, and sorts its points by that field. A bar chart can use Text labels across and keeps the order of the list."
-            paragraph "Open Chart data below a graph to read the exact values in a table."
+            paragraph "Charts highlight the latest values above the plot. Lines are smoothed with a soft area fade; bars have rounded tops. Open Chart data below a graph to read every exact value."
             link "See the benchmark charts" to Speed with class "next"
     use Foot

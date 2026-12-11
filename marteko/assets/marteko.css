@@ -132,7 +132,24 @@
 /* Components                                                                 */
 /* -------------------------------------------------------------------------- */
 @layer marteko.components {
-  .mk-chart { margin: 0; min-width: 0; padding: 8px; border: 1px solid var(--mk-line); border-radius: var(--mk-radius); }
+  .mk-chart {
+    display: grid; gap: 10px; margin: 0; min-width: 0; padding: 14px; overflow: hidden;
+    border: 1px solid var(--mk-line); border-radius: var(--mk-radius-l);
+    background: var(--mk-surface); box-shadow: var(--mk-shadow-soft);
+  }
+  .mk-chart-summary { display: flex; flex-wrap: wrap; align-items: stretch; gap: 8px; min-width: 0; }
+  .mk-chart-period {
+    flex: 1 0 100%; color: var(--mk-ink-3); font-size: var(--mk-text-xs); line-height: 1.3;
+    text-align: end; font-variant-numeric: tabular-nums;
+  }
+  .mk-chart-stat {
+    display: grid; flex: 1 1 120px; gap: 4px; min-width: 0; padding: 9px 11px;
+    border: 1px solid var(--mk-line); border-radius: var(--mk-radius);
+    background: color-mix(in oklch, var(--mk-series) 7%, var(--mk-surface));
+  }
+  .mk-chart-stat-name { display: flex; align-items: center; gap: 7px; color: var(--mk-ink-2); font-size: var(--mk-text-xs); }
+  .mk-chart-stat-name::before { width: 7px; height: 7px; flex: none; border-radius: 50%; background: var(--mk-series); content: ""; }
+  .mk-chart-stat-value { color: var(--mk-ink); font-size: clamp(17px, 2vw, 23px); font-weight: 750; line-height: 1.15; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
   .mk-chart-plot { display: block; width: 100%; height: auto; font-size: 15px; }
   .mk-chart-plot text { fill: var(--mk-ink-2); }
   .mk-chart-grid { stroke: var(--mk-line); }
@@ -147,15 +164,21 @@
   .mk-chart-series-4 { --mk-series: light-dark(#876000, #eac75c); }
   .mk-chart-series-5 { --mk-series: light-dark(#9e275e, #f8a0cc); }
   .mk-chart-series { fill: var(--mk-series); }
+  .mk-chart-area { stroke: none !important; fill-opacity: 1; }
   path.mk-chart-series, line.mk-chart-series {
     fill: none; stroke: var(--mk-series); stroke-width: 2; stroke-linejoin: round; vector-effect: non-scaling-stroke;
   }
+  path.mk-chart-series:not(.mk-chart-area) { stroke-width: 2.6; stroke-linecap: round; }
+  .mk-chart-plot circle { opacity: 0.62; transition: opacity var(--mk-fast) var(--mk-ease); }
+  .mk-chart-plot:hover circle, .mk-chart-plot:focus circle { opacity: 1; }
+  .mk-chart-bar { stroke: rgba(255,255,255,0.12); stroke-width: 0.7; transition: filter var(--mk-fast) var(--mk-ease), opacity var(--mk-fast) var(--mk-ease); }
+  .mk-chart-bar:hover { filter: brightness(1.12); }
   path.mk-chart-series-1, line.mk-chart-series-1 { stroke-dasharray: 6 3; }
   path.mk-chart-series-2, line.mk-chart-series-2 { stroke-dasharray: 2 3; }
   path.mk-chart-series-3, line.mk-chart-series-3 { stroke-dasharray: 8 3 2 3; }
   path.mk-chart-series-4, line.mk-chart-series-4 { stroke-dasharray: 10 5; }
   path.mk-chart-series-5, line.mk-chart-series-5 { stroke-dasharray: 4 2 1 2; }
-  .mk-chart summary { cursor: pointer; }
+  .mk-chart summary { cursor: pointer; color: var(--mk-ink-2); font-size: var(--mk-text-xs); font-weight: 600; }
   .mk-chart-data { overflow-x: auto; }
   .mk-chart-data table { width: 100%; font-variant-numeric: tabular-nums; }
   .mk-chart-data th, .mk-chart-data td { padding: 4px 8px; text-align: start; white-space: nowrap; }

@@ -3,6 +3,7 @@ part Top
 show
     header with class "top"
         section with class "wide"
+            image "/marteko.svg" with class "brand-mark", alt "Marteko monkey", width "36", height "38"
             link "Marteko" to Home with class "name"
             nav with aria_label "Site"
                 link "Begin here" to Begin
