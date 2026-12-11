@@ -195,13 +195,13 @@ fn fill_gradients(chart_id: usize, count: usize, bars: bool) -> El {
                 svg_el("stop")
                     .attr("offset", "0%")
                     .attr("stop-color", "var(--mk-series)")
-                    .attr("stop-opacity", if bars { "0.95" } else { "0.34" }),
+                    .attr("stop-opacity", if bars { "0.95" } else { "0.52" }),
             )
             .child(
                 svg_el("stop")
                     .attr("offset", "100%")
                     .attr("stop-color", "var(--mk-series)")
-                    .attr("stop-opacity", if bars { "0.42" } else { "0.01" }),
+                    .attr("stop-opacity", if bars { "0.42" } else { "0.04" }),
             );
         defs = defs.child(gradient);
     }

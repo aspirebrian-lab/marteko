@@ -304,7 +304,7 @@ thead th { padding-block: 15px 12px; }
 .speed-panel { padding: clamp(20px, 3vw, 32px); }
 .speed-panel > h2:first-child, .speed-panel > h3:first-child { color: var(--site-card-ink); }
 .speed-panel p, .speed-panel li { color: var(--site-card-muted); }
-.speed-panel a { color: #d6f59d; }
+.speed-panel a { color: #c6adff; }
 .speed-panel .speed-backend-panel {
   border-color: rgba(224, 239, 239, 0.1);
   background:
@@ -337,7 +337,7 @@ thead th { padding-block: 15px 12px; }
 .speed-panel .mk-chart-series-4 { --mk-series: #ef91b2; }
 .speed-panel .mk-chart-series-5 { --mk-series: #78d6ed; }
 .speed-panel .mk-chart-legend li, .speed-panel .mk-chart summary { color: var(--site-card-muted); }
-.speed-panel a { color: #f5dc45; }
+.speed-panel a { color: #c6adff; }
 .speed-panel .mk-chart-data table { background: transparent; }
 .speed-panel .mk-chart-data th, .speed-panel .mk-chart-data td { border-color: rgba(224, 239, 239, 0.1); }
 .speed-panel th, .speed-panel td { border-color: var(--site-card-edge); }
