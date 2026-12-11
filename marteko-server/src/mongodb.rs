@@ -1131,8 +1131,13 @@ impl Connection {
     /// See `Link::add_last`.
     pub fn add_last(&mut self, q: &'static Question, values: &[Value]) -> Done<i64> {
         let (step, id, _) = self.new_item(q, values)?;
-        if self.steps.is_empty() && !q.table.searched {
-            // One document is always stored as a whole, and nobody has to wait for this one.
+        if self.steps.is_empty() {
+            // An insert cannot change a document a query already found. Share the list turn
+            // with other inserts, while query-based changes still take it exclusively.
+            if q.table.searched && self.list_turn.is_none() {
+                let turns = lock(&self.shared.lists).entry(q.table.name).or_default().clone();
+                self.list_turn = Some(turns.take(false));
+            }
             self.turn = None;
             self.call(safely(step.what), &step.items).map_err(|trouble| self.last_time(trouble))?;
             self.leave();

@@ -19,7 +19,8 @@ class MongoNotes
     {
         var url = new MongoUrl(address);
         db = new MongoClient(url).GetDatabase(url.DatabaseName);
-        notes = db.GetCollection<Note>("notes");
+        // Match Marteko's majority acknowledgement so the benchmark compares the same durability.
+        notes = db.GetCollection<Note>("notes").WithWriteConcern(WriteConcern.WMajority);
         // It goes along with the note to the other servers.
         numbers = db.GetCollection<Numbers>("numbers").WithWriteConcern(WriteConcern.W1);
     }
