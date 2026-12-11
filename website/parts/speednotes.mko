@@ -1,0 +1,14 @@
+part SpeedNotesPanel
+show
+    section with class "speed-panel speed-notes-panel"
+        heading "What to know about these numbers"
+        list
+            item "The visitors run on the same computer as the server, so they use a large part of it too."
+            item "These are the best of 3 rounds."
+            item "These runs used one computer and WSL2, not Azure or another cloud."
+            item "The Linux external databases ran in local WSL containers. No firewall rule was added."
+            item "The `far` maximum at 512 visitors was 263 ms on Linux and 60 ms on Windows."
+        paragraph "Full Big Bench data includes all six visitor levels, measured rounds, waits and source revision."
+        link "Download Big Bench CSV" with href "https://github.com/aspirebrian-lab/marteko/blob/main/benchmarks/results-big-bench.csv", class "next"
+        link "December 11 Big Bench report" with href "https://github.com/aspirebrian-lab/marteko/blob/main/benchmarks/reports/big-bench-2026-12-11.md"
+        link "How it was measured" with href "https://github.com/aspirebrian-lab/marteko/blob/main/benchmarks/README.md", class "next"

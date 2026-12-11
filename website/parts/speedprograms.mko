@@ -1,0 +1,33 @@
+part SpeedProgramsPanel
+show
+    section with class "speed-panel speed-language-panel"
+        heading "Programs, against Rust and C"
+        paragraph "Time to finish, so lower is better. Measured on Linux."
+        table
+            thead
+                tr
+                    th "Task" with scope "col"
+                    th "Marteko" with scope "col"
+                    th "Rust" with scope "col"
+                    th "C" with scope "col"
+            tbody
+                tr
+                    th "125 million function calls" with scope "row"
+                    td "75 ms"
+                    td "75 ms"
+                    td "41 ms"
+                tr
+                    th "Filter and sort four million numbers" with scope "row"
+                    td "17 ms"
+                    td "17 ms"
+                    td "123 ms"
+                tr
+                    th "Search and sort 524,288 people" with scope "row"
+                    td "36 ms"
+                    td "35 ms"
+                    td "40 ms"
+                tr
+                    th "Pi in 200 million steps" with scope "row"
+                    td "163 ms"
+                    td "162 ms"
+                    td "163 ms"

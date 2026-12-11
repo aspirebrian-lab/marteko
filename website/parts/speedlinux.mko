@@ -1,0 +1,42 @@
+part SpeedLinuxPanel
+show
+    section with class "speed-panel speed-environment-panel"
+        heading "Linux"
+        paragraph "December 8, 2026 · Ubuntu 24.04 in WSL2, a virtual machine on the same computer."
+        use SpeedCharts with group "speed-linux"
+        use SpeedCharts with group "waiting-linux"
+        list
+            item "With 64 visitors, Marteko is 2.3 to 15 times faster, and 1.4 times for storing."
+            item "When it is very busy, the longest wait is worse than in .NET: 130 ms and 21 ms, for one word with 512 visitors."
+        subheading "Requests per second, with 64 visitors"
+        table
+            thead
+                tr
+                    th "Task" with scope "col"
+                    th "Marteko" with scope "col"
+                    th ".NET" with scope "col"
+            tbody
+                tr
+                    th "One word" with scope "row"
+                    td "1,509,857"
+                    td "496,138"
+                tr
+                    th "100 items as JSON" with scope "row"
+                    td "565,915"
+                    td "235,650"
+                tr
+                    th "Receive and check JSON" with scope "row"
+                    td "1,250,067"
+                    td "388,708"
+                tr
+                    th "Read from the database" with scope "row"
+                    td "1,051,923"
+                    td "71,142"
+                tr
+                    th "Store in the database" with scope "row"
+                    td "12,652"
+                    td "9,160"
+                tr
+                    th "Ask another server" with scope "row"
+                    td "457,662"
+                    td "196,412"

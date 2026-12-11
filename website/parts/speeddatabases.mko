@@ -1,0 +1,17 @@
+part SpeedDatabases
+show
+    section with class "speed-panel speed-database-panel"
+        heading "Database backends"
+        paragraph "December 11 Big Bench · local databases on Windows 11 and Ubuntu 24.04 WSL2. Each chart shows Marteko's geometric-mean throughput across five database tasks at each visitor level: one-row read, 20-row read, insert, bulk update and delete. .NET is normalized to 100."
+        paragraph "These are paired local runs on one computer, not Azure. MartekoDB compares against .NET with SQLite; it is not the same database engine."
+        div with class "speed-backend-grid"
+            use SpeedDatabase with title "SQLite", detail "Marteko and .NET 10 with Entity Framework Core, both using SQLite.", group "database-sqlite"
+            use SpeedDatabase with title "PostgreSQL", detail "Marteko and .NET 10 with Entity Framework Core, both using PostgreSQL 17.", group "database-postgres"
+            use SpeedDatabase with title "SQL Server", detail "Marteko and .NET 10 with Entity Framework Core, both using SQL Server 2022 Developer.", group "database-sql-server"
+            use SpeedDatabase with title "MongoDB", detail "Marteko and .NET 10 with MongoDB.Driver, both using MongoDB 9.0. The updated Marteko bulk-write measurements are included.", group "database-mongodb"
+            use SpeedDatabase with title "MartekoDB in the app", detail "MartekoDB's local database compared with .NET using SQLite. Linux results are omitted because that .NET baseline logged temporary SQLite/EF Core locking errors.", group "database-martekodb"
+            use SpeedDatabase with title "MartekoDB as a server", detail "Marteko using a separate MartekoDB server, compared with .NET using SQLite. This compares the full application paths, not the same database engine.", group "database-martekodb-server"
+        paragraph "Each point summarizes the five database tasks with equal weight. Scores above 100 mean Marteko had higher throughput; scores below 100 mean .NET was faster. See every measurement and round in the full Big Bench data."
+        link "Download Big Bench CSV" with href "https://github.com/aspirebrian-lab/marteko/blob/main/benchmarks/results-big-bench.csv", class "next"
+        link "December 11 Big Bench report" with href "https://github.com/aspirebrian-lab/marteko/blob/main/benchmarks/reports/big-bench-2026-12-11.md"
+        link "How it was measured" with href "https://github.com/aspirebrian-lab/marteko/blob/main/benchmarks/README.md", class "next"

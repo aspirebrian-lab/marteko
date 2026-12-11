@@ -1,0 +1,6 @@
+part SpeedDatabase with Text title, Text detail, Text group
+show
+    section with class "speed-panel speed-backend-panel"
+        subheading title
+        paragraph detail
+        use SpeedCharts with group group
