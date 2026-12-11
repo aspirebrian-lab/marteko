@@ -163,12 +163,12 @@
   .mk-chart-series-3 { --mk-series: light-dark(#7d3996, #df9cf5); }
   .mk-chart-series-4 { --mk-series: light-dark(#876000, #eac75c); }
   .mk-chart-series-5 { --mk-series: light-dark(#9e275e, #f8a0cc); }
-  .mk-chart-series { fill: var(--mk-series); }
   .mk-chart-area { stroke: none !important; fill-opacity: 1; }
-  path.mk-chart-series, line.mk-chart-series {
+  path.mk-chart-series:not(.mk-chart-area), line.mk-chart-series {
     fill: none; stroke: var(--mk-series); stroke-width: 2; stroke-linejoin: round; vector-effect: non-scaling-stroke;
   }
   path.mk-chart-series:not(.mk-chart-area) { stroke-width: 2.6; stroke-linecap: round; }
+  .mk-chart-plot circle.mk-chart-series { fill: var(--mk-series); }
   .mk-chart-plot circle { opacity: 0.62; transition: opacity var(--mk-fast) var(--mk-ease); }
   .mk-chart-plot:hover circle, .mk-chart-plot:focus circle { opacity: 1; }
   .mk-chart-bar { stroke: rgba(255,255,255,0.12); stroke-width: 0.7; transition: filter var(--mk-fast) var(--mk-ease), opacity var(--mk-fast) var(--mk-ease); }
