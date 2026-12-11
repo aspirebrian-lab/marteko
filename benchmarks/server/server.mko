@@ -62,8 +62,31 @@ type NewNote
     Number shelf
     Text text
 
+type MatchOrder
+    Id id
+    Number customerNumber
+
+type MatchCustomer
+    Id id
+    Number customerNumber
+    Number regionNumber
+    Text name
+
+type MatchRegion
+    Id id
+    Number regionNumber
+    Text label
+
+type MatchResult
+    Id orderId
+    Text customerName
+    Text regionLabel
+
 database BenchData
     List of Note notes
+    List of MatchOrder matchOrders
+    List of MatchCustomer matchCustomers
+    List of MatchRegion matchRegions
 
 // 10,000 read notes, plus three rows for each fresh bulk-query batch.
 answer post "/fill"
@@ -75,6 +98,25 @@ uses: BenchData
         Number batch_shelf = group + 1000
         repeat 3 times with Number n
             add new Note with shelf batch_shelf, text "candidate {n}" to notes
+    repeat 100 times with Number regionNumber
+        add new MatchRegion with regionNumber regionNumber, label "region {regionNumber}" to matchRegions
+        repeat 100 times with Number suffix
+            Number customerNumber = regionNumber * 100 - 100 + suffix
+            add new MatchCustomer with customerNumber customerNumber, regionNumber regionNumber, name "customer {customerNumber}" to matchCustomers
+    repeat 500 times with Number copy
+        add new MatchOrder with customerNumber 5000 to matchOrders
+
+// Looks up 500 orders, then follows two indexed match steps. The other server
+// runs the equivalent two-join query over the same fixture.
+answer load "/db-match"
+uses: BenchData
+returns: List of MatchResult
+    List of MatchResult found =
+        from matchOrders as order
+        match matchCustomers as customer where customerNumber of customer is customerNumber of order
+        match matchRegions as region where regionNumber of region is regionNumber of customer
+        select new MatchResult with orderId id of order, customerName name of customer, regionLabel label of region
+    return found
 
 // Every batch id is used once. That keeps deletes real during measurement.
 answer post "/db-set/{wanted}"

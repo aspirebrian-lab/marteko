@@ -103,8 +103,34 @@ app.MapPost("/fill", async (BenchData db) =>
         from partition in Enumerable.Range(1_001, 27_000)
         from n in Enumerable.Range(1, 3)
         select new Note { Shelf = partition, Text = $"candidate {n}" });
+    db.MatchRegions.AddRange(Enumerable.Range(1, 100)
+        .Select(regionNumber => new MatchRegion { Id = regionNumber, RegionNumber = regionNumber, Label = $"region {regionNumber}" }));
+    db.MatchCustomers.AddRange(from regionNumber in Enumerable.Range(1, 100)
+                               from suffix in Enumerable.Range(1, 100)
+                               let customerNumber = (regionNumber - 1) * 100 + suffix
+                               select new MatchCustomer
+                               {
+                                   Id = customerNumber,
+                                   CustomerNumber = customerNumber,
+                                   RegionNumber = regionNumber,
+                                   Name = $"customer {customerNumber}"
+                               });
+    db.MatchOrders.AddRange(from _ in Enumerable.Range(1, 500)
+                            select new MatchOrder { CustomerNumber = 5000 });
     await db.SaveChangesAsync();
     return TypedResults.NoContent();
+});
+
+app.MapGet("/db-match", async (BenchData db) =>
+{
+    var found = await (from order in db.MatchOrders.AsNoTracking()
+                       where order.CustomerNumber == 5000
+                       join customer in db.MatchCustomers.AsNoTracking()
+                           on order.CustomerNumber equals customer.CustomerNumber
+                       join region in db.MatchRegions.AsNoTracking()
+                           on customer.RegionNumber equals region.RegionNumber
+                       select new MatchResult(order.Id, customer.Name, region.Label)).ToListAsync();
+    return TypedResults.Ok(found);
 });
 
 app.MapPost("/db-set/{wanted}", async Task<IResult> (long wanted, BenchData db) =>
@@ -164,11 +190,37 @@ class Note
     public required string Text { get; set; }
 }
 
+class MatchOrder
+{
+    public long Id { get; set; }
+    public int CustomerNumber { get; set; }
+}
+
+class MatchCustomer
+{
+    public long Id { get; set; }
+    public int CustomerNumber { get; set; }
+    public int RegionNumber { get; set; }
+    public required string Name { get; set; }
+}
+
+class MatchRegion
+{
+    public long Id { get; set; }
+    public int RegionNumber { get; set; }
+    public required string Label { get; set; }
+}
+
+record MatchResult(long OrderId, string CustomerName, string RegionLabel);
+
 record NewNote(long Shelf, string Text);
 
 class BenchData(DbContextOptions<BenchData> options) : DbContext(options)
 {
     public DbSet<Note> Notes => Set<Note>();
+    public DbSet<MatchOrder> MatchOrders => Set<MatchOrder>();
+    public DbSet<MatchCustomer> MatchCustomers => Set<MatchCustomer>();
+    public DbSet<MatchRegion> MatchRegions => Set<MatchRegion>();
 
     public static readonly Func<BenchData, long, Task<Note?>> One = EF.CompileAsyncQuery(
         (BenchData db, long id) => db.Notes.AsNoTracking().FirstOrDefault(n => n.Id == id));
@@ -177,8 +229,13 @@ class BenchData(DbContextOptions<BenchData> options) : DbContext(options)
         (BenchData db, long shelf) =>
             db.Notes.AsNoTracking().Where(n => n.Shelf == shelf).OrderByDescending(n => n.Id).Take(20));
 
-    protected override void OnModelCreating(ModelBuilder model) =>
+    protected override void OnModelCreating(ModelBuilder model)
+    {
         model.Entity<Note>().HasIndex(n => n.Shelf);
+        model.Entity<MatchCustomer>().HasIndex(n => n.CustomerNumber);
+        model.Entity<MatchCustomer>().HasIndex(n => n.RegionNumber);
+        model.Entity<MatchRegion>().HasIndex(n => n.RegionNumber);
+    }
 }
 
 // Like Marteko: after a power cut the last changes can be gone. Connections are used
@@ -218,6 +275,8 @@ record Problem(string Error);
 [JsonSerializable(typeof(List<Item>))]
 [JsonSerializable(typeof(NewItem))]
 [JsonSerializable(typeof(Problem))]
+[JsonSerializable(typeof(MatchResult))]
+[JsonSerializable(typeof(List<MatchResult>))]
 [JsonSerializable(typeof(Note))]
 [JsonSerializable(typeof(List<Note>))]
 [JsonSerializable(typeof(NewNote))]

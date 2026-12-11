@@ -39,7 +39,7 @@ fn quick() -> bool {
     std::env::var_os("QUICK").is_some()
 }
 
-const TASKS: [(&str, &str, &str, &str); 12] = [
+const TASKS: [(&str, &str, &str, &str); 13] = [
     ("hello", "GET", "/hello", ""),
     ("log", "GET", "/log/3", ""),
     ("one item", "GET", "/items/50", ""),
@@ -47,6 +47,7 @@ const TASKS: [(&str, &str, &str, &str); 12] = [
     ("send", "POST", "/items", r#"{"name":"pen","price":2.5}"#),
     ("db one", "GET", "/notes/5000", ""),
     ("db 20", "GET", "/shelves/7", ""),
+    ("db match chain", "GET", "/db-match", ""),
     ("db store", "POST", "/notes", r#"{"shelf":0,"text":"a new note"}"#),
     ("db set below", "POST", "/db-set/{wanted}", ""),
     ("db remove below", "POST", "/db-remove/{wanted}", ""),
@@ -138,7 +139,7 @@ fn run() -> Result<(), String> {
         if status != 204 {
             return Err(format!("{} does not fill its database: {body}", s.name));
         }
-        println!("  {:<6} stores 91,000 notes in {:.0} ms", s.name, ms(begin.elapsed()));
+        println!("  {:<6} loads the benchmark fixture in {:.0} ms", s.name, ms(begin.elapsed()));
     }
     if let Some(place) = &place {
         for name in DATABASES {
