@@ -26,9 +26,9 @@ impl NewValue {
 }
 
 impl Compiler {
-    pub(super) fn change_all(&mut self, list: &Expr, wheres: &[Expr], sets: &[(String, Token, Expr)], pad: &str) -> Result<String, Error> {
+    pub(super) fn change_all(&mut self, list: &Expr, wheres: &[Expr], sets: &[(String, Token, Expr)], tok: &Token, pad: &str) -> Result<String, Error> {
         self.check_change(list)?;
-        if let Some(code) = self.stored_change_all(list, wheres, sets, pad) {
+        if let Some(code) = self.stored_change_all(list, wheres, sets, tok, pad) {
             return code;
         }
         let (source, item) = self.list_of(list, "`from`")?;

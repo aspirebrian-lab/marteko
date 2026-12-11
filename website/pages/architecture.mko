@@ -8,7 +8,7 @@ show
         article
             title "Project boundaries"
             paragraph "Declare which projects can use each other. Marteko checks the rules when you compile and in VS Code when the editor uses a compiler that supports architecture.mko." with class "lead"
-            paragraph "Available in builds from source."
+            paragraph "Included in Marteko 0.2.0."
             heading "Start with Clean Architecture"
             paragraph "Add architecture.mko beside Marteko.toml. In Marteko.toml, set start to startup/app.mko. Put your source files in the declared project folders. Each folder belongs to the same Marteko app and its top-level declarations share one namespace."
             section

@@ -73,6 +73,7 @@ enum Turn {
 struct Known {
     question: *const Question,
     own_id: bool,
+    returns_id: bool,
     turn: Turn,
     sql: Vec<u8>,
     kinds: Vec<ColumnKind>,
@@ -364,12 +365,14 @@ impl Connection {
     }
 
     /// Where the question is in `known`.
-    fn know(&mut self, q: &'static Question, own_id: bool) -> usize {
-        let same = |k: &Known| std::ptr::eq(k.question, q) && k.own_id == own_id && k.turn == self.turn;
+    fn know(&mut self, q: &'static Question, own_id: bool, returns_id: bool) -> usize {
+        let same = |k: &Known| {
+            std::ptr::eq(k.question, q) && k.own_id == own_id && k.returns_id == returns_id && k.turn == self.turn
+        };
         if let Some(at) = self.known.iter().position(same) {
             return at;
         }
-        let mut words = Dialect::SqlServer.words(q, own_id);
+        let mut words = if returns_id { Dialect::SqlServer.words(q, own_id) } else { Dialect::SqlServer.words_without_id(q) };
         let reads = q.reads();
         if self.turn != Turn::None {
             if reads {
@@ -393,15 +396,19 @@ impl Connection {
             words.text.insert_str(0, "SET TRANSACTION ISOLATION LEVEL SNAPSHOT; ");
         }
         let (sql, turn) = (wide(&words.text), self.turn);
-        self.known.push(Known { question: q, own_id, turn, sql, kinds: words.kinds });
+        self.known.push(Known { question: q, own_id, returns_id, turn, sql, kinds: words.kinds });
         self.known.len() - 1
     }
 
     fn add_question(&mut self, q: &'static Question, own_id: bool, values: &[Value]) -> Done<()> {
+        self.add_question_as(q, own_id, true, values)
+    }
+
+    fn add_question_as(&mut self, q: &'static Question, own_id: bool, returns_id: bool, values: &[Value]) -> Done<()> {
         if values.iter().any(|v| matches!(v, Value::Real(n) if n.is_infinite())) {
             return Err("SQL Server cannot keep a Decimal that has no end".to_string().into());
         }
-        let at = self.know(q, own_id);
+        let at = self.know(q, own_id, returns_id);
         let sql = std::mem::take(&mut self.known[at].sql);
         self.add_call(&sql);
         self.known[at].sql = sql;
@@ -607,6 +614,15 @@ impl Connection {
         added.map(|()| id)
     }
 
+    /// Queue an auto-id insert when the caller discards the generated id.
+    pub fn add_without_id(&mut self, q: &'static Question, values: &[Value]) -> Done<()> {
+        if !matches!(values.first(), Some(Value::Null)) {
+            return self.add(q, values).map(drop);
+        }
+        self.add_question_as(q, false, false, values)?;
+        if self.owed >= MAX_OWED || self.out.len() >= MAX_WAITING { self.settle(|_| {}) } else { Ok(()) }
+    }
+
     /// See `Link::add_last`.
     pub fn add_last(&mut self, q: &'static Question, values: &[Value]) -> Done<i64> {
         let own_id = !matches!(values[0], Value::Null);
@@ -633,6 +649,20 @@ impl Connection {
     pub fn change(&mut self, q: &'static Question, values: &[Value]) -> Done<()> {
         self.add_question(q, true, values)?;
         if self.owed >= MAX_OWED || self.out.len() >= MAX_WAITING { self.settle(|_| {}) } else { Ok(()) }
+    }
+
+    /// A sole atomic statement needs no surrounding transaction or turn lock.
+    pub fn change_last(&mut self, q: &'static Question, values: &[Value]) -> Done<bool> {
+        let single = self.owed == 1 && self.unit == [0; 8] && self.turn == Turn::Shared;
+        if !single {
+            return Ok(false);
+        }
+        self.out.clear(); // Drop the still-unsent BEGIN and application lock.
+        self.owed = 0;
+        self.turn = Turn::Single;
+        self.add_question(q, true, values)?;
+        self.turn = Turn::None;
+        self.settle(|_| {}).map(|()| true)
     }
 
     pub fn run_once(&mut self, sql: &str, mut row: impl FnMut(&Row)) -> Done<()> {

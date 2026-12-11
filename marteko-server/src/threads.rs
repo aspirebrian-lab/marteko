@@ -103,7 +103,14 @@ fn connection_io(stream: &mut (impl Read + Write), peer: IpAddr, https: bool, re
         Response::too_busy().write(&mut out, false, false);
         return stream.write_all(&out);
     }
-    let mut arriving = if https { Arriving::from_https(peer) } else { Arriving::from(peer) };
+    let mut arriving = if https {
+        #[cfg(feature = "server-tls")]
+        { Arriving::from_https(peer) }
+        #[cfg(not(feature = "server-tls"))]
+        { Arriving::from(peer) }
+    } else {
+        Arriving::from(peer)
+    };
     loop {
         let step = arriving.next();
         if matches!(step, Step::More) {

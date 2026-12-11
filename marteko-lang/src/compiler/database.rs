@@ -675,6 +675,41 @@ pub(super) struct LastAdd {
     pub returns: Option<String>,
 }
 
+/// A direct database change that may run as one atomic statement.
+pub(super) struct LastChange {
+    pub at: (usize, usize),
+    /// A returned local value must not be a database list.
+    pub returns: Option<String>,
+}
+
+pub(super) fn last_change(f: &Function) -> Option<LastChange> {
+    if !f.name.starts_with("__answer") {
+        return None;
+    }
+    let (change, returns) = match &f.body[..] {
+        [.., change, Stmt::Return { value: None, .. }] => (change, None),
+        [.., change, Stmt::Return { value: Some(value), .. }] => {
+            let mut value = value;
+            while let ExprKind::Field(of, _) = &value.kind {
+                value = of;
+            }
+            let returns = match &value.kind {
+                ExprKind::Text(parts) if parts.iter().all(|part| matches!(part, TextPart::Lit(_))) => None,
+                ExprKind::Number(_) | ExprKind::Decimal(_) | ExprKind::Bool(_) => None,
+                ExprKind::Name(name) => Some(name.clone()),
+                _ => return None,
+            };
+            (change, returns)
+        }
+        [.., change] => (change, None),
+        [] => return None,
+    };
+    match change {
+        Stmt::ChangeAll { tok, .. } => Some(LastChange { at: (tok.line, tok.col), returns }),
+        _ => None,
+    }
+}
+
 pub(super) fn last_add(f: &Function) -> Option<LastAdd> {
     // Only an answer: around an action there can be more.
     if !f.name.starts_with("__answer") {

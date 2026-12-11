@@ -327,8 +327,23 @@ impl Elsewhere {
             let server = before.rsplit_once('/').filter(|(s, _)| !s.ends_with('/')).map_or(before, |(s, _)| s);
             return format!("{server}/{database}{}{query}", if query.is_empty() { "" } else { "?" });
         }
+        if self.kind == "postgres" && self.address.contains("://") {
+            let (base, query) = self.address.split_once('?').unwrap_or((&self.address, ""));
+            let query = query.split('&').filter(|part| {
+                let key = part.split('=').next().unwrap_or("").to_ascii_lowercase().replace("%20", "");
+                !matches!(key.as_str(), "maxpoolsize" | "maximumpoolsize" | "maximum pool size")
+            }).collect::<Vec<_>>();
+            let suffix = if query.is_empty() { "".into() } else { format!("&{}", query.join("&")) };
+            let server = base.rsplit_once('/').filter(|(server, _)| server.contains("://")).map_or(base, |(server, _)| server);
+            return format!("{server}/{database}?maxpoolsize=100{suffix}");
+        }
         let parts = self.address.split(';').filter(|p| !p.trim().to_ascii_lowercase().starts_with("database"));
-        parts.chain([format!("Database={database}").as_str()]).collect::<Vec<_>>().join(";")
+        let parts = parts.filter(|p| {
+            let key = p.split('=').next().unwrap_or("").trim().to_ascii_lowercase().replace([' ', '_'], "");
+            !matches!(key.as_str(), "maxpoolsize" | "maximumpoolsize")
+        });
+        let pool = if self.kind == "postgres" { "Maximum Pool Size=100" } else { "Max Pool Size=100" };
+        parts.chain([format!("Database={database}").as_str(), pool]).collect::<Vec<_>>().join(";")
     }
 
     /// For .NET.

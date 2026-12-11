@@ -182,6 +182,17 @@ impl Link {
         each!(self, c => Ok(c.add(q, values)?))
     }
 
+    /// Add an item whose generated id is unused. Remote SQL drivers can queue these writes.
+    pub fn add_without_id(&mut self, q: &'static Question, values: &[Value]) -> Done<()> {
+        match self {
+            #[cfg(feature = "postgres")]
+            Link::Postgres(c) => c.add_without_id(q, values),
+            #[cfg(feature = "sqlserver")]
+            Link::SqlServer(c) => c.add_without_id(q, values),
+            _ => self.add(q, values).map(drop),
+        }
+    }
+
     /// A new item, and then the unit is done: that goes there and back once.
     #[cfg(feature = "far")]
     pub fn add_last(&mut self, q: &'static Question, values: &[Value]) -> Done<i64> {
@@ -208,6 +219,22 @@ impl Link {
     /// more to send. When it goes wrong, the next one hears it, or `commit`.
     pub fn change(&mut self, q: &'static Question, values: &[Value]) -> Done<()> {
         each!(self, c => Ok(c.change(q, values)?))
+    }
+
+    /// Runs one final database change without the wider unit lock when it is safe.
+    /// Returns false when this connection cannot safely take that path.
+    pub fn change_last(&mut self, q: &'static Question, values: &[Value]) -> Done<bool> {
+        #[cfg(not(any(feature = "postgres", feature = "sqlserver", feature = "mongodb")))]
+        let _ = (q, values);
+        match self {
+            #[cfg(feature = "postgres")]
+            Link::Postgres(c) => c.change_last(q, values),
+            #[cfg(feature = "sqlserver")]
+            Link::SqlServer(c) => c.change_last(q, values),
+            #[cfg(feature = "mongodb")]
+            Link::MongoDb(c) => c.change_last(q, values),
+            _ => Ok(false),
+        }
     }
 
     /// For other SQL, which runs once. Not for what comes from a visitor.

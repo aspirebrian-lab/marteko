@@ -146,7 +146,7 @@ show
             paragraph "Marteko checks the event name and its value type. Each use can have its own handler, or leave the handler out."
             heading "Render OpenUI responses" with id "openui"
             use OpenUiDemo
-            paragraph "This feature is available in builds from source."
+            paragraph "Included in Marteko 0.2.0. The sample chat uses fixed fake responses and does not require an AI service."
             paragraph "The openui view renders a completed OpenUI Lang response using the parts you list after with. Component names match part names and arguments follow the order of the part inputs."
             section with class "files"
                 code with file "home.mko"

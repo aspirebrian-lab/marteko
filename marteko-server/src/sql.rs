@@ -40,6 +40,7 @@ struct Writer<'a> {
     dialect: Dialect,
     table: &'a Table,
     kinds: Vec<ColumnKind>,
+    returns_id: bool,
 }
 
 impl Dialect {
@@ -116,7 +117,17 @@ impl Dialect {
 
     /// `own_id`: the id of a new item is not null. Only for [`What::Add`].
     pub fn words(self, q: &Question, own_id: bool) -> Words {
-        let mut w = Writer { dialect: self, table: q.table, kinds: Vec::new() };
+        self.write(q, own_id, true)
+    }
+
+    /// An insert whose generated id is not used by the program.
+    #[cfg(any(feature = "postgres", feature = "sqlserver"))]
+    pub fn words_without_id(self, q: &Question) -> Words {
+        self.write(q, false, false)
+    }
+
+    fn write(self, q: &Question, own_id: bool, returns_id: bool) -> Words {
+        let mut w = Writer { dialect: self, table: q.table, kinds: Vec::new(), returns_id };
         let text = w.question(q, own_id);
         Words { text, kinds: w.kinds }
     }
@@ -221,11 +232,12 @@ impl Writer<'_> {
         let (columns, values) = (join(|f| &f.0), join(|f| &f.1));
         match self.dialect {
             Sqlite => format!("INSERT INTO {table} ({columns}) VALUES ({values})"),
-            Postgres if columns.is_empty() => format!("INSERT INTO {table} DEFAULT VALUES RETURNING \"id\""),
-            Postgres => format!("INSERT INTO {table} ({columns}) VALUES ({values}) RETURNING \"id\""),
-            SqlServer if columns.is_empty() => format!("INSERT INTO {table} OUTPUT INSERTED.[id] DEFAULT VALUES"),
+            Postgres if columns.is_empty() => format!("INSERT INTO {table} DEFAULT VALUES{}", if self.returns_id { " RETURNING \"id\"" } else { "" }),
+            Postgres => format!("INSERT INTO {table} ({columns}) VALUES ({values}){}", if self.returns_id { " RETURNING \"id\"" } else { "" }),
+            SqlServer if columns.is_empty() => format!("INSERT INTO {table}{} DEFAULT VALUES", if self.returns_id { " OUTPUT INSERTED.[id]" } else { "" }),
             SqlServer => {
-                let insert = format!("INSERT INTO {table} ({columns}) OUTPUT INSERTED.[id] VALUES ({values})");
+                let output = if self.returns_id { " OUTPUT INSERTED.[id]" } else { "" };
+                let insert = format!("INSERT INTO {table} ({columns}){output} VALUES ({values})");
                 if own_id {
                     format!("SET IDENTITY_INSERT {table} ON; {insert}; SET IDENTITY_INSERT {table} OFF")
                 } else {

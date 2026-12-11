@@ -326,6 +326,13 @@ fn by_id(q: &Question) -> bool {
     })
 }
 
+/// Do these changes change which rows a query can find? The compiler puts every searched
+/// field in an index; changing some other field does not need the collection-wide turn.
+fn changes_search(q: &Question) -> bool {
+    matches!(q.what, What::Remove | What::RemoveAll)
+        || q.set.iter().any(|set| q.table.indexes.iter().any(|index| index.contains(set)))
+}
+
 /// What asks for something without changing it.
 fn reading(q: &Question, values: &[Value]) -> Doc {
     let name = q.table.name;
@@ -811,11 +818,9 @@ impl Connection {
             self.return_ids(&database);
         }
         if end && !self.steps.is_empty() {
-            // After the first one, others see it and can go on. The second one only waits
-            // until it is stored on the disk of most servers.
-            for safety in [quickly, safely] {
-                self.say_in_unit("admin", safety(Doc::new().whole("commitTransaction", 1)), &[], false);
-            }
+            // Commit once with majority durability. Sending a w:1 commit first and then
+            // repeating it with majority adds a network round trip to every unit.
+            self.say_in_unit("admin", safely(Doc::new().whole("commitTransaction", 1)), &[], false);
             self.ends = true;
         }
         if self.owed > 0 {
@@ -875,9 +880,9 @@ impl Connection {
     }
 
     /// A change in a list. It can wait until there is more to send.
-    fn change_step(&mut self, step: Step, table: &'static Table) -> Done<()> {
-        if table.searched {
-            self.take_list(table.name);
+    fn change_step(&mut self, step: Step, list: &'static str, needs_turn: bool) -> Done<()> {
+        if needs_turn {
+            self.take_list(list);
         }
         let start = self.saves.last().copied().unwrap_or(0).max(self.done);
         let together = match self.steps.get_mut(start..).and_then(<[Step]>::last_mut) {
@@ -1120,7 +1125,7 @@ impl Connection {
             self.call(safely(step.what), &step.items)?;
             return Ok(id);
         }
-        self.change_step(step, q.table)?;
+        self.change_step(step, q.table.name, q.table.searched)?;
         // Maybe there is one with that id.
         if own {
             self.settle(false)?;
@@ -1143,7 +1148,7 @@ impl Connection {
             self.leave();
             return Ok(id);
         }
-        self.change_step(step, q.table)?;
+        self.change_step(step, q.table.name, q.table.searched)?;
         self.commit()?;
         Ok(id)
     }
@@ -1156,11 +1161,9 @@ impl Connection {
         let looks = many && !by_id(q);
         if self.turn.is_some() {
             let step = Step::new(changing(q, values));
-            if looks {
-                self.take_list(q.table.name);
-            }
+            let needs_turn = q.table.searched && changes_search(q);
             if in_list {
-                return self.change_step(step, q.table);
+                return self.change_step(step, q.table.name, needs_turn);
             }
             self.steps.push(step);
             return Ok(());
@@ -1169,6 +1172,21 @@ impl Connection {
             return self.in_own_unit(|c| c.change(q, values));
         }
         self.call(safely(changing(q, values)), &[]).map(drop)
+    }
+
+    /// One final change needs its Mongo transaction, but not the wider list turn. The
+    /// compiler only uses this when the whole unit is one database change.
+    pub fn change_last(&mut self, q: &'static Question, values: &[Value]) -> Done<bool> {
+        let single = self.turn.as_ref().is_some_and(|turn| !turn.alone)
+            && self.steps.is_empty()
+            && self.done == 0
+            && self.owed == 0
+            && self.list_turn.is_none();
+        if !single {
+            return Ok(false);
+        }
+        self.steps.push(Step::new(changing(q, values)));
+        self.commit().map(|()| true)
     }
 
     // ------------------------------------------------------------------

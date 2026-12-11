@@ -34,9 +34,31 @@
 <text x="283" y="132.1" fill="#191919">9.4</text>
 <text x="340" y="98" font-size="13" font-weight="600" fill="#191919">99% wait less: another server (ms)</text>
 <path d="M372 294.0H594" stroke="#e6e6e6"/><text x="364" y="298.0" text-anchor="end" fill="#666666">0</text>
-<path d="M372 118.0H594" stroke="#e6e6e6"/><text x="364" y="122.0" text-anchor="end" fill="#666666">0.0</text>
-<polyline points="" fill="none" stroke="#257de0" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
-<polyline points="" fill="none" stroke="#f47230" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M372 235.3H594" stroke="#e6e6e6"/><text x="364" y="239.3" text-anchor="end" fill="#666666">10</text>
+<path d="M372 176.7H594" stroke="#e6e6e6"/><text x="364" y="180.7" text-anchor="end" fill="#666666">20</text>
+<path d="M372 118.0H594" stroke="#e6e6e6"/><text x="364" y="122.0" text-anchor="end" fill="#666666">30</text>
+<text x="372.0" y="312" text-anchor="middle" fill="#666666">1</text>
+<text x="421.3" y="312" text-anchor="middle" fill="#666666">4</text>
+<text x="470.7" y="312" text-anchor="middle" fill="#666666">16</text>
+<text x="520.0" y="312" text-anchor="middle" fill="#666666">64</text>
+<text x="569.3" y="312" text-anchor="middle" fill="#666666">256</text>
+<text x="594.0" y="312" text-anchor="middle" fill="#666666">512</text>
+<polyline points="372.0,293.0 421.3,293.0 470.7,292.5 520.0,286.8 569.3,258.6 594.0,210.0" fill="none" stroke="#257de0" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="372.0" cy="293.0" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>Marteko, 1 visitors: 0.2</title></circle>
+<circle cx="421.3" cy="293.0" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>Marteko, 4 visitors: 0.2</title></circle>
+<circle cx="470.7" cy="292.5" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>Marteko, 16 visitors: 0.3</title></circle>
+<circle cx="520.0" cy="286.8" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>Marteko, 64 visitors: 1.2</title></circle>
+<circle cx="569.3" cy="258.6" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>Marteko, 256 visitors: 6.0</title></circle>
+<circle cx="594.0" cy="210.0" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>Marteko, 512 visitors: 14</title></circle>
+<polyline points="372.0,292.4 421.3,292.8 470.7,290.2 520.0,281.7 569.3,228.4 594.0,137.4" fill="none" stroke="#f47230" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="372.0" cy="292.4" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>.NET, 1 visitors: 0.3</title></circle>
+<circle cx="421.3" cy="292.8" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>.NET, 4 visitors: 0.2</title></circle>
+<circle cx="470.7" cy="290.2" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>.NET, 16 visitors: 0.6</title></circle>
+<circle cx="520.0" cy="281.7" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>.NET, 64 visitors: 2.1</title></circle>
+<circle cx="569.3" cy="228.4" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>.NET, 256 visitors: 11</title></circle>
+<circle cx="594.0" cy="137.4" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>.NET, 512 visitors: 27</title></circle>
+<text x="603" y="214.0" fill="#191919">14</text>
+<text x="603" y="141.4" fill="#191919">27</text>
 <text x="660" y="98" font-size="13" font-weight="600" fill="#191919">Memory of the server (MB)</text>
 <path d="M692 294.0H914" stroke="#e6e6e6"/><text x="684" y="298.0" text-anchor="end" fill="#666666">0</text>
 <path d="M692 235.3H914" stroke="#e6e6e6"/><text x="684" y="239.3" text-anchor="end" fill="#666666">100</text>

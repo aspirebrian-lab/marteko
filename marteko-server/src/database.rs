@@ -682,6 +682,20 @@ impl Database {
         *item.id() = id as u64;
     }
 
+    /// Stores an item whose generated id is not used by the program. Remote SQL writes can
+    /// wait in the current unit and travel together, instead of waiting for every id.
+    #[doc(hidden)]
+    pub fn add_without_id<T: Stored>(&self, q: &'static Question, item: &T) {
+        let _span = trace::database(self.0.dialect, q);
+        let values = new_values(item);
+        let can_queue = NOW.with_borrow(Option::is_some)
+            && matches!(self.0.dialect, Dialect::Postgres | Dialect::SqlServer)
+            && matches!(values.first(), Some(Value::Null));
+        self.with(true, |c| {
+            if can_queue { c.add_without_id(q, &values) } else { c.add(q, &values).map(drop) }
+        });
+    }
+
     /// The same, when the answer does nothing after it that can go wrong or that needs the
     /// database. So it can be stored at once.
     pub fn add_last<T: Stored>(&self, q: &'static Question, item: &mut T) {
@@ -711,6 +725,31 @@ impl Database {
         assert!(!q.scale, "use try_scale_decimal for a computed update");
         let _span = trace::database(self.0.dialect, q);
         self.with(true, |c| c.change(q, values));
+    }
+
+    /// One final database change can skip the wider list turn when its backend can keep the
+    /// statement atomic on its own. Other connections keep the regular unit transaction.
+    #[doc(hidden)]
+    pub fn change_last(&self, q: &'static Question, values: &[Value]) {
+        assert!(!q.scale, "use try_scale_decimal for a computed update");
+        let _span = trace::database(self.0.dialect, q);
+        if NOW.with_borrow(|now| now.as_ref().is_none_or(|now| now.depth != 0))
+            || !matches!(self.0.dialect, Dialect::Postgres | Dialect::SqlServer | Dialect::MongoDb)
+        {
+            return self.change(q, values);
+        }
+        let changed = with_now(|now| {
+            self.begun(now).and_then(|link| {
+                link.change_last(q, values).and_then(|fast| {
+                    if fast { Ok(true) } else { link.change(q, values).map(|()| false) }
+                })
+            })
+        });
+        match changed {
+            Ok(true) => self.release(),
+            Ok(false) => (),
+            Err(trouble) => self.give_up(trouble),
+        }
     }
 
     #[doc(hidden)]

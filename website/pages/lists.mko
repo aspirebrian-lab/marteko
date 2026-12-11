@@ -67,7 +67,7 @@ show
                     select "{customer} in {month}: {sum of price}"
                 for each Text total in totals
                     print total
-            paragraph "Available in builds from source. For stored lists, the database groups the rows itself."
+            paragraph "Included in Marteko 0.2.0. For stored lists, the database groups the rows itself."
             heading "Match lists" with id "match"
             paragraph "Give each side a name and say what makes two items match. Each matching pair produces one result, in list order."
             code
@@ -139,6 +139,6 @@ show
                         print "No scores yet"
                         stop
                 print averageScore
-            paragraph "Highest and lowest preserve the numeric type. Average gives a Decimal. All three give nothing for an empty list. For database queries, the database finds the highest and lowest Number itself when it can; average still runs in Marteko. Available in builds from source."
+            paragraph "Highest and lowest preserve the numeric type. Average gives a Decimal. All three give nothing for an empty list. For database queries, the database finds the highest and lowest Number itself when it can; average still runs in Marteko. Included in Marteko 0.2.0."
             link "Next: types and choices" to Types with class "next"
     use Foot

@@ -556,7 +556,8 @@ impl Compiler {
     ) -> Option<Result<String, Error>> {
         let (list, item) = self.stored_list(list)?;
         let ty = Type::Named(item.clone(), Vec::new());
-        let add = if self.is_last_add(tok) { "add_last" } else { "add" };
+        let last = self.is_last_add(tok);
+        let add = if last { "add_last" } else { "add" };
         let q = self.question("Add", &list, "");
         let mut out = String::new();
         for new in items {
@@ -566,9 +567,8 @@ impl Compiler {
             };
             let line = match self.own_name(new, &ty) {
                 Some(path) => format!("self.{DATA}.{add}({q}, &mut {path});"),
-                None => format!(
-                    "{{ let mut __new: {item} = {code}; self.{DATA}.{add}({q}, &mut __new); }}"
-                ),
+                None if last => format!("{{ let mut __new: {item} = {code}; self.{DATA}.add_last({q}, &mut __new); }}"),
+                None => format!("{{ let __new: {item} = {code}; self.{DATA}.add_without_id({q}, &__new); }}"),
             };
             writeln!(out, "{pad}{line}").unwrap();
         }
@@ -633,13 +633,14 @@ impl Compiler {
         list: &Expr,
         wheres: &[Expr],
         sets: &[(String, Token, Expr)],
+        tok: &Token,
         pad: &str,
     ) -> Option<Result<String, Error>> {
         let (list, item) = self.stored_list(list)?;
-        Some(self.change_stored(&list, &item, wheres, sets, pad))
+        Some(self.change_stored(&list, &item, wheres, sets, tok, pad))
     }
 
-    fn change_stored(&mut self, list: &str, item: &str, wheres: &[Expr], sets: &[(String, Token, Expr)], pad: &str) -> Result<String, Error> {
+    fn change_stored(&mut self, list: &str, item: &str, wheres: &[Expr], sets: &[(String, Token, Expr)], tok: &Token, pad: &str) -> Result<String, Error> {
         if let Some((_, tok, _)) = sets.iter().find(|(field, ..)| field == "id") {
             return Err(tok_err(tok, "the id of something in a database never changes").help("the database gives every item its id, and others can use it already"));
         }
@@ -656,7 +657,10 @@ impl Compiler {
             }
             let values = new.iter().enumerate().map(|(at, new)| super::stored_value(&new.ty, &format!("__new{at}")));
             ask.values.splice(0..0, values.collect::<Vec<_>>());
-            return Ok(format!("{pad}{{ {once}{}; }}\n", self.ask_for("change", what, list, &ask)));
+            let change = if self.is_last_change(tok) { "change_last" } else { "change" };
+            let tests = if ask.tests.is_empty() { String::new() } else { format!("tests: &[{}], ", ask.tests.join(", ")) };
+            let q = self.question(what, list, &format!("{tests}{}", ask.more));
+            return Ok(format!("{pad}{{ {once}self.{DATA}.{change}({q}, &[{}]); }}\n", ask.values.join(", ")));
         }
         let scale = if whole && let [(field, _, expr)] = sets && new[0].ty == Type::Decimal {
             self.scale_factor(&ty, field, expr).map(|factor| {
@@ -696,6 +700,13 @@ impl Compiler {
                 "{pad}{{ let __scale: f64 = {factor}; if !{change} {{ {fallback} }} }}\n"
             ),
             None => fallback,
+        })
+    }
+
+    fn is_last_change(&self, tok: &Token) -> bool {
+        self.last_change.as_ref().is_some_and(|last| {
+            last.at == (tok.line, tok.col)
+                && last.returns.as_ref().is_none_or(|name| self.lookup(name).is_some_and(|var| !var.table))
         })
     }
 

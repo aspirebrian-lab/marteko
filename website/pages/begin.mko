@@ -26,7 +26,7 @@ show
             pre "marteko new my-app\ncd my-app\nmarteko dev" with class "mk-code", tabindex "0"
             paragraph "Open localhost:3000. Change app.mko and save: the page in your browser follows by itself. When there is a mistake, you see it there too."
             heading "Start with a full-stack project board"
-            paragraph "The board starter is available in builds from source. It includes a page with a form, a Marteko API and a local MartekoDB database."
+            paragraph "Marteko 0.2.0 includes the full-stack board starter: a page with a form, a Marteko API and a local MartekoDB database."
             pre "marteko new my-board --board\ncd my-board\nmarteko run server/startup/app.mko" with class "mk-code", tabindex "0"
             paragraph "From my-board in another terminal, run marteko dev. Open localhost:3000 and add a project. Run marteko test server to test the backend."
             link "How the server's project boundaries work" to ProjectArchitecture

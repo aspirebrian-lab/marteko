@@ -348,6 +348,8 @@ struct Compiler {
     sends: Option<Type>,
     /// Where an answer stores something as the last thing it does, and what it returns then.
     last_add: Option<database::LastAdd>,
+    /// A direct database change that is the last thing an answer does.
+    last_change: Option<database::LastChange>,
     /// Who listens: the fields that the server has for that.
     lines: Vec<(String, String)>,
     /// The comments of every type and its fields, for the documentation.
@@ -1352,6 +1354,7 @@ impl Compiler {
             self.scopes[0].insert(name.clone(), var);
         }
         self.last_add = database::last_add(f);
+        self.last_change = database::last_change(f);
         let mut body = self.block(&f.body, 1)?;
         body.insert_str(0, &services);
         if sig.returns != Type::Nothing && !diverges(&f.body) {
@@ -1822,7 +1825,7 @@ impl Compiler {
                     None => format!("{pad}{{ let __new = {code}; {change} }}\n"),
                 })
             }
-            Stmt::ChangeAll { list, wheres, sets, .. } => self.change_all(list, wheres, sets, &pad),
+            Stmt::ChangeAll { list, wheres, sets, tok } => self.change_all(list, wheres, sets, tok, &pad),
             Stmt::Print { value, .. } => {
                 let (code, ty) = self.expr(value, None)?;
                 if !self.can(&ty, Can::Print) {

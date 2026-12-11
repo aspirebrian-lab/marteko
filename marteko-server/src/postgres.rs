@@ -25,7 +25,7 @@ pub(crate) struct Connection {
     /// What was not sent yet.
     out: Vec<u8>,
     /// What the server knows: where the question is, with an own id or not, and its number.
-    ready: Vec<(*const Question, bool, usize)>,
+    ready: Vec<(*const Question, bool, bool, usize)>,
     /// So many of those are sure. The others were not answered yet.
     sure: usize,
     next: usize,
@@ -33,6 +33,8 @@ pub(crate) struct Connection {
     owed: usize,
     /// The rows are for the last answer, or for one so many before it.
     rows_before_end: usize,
+    /// The pending unit needs an exclusive turn.
+    alone: bool,
     /// It is in the middle of something, or closed: it cannot be used any more.
     broken: bool,
     cells: Vec<(usize, i32)>,
@@ -131,6 +133,7 @@ impl Connection {
             next: 0,
             owed: 0,
             rows_before_end: 0,
+            alone: false,
             broken: false,
             cells: Vec::new(),
         };
@@ -238,6 +241,10 @@ impl Connection {
 
     /// Adds a question to what is sent next.
     fn add_question(&mut self, q: &'static Question, own_id: bool, values: &[Value]) -> Done<()> {
+        self.add_question_as(q, own_id, true, values)
+    }
+
+    fn add_question_as(&mut self, q: &'static Question, own_id: bool, returns_id: bool, values: &[Value]) -> Done<()> {
         for value in values {
             if let Value::Text(text) = value
                 && text.contains('\0')
@@ -245,14 +252,14 @@ impl Connection {
                 return Err("Postgres cannot keep a text with the sign 0 in it".to_string().into());
             }
         }
-        let known = self.ready.iter().find(|(k, own, _)| std::ptr::eq(*k, q) && *own == own_id);
+        let known = self.ready.iter().find(|(k, own, returns, _)| std::ptr::eq(*k, q) && *own == own_id && *returns == returns_id);
         let name = match known {
-            Some((_, _, number)) => format!("b{number}"),
+            Some((_, _, _, number)) => format!("b{number}"),
             None => {
-                let words = Dialect::Postgres.words(q, own_id);
+                let words = if returns_id { Dialect::Postgres.words(q, own_id) } else { Dialect::Postgres.words_without_id(q) };
                 self.next += 1;
                 let name = format!("b{}", self.next);
-                self.ready.push((q, own_id, self.next));
+                self.ready.push((q, own_id, returns_id, self.next));
                 message(&mut self.out, b'P', |out| {
                     text(out, &name);
                     text(out, &words.text);
@@ -376,8 +383,28 @@ impl Connection {
         Ok(id)
     }
 
+    /// Queue an auto-id insert when the caller discards the generated id.
+    pub fn add_without_id(&mut self, q: &'static Question, values: &[Value]) -> Done<()> {
+        if !matches!(values.first(), Some(Value::Null)) {
+            return self.add(q, values).map(drop);
+        }
+        self.add_question_as(q, false, false, values)?;
+        if self.owed >= MAX_OWED || self.out.len() >= MAX_WAITING { self.settle(|_| {}) } else { Ok(()) }
+    }
+
     /// See `Link::add_last`.
     pub fn add_last(&mut self, q: &'static Question, values: &[Value]) -> Done<i64> {
+        // A sole insert is atomic by itself. Drop only the queued shared turn; an
+        // exclusive unit must keep its lock until the normal commit below.
+        if matches!(values[0], Value::Null) && self.owed == 1 && !self.alone {
+            self.out.clear(); // Drop the still-unsent BEGIN and table lock.
+            self.owed = 0;
+            self.add_question(q, false, values)?;
+            let mut id = 0;
+            let added = self.settle(|row| id = row.whole(0));
+            self.rows_before_end = 0;
+            return added.map(|()| id).map_err(|t| Trouble { again: t.again && !self.broken, ..t });
+        }
         if !matches!(values[0], Value::Null) {
             let id = self.add(q, values)?;
             return self.commit().map(|()| id);
@@ -396,6 +423,18 @@ impl Connection {
     pub fn change(&mut self, q: &'static Question, values: &[Value]) -> Done<()> {
         self.add_question(q, true, values)?;
         if self.owed >= MAX_OWED || self.out.len() >= MAX_WAITING { self.settle(|_| {}) } else { Ok(()) }
+    }
+
+    /// One final `UPDATE` or `DELETE` is atomic by itself. Run it at the database's
+    /// normal statement isolation instead of taking Marteko's wider serializable turn.
+    pub fn change_last(&mut self, q: &'static Question, values: &[Value]) -> Done<bool> {
+        if self.owed != 1 || self.alone {
+            return Ok(false);
+        }
+        self.out.clear(); // Drop the still-unsent BEGIN and table lock.
+        self.owed = 0;
+        self.add_question(q, true, values)?;
+        self.settle(|_| {}).map(|()| true)
     }
 
     pub fn run_once(&mut self, sql: &str, row: impl FnMut(&Row)) -> Done<()> {
@@ -426,6 +465,7 @@ impl Connection {
     /// The server finds out itself when two units cannot both be right: then one of them
     /// starts again.
     pub fn begin(&mut self, alone: bool) -> Done<()> {
+        self.alone = alone;
         let how = if alone {
             "EXCLUSIVE MODE".to_string()
         } else {
