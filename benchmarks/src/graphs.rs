@@ -80,6 +80,7 @@ pub fn draw(from: &Path, into: &Path) -> Result<(), String> {
     }
     databases(from, into, &mut web)?;
     overview(from, &mut web)?;
+    backend_overviews(from, &mut web)?;
     if web.views.is_empty() {
         web.views.push_str("    paragraph \"No benchmark results yet.\"\n");
     }
@@ -167,6 +168,71 @@ fn csv_fields(line: &str) -> Vec<String> {
     }
     fields.push(field);
     fields
+}
+
+/// A separate normalized comparison for each database backend shown on the speed page.
+fn backend_overviews(from: &Path, web: &mut WebCharts) -> Result<(), String> {
+    let file = from.join("results-big-bench.csv");
+    let text = std::fs::read_to_string(&file).map_err(|e| format!("{}: {e}", file.display()))?;
+    let backends = [
+        ("sqlite", "SQLite"),
+        ("postgres", "PostgreSQL 17"),
+        ("sql-server", "SQL Server 2022 Developer"),
+        ("mongodb", "MongoDB 9.0"),
+        ("martekodb", "MartekoDB local"),
+        ("martekodb-server", "MartekoDB server"),
+    ];
+    let mut ratios = BTreeMap::<(String, String, usize), Vec<f64>>::new();
+    for (number, line) in text.lines().enumerate().skip(1) {
+        let fields = csv_fields(line);
+        let invalid = || format!("{}:{} is not a Big Bench row", file.display(), number + 1);
+        let platform = fields.get(1).ok_or_else(invalid)?;
+        let backend = fields.get(2).ok_or_else(invalid)?;
+        let workload = fields.get(3).ok_or_else(invalid)?;
+        if !workload.starts_with("db ")
+            || (platform == "Ubuntu 24.04 WSL2" && backend == "MartekoDB local")
+        {
+            continue;
+        }
+        if !backends.iter().any(|(_, name)| *name == backend) {
+            continue;
+        }
+        let visitors = fields.get(4).ok_or_else(invalid)?.parse::<usize>().map_err(|_| invalid())?;
+        let marteko = fields.get(5).ok_or_else(invalid)?.parse::<f64>().map_err(|_| invalid())?;
+        let baseline = fields.get(6).ok_or_else(invalid)?.parse::<f64>().map_err(|_| invalid())?;
+        let ratio = marteko / baseline;
+        if ratio.is_finite() && ratio > 0.0 {
+            ratios
+                .entry((backend.clone(), platform.clone(), visitors))
+                .or_default()
+                .push(ratio);
+        }
+    }
+
+    for (slug, backend) in backends {
+        let group = format!("database-{slug}");
+        writeln!(web.views, "    if group is {group:?}\n        subheading \"Relative throughput score (geometric mean, .NET = 100)\"\n        div with class \"speed-charts\"").unwrap();
+        for (system, platform) in [("windows", "Windows 11"), ("linux", "Ubuntu 24.04 WSL2")] {
+            let mut points = Vec::new();
+            for visitors in [1, 4, 16, 64, 256, 512] {
+                let Some(values) = ratios.get(&(backend.to_owned(), platform.to_owned(), visitors)) else {
+                    continue;
+                };
+                let score = values.iter().map(|value| value.ln()).sum::<f64>() / values.len() as f64;
+                points.push(format!(
+                    "new SpeedPoint with visitors {visitors}, first {:.3}, second 100",
+                    score.exp() * 100.0
+                ));
+            }
+            if points.is_empty() {
+                continue;
+            }
+            let name = format!("database_{}_{}", slug.replace('-', "_"), system);
+            writeln!(web.lists, "List of SpeedPoint {name} = list {}", points.join(", ")).unwrap();
+            writeln!(web.views, "            use SpeedChart with name {platform:?}, left \"Marteko\", right \".NET baseline\", points {name}").unwrap();
+        }
+    }
+    Ok(())
 }
 
 /// The other databases, only on Windows: Linux does not have all of them.

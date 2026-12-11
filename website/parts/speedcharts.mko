@@ -44,6 +44,17 @@ List of SpeedPoint linux_martekodb_0 = list new SpeedPoint with visitors 1, firs
 List of SpeedPoint linux_martekodb_1 = list new SpeedPoint with visitors 1, first 23691.000, second 17413.000, new SpeedPoint with visitors 4, first 73963.000, second 56425.000, new SpeedPoint with visitors 16, first 371346.000, second 208194.000, new SpeedPoint with visitors 64, first 483580.000, second 416126.000, new SpeedPoint with visitors 256, first 439078.000, second 374598.000, new SpeedPoint with visitors 512, first 414887.000, second 326817.000
 List of SpeedPoint linux_martekodb_2 = list new SpeedPoint with visitors 1, first 19363.000, second 8994.000, new SpeedPoint with visitors 4, first 49337.000, second 11413.000, new SpeedPoint with visitors 16, first 74526.000, second 11491.000, new SpeedPoint with visitors 64, first 88714.000, second 11398.000, new SpeedPoint with visitors 256, first 99577.000, second 10902.000, new SpeedPoint with visitors 512, first 104676.000, second 10809.000
 List of SpeedPoint overview_0 = list new SpeedPoint with visitors 1, first 195.745, second 184.267, new SpeedPoint with visitors 4, first 490.936, second 368.381, new SpeedPoint with visitors 16, first 573.900, second 442.765, new SpeedPoint with visitors 64, first 543.438, second 421.729, new SpeedPoint with visitors 256, first 397.762, second 327.798, new SpeedPoint with visitors 512, first 351.387, second 284.595
+List of SpeedPoint database_sqlite_windows = list new SpeedPoint with visitors 1, first 266.168, second 100, new SpeedPoint with visitors 4, first 1882.566, second 100, new SpeedPoint with visitors 16, first 2199.781, second 100, new SpeedPoint with visitors 64, first 1677.801, second 100, new SpeedPoint with visitors 256, first 850.800, second 100, new SpeedPoint with visitors 512, first 677.862, second 100
+List of SpeedPoint database_sqlite_linux = list new SpeedPoint with visitors 1, first 288.092, second 100, new SpeedPoint with visitors 4, first 1908.464, second 100, new SpeedPoint with visitors 16, first 2186.819, second 100, new SpeedPoint with visitors 64, first 1659.946, second 100, new SpeedPoint with visitors 256, first 816.691, second 100, new SpeedPoint with visitors 512, first 541.176, second 100
+List of SpeedPoint database_postgres_windows = list new SpeedPoint with visitors 1, first 158.005, second 100, new SpeedPoint with visitors 4, first 132.507, second 100, new SpeedPoint with visitors 16, first 136.823, second 100, new SpeedPoint with visitors 64, first 138.384, second 100, new SpeedPoint with visitors 256, first 137.087, second 100, new SpeedPoint with visitors 512, first 138.516, second 100
+List of SpeedPoint database_postgres_linux = list new SpeedPoint with visitors 1, first 185.589, second 100, new SpeedPoint with visitors 4, first 152.018, second 100, new SpeedPoint with visitors 16, first 161.376, second 100, new SpeedPoint with visitors 64, first 162.219, second 100, new SpeedPoint with visitors 256, first 168.971, second 100, new SpeedPoint with visitors 512, first 162.686, second 100
+List of SpeedPoint database_sql_server_windows = list new SpeedPoint with visitors 1, first 120.292, second 100, new SpeedPoint with visitors 4, first 114.471, second 100, new SpeedPoint with visitors 16, first 110.180, second 100, new SpeedPoint with visitors 64, first 115.603, second 100, new SpeedPoint with visitors 256, first 109.753, second 100, new SpeedPoint with visitors 512, first 108.410, second 100
+List of SpeedPoint database_sql_server_linux = list new SpeedPoint with visitors 1, first 135.609, second 100, new SpeedPoint with visitors 4, first 119.042, second 100, new SpeedPoint with visitors 16, first 117.968, second 100, new SpeedPoint with visitors 64, first 120.145, second 100, new SpeedPoint with visitors 256, first 115.460, second 100, new SpeedPoint with visitors 512, first 123.023, second 100
+List of SpeedPoint database_mongodb_windows = list new SpeedPoint with visitors 1, first 178.778, second 100, new SpeedPoint with visitors 4, first 152.723, second 100, new SpeedPoint with visitors 16, first 142.139, second 100, new SpeedPoint with visitors 64, first 151.415, second 100, new SpeedPoint with visitors 256, first 139.656, second 100, new SpeedPoint with visitors 512, first 138.443, second 100
+List of SpeedPoint database_mongodb_linux = list new SpeedPoint with visitors 1, first 192.854, second 100, new SpeedPoint with visitors 4, first 179.794, second 100, new SpeedPoint with visitors 16, first 205.627, second 100, new SpeedPoint with visitors 64, first 182.355, second 100, new SpeedPoint with visitors 256, first 177.042, second 100, new SpeedPoint with visitors 512, first 177.955, second 100
+List of SpeedPoint database_martekodb_windows = list new SpeedPoint with visitors 1, first 433.228, second 100, new SpeedPoint with visitors 4, first 3154.312, second 100, new SpeedPoint with visitors 16, first 4818.987, second 100, new SpeedPoint with visitors 64, first 4623.929, second 100, new SpeedPoint with visitors 256, first 2475.966, second 100, new SpeedPoint with visitors 512, first 1898.295, second 100
+List of SpeedPoint database_martekodb_server_windows = list new SpeedPoint with visitors 1, first 171.767, second 100, new SpeedPoint with visitors 4, first 1876.657, second 100, new SpeedPoint with visitors 16, first 2957.103, second 100, new SpeedPoint with visitors 64, first 2575.931, second 100, new SpeedPoint with visitors 256, first 1511.282, second 100, new SpeedPoint with visitors 512, first 1150.543, second 100
+List of SpeedPoint database_martekodb_server_linux = list new SpeedPoint with visitors 1, first 173.265, second 100, new SpeedPoint with visitors 4, first 1685.642, second 100, new SpeedPoint with visitors 16, first 3208.625, second 100, new SpeedPoint with visitors 64, first 3216.682, second 100, new SpeedPoint with visitors 256, first 1810.587, second 100, new SpeedPoint with visitors 512, first 1263.910, second 100
 
 show
     if group is "speed"
@@ -122,3 +133,32 @@ show
         subheading "Overall benchmark score (geometric mean, .NET = 100)"
         div with class "speed-charts speed-overview"
             use SpeedChart with name "Relative throughput score · .NET = 100", left "Windows 11", right "Ubuntu 24.04 WSL2", points overview_0
+    if group is "database-sqlite"
+        subheading "Relative throughput score (geometric mean, .NET = 100)"
+        div with class "speed-charts"
+            use SpeedChart with name "Windows 11", left "Marteko", right ".NET baseline", points database_sqlite_windows
+            use SpeedChart with name "Ubuntu 24.04 WSL2", left "Marteko", right ".NET baseline", points database_sqlite_linux
+    if group is "database-postgres"
+        subheading "Relative throughput score (geometric mean, .NET = 100)"
+        div with class "speed-charts"
+            use SpeedChart with name "Windows 11", left "Marteko", right ".NET baseline", points database_postgres_windows
+            use SpeedChart with name "Ubuntu 24.04 WSL2", left "Marteko", right ".NET baseline", points database_postgres_linux
+    if group is "database-sql-server"
+        subheading "Relative throughput score (geometric mean, .NET = 100)"
+        div with class "speed-charts"
+            use SpeedChart with name "Windows 11", left "Marteko", right ".NET baseline", points database_sql_server_windows
+            use SpeedChart with name "Ubuntu 24.04 WSL2", left "Marteko", right ".NET baseline", points database_sql_server_linux
+    if group is "database-mongodb"
+        subheading "Relative throughput score (geometric mean, .NET = 100)"
+        div with class "speed-charts"
+            use SpeedChart with name "Windows 11", left "Marteko", right ".NET baseline", points database_mongodb_windows
+            use SpeedChart with name "Ubuntu 24.04 WSL2", left "Marteko", right ".NET baseline", points database_mongodb_linux
+    if group is "database-martekodb"
+        subheading "Relative throughput score (geometric mean, .NET = 100)"
+        div with class "speed-charts"
+            use SpeedChart with name "Windows 11", left "Marteko", right ".NET baseline", points database_martekodb_windows
+    if group is "database-martekodb-server"
+        subheading "Relative throughput score (geometric mean, .NET = 100)"
+        div with class "speed-charts"
+            use SpeedChart with name "Windows 11", left "Marteko", right ".NET baseline", points database_martekodb_server_windows
+            use SpeedChart with name "Ubuntu 24.04 WSL2", left "Marteko", right ".NET baseline", points database_martekodb_server_linux
