@@ -155,7 +155,9 @@ fn plot(bar: bool, axis: &str, names: &[String], rows: &[Row], chart_id: usize) 
         .attr("viewBox", "0 0 520 230")
         .attr("aria-hidden", "true")
         .attr("focusable", "false");
-    plot = plot.child(fill_gradients(chart_id, names.len(), bar));
+    if bar {
+        plot = plot.child(fill_gradients(chart_id, names.len()));
+    }
     for i in 0..=4 {
         let fraction = f64::from(i) / 4.0;
         let value = low * (1.0 - fraction) + high * fraction;
@@ -171,7 +173,7 @@ fn plot(bar: bool, axis: &str, names: &[String], rows: &[Row], chart_id: usize) 
     plot = if bar {
         bars(plot, rows, names, y, chart_id)
     } else {
-        lines(plot, rows, names, y, chart_id)
+        lines(plot, rows, names, y)
     };
     plot.child(label(
         (LEFT + RIGHT) / 2.0,
@@ -181,7 +183,7 @@ fn plot(bar: bool, axis: &str, names: &[String], rows: &[Row], chart_id: usize) 
     ))
 }
 
-fn fill_gradients(chart_id: usize, count: usize, bars: bool) -> El {
+fn fill_gradients(chart_id: usize, count: usize) -> El {
     let mut defs = svg_el("defs");
     for index in 0..count {
         let gradient = svg_el("linearGradient")
@@ -195,13 +197,13 @@ fn fill_gradients(chart_id: usize, count: usize, bars: bool) -> El {
                 svg_el("stop")
                     .attr("offset", "0%")
                     .attr("stop-color", "var(--mk-series)")
-                    .attr("stop-opacity", if bars { "0.95" } else { "0.52" }),
+                    .attr("stop-opacity", "0.95"),
             )
             .child(
                 svg_el("stop")
                     .attr("offset", "100%")
                     .attr("stop-color", "var(--mk-series)")
-                    .attr("stop-opacity", if bars { "0.42" } else { "0.04" }),
+                    .attr("stop-opacity", "0.42"),
             );
         defs = defs.child(gradient);
     }
@@ -284,7 +286,6 @@ fn lines(
     rows: &[Row],
     names: &[String],
     y: impl Fn(f64) -> f64,
-    chart_id: usize,
 ) -> El {
     let mut sorted: Vec<_> = rows.iter().filter(|row| row.1.is_finite()).collect();
     sorted.sort_by(|a, b| a.1.total_cmp(&b.1));
@@ -332,7 +333,7 @@ fn lines(
                 plot = plot.child(
                     series(svg_el("path"), j)
                         .class("mk-chart-area")
-                        .attr("style", format!("fill: url(#mk-chart-fill-{chart_id}-{j})"))
+                        .attr("style", "fill: var(--mk-series); fill-opacity: 0.22")
                         .attr("d", area),
                 );
             }
