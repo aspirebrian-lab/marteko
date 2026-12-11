@@ -193,7 +193,7 @@ show
                     td "251 ms · 393 ms"
         paragraph "The ratio is the average of three Marteko-to-.NET throughput ratios (single read, 20-item read and store); it is not pooled throughput. Longest waits vary by task. These results describe this machine and benchmark workload, not every app."
         subheading "Bulk set and remove at 512 visitors"
-        paragraph "Each request updates or removes a fresh group of three notes. Ratios compare Marteko requests per second with .NET; below 1 means .NET was faster."
+        paragraph "PostgreSQL and SQL Server were retested December 11, 2026: six visitor levels from 1 to 512, three rounds, 3-second warmup, 4-second measured round, and pool size 100 for both implementations. The table shows the 512-visitor result; other backend rows retain December 10 data. Each request updates or removes a fresh group of three notes. Ratios compare Marteko requests per second with .NET; below 1 means .NET was faster."
         table
             thead
                 tr
@@ -215,12 +215,12 @@ show
                     td "56.87×"
                 tr
                     th "Windows · PostgreSQL 17" with scope "row"
-                    td "0.41×"
-                    td "0.43×"
+                    td "1.45×"
+                    td "1.46×"
                 tr
                     th "Windows · SQL Server 2022" with scope "row"
-                    td "0.62×"
-                    td "0.58×"
+                    td "1.11×"
+                    td "1.13×"
                 tr
                     th "Windows · MongoDB 9" with scope "row"
                     td "0.21×"
@@ -239,12 +239,12 @@ show
                     td "64.41×"
                 tr
                     th "Linux · PostgreSQL 17" with scope "row"
-                    td "0.11×"
-                    td "0.15×"
+                    td "1.38×"
+                    td "1.19×"
                 tr
                     th "Linux · SQL Server 2022" with scope "row"
-                    td "0.40×"
-                    td "0.53×"
+                    td "1.05×"
+                    td "0.98×"
                 tr
                     th "Linux · MongoDB 9" with scope "row"
                     td "0.25×"
