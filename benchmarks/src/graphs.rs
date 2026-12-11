@@ -79,6 +79,7 @@ pub fn draw(from: &Path, into: &Path) -> Result<(), String> {
         }
     }
     databases(from, into, &mut web)?;
+    overview(from, &mut web)?;
     if web.views.is_empty() {
         web.views.push_str("    paragraph \"No benchmark results yet.\"\n");
     }
@@ -88,6 +89,84 @@ pub fn draw(from: &Path, into: &Path) -> Result<(), String> {
         web.lists, web.views
     );
     std::fs::write(&file, code).map_err(|e| format!("{}: {e}", file.display()))
+}
+
+/// A broad score built from the full benchmark matrix. Ratios normalize unlike workloads
+/// before taking their geometric mean, so one high-throughput task cannot dominate the view.
+fn overview(from: &Path, web: &mut WebCharts) -> Result<(), String> {
+    let file = from.join("results-big-bench.csv");
+    let text = std::fs::read_to_string(&file).map_err(|e| format!("{}: {e}", file.display()))?;
+    let mut ratios = BTreeMap::<(String, usize), Vec<f64>>::new();
+    for (number, line) in text.lines().enumerate().skip(1) {
+        let fields = csv_fields(line);
+        let invalid = || format!("{}:{} is not a Big Bench row", file.display(), number + 1);
+        let platform = fields.get(1).ok_or_else(invalid)?;
+        let backend = fields.get(2).ok_or_else(invalid)?;
+        // The Linux MartekoDB baseline logged transient SQLite/EF Core locking errors.
+        if platform == "Ubuntu 24.04 WSL2" && backend == "MartekoDB local" {
+            continue;
+        }
+        if platform != "Windows 11" && platform != "Ubuntu 24.04 WSL2" {
+            continue;
+        }
+        let visitors = fields.get(4).ok_or_else(invalid)?.parse::<usize>().map_err(|_| invalid())?;
+        let marteko = fields.get(5).ok_or_else(invalid)?.parse::<f64>().map_err(|_| invalid())?;
+        let baseline = fields.get(6).ok_or_else(invalid)?.parse::<f64>().map_err(|_| invalid())?;
+        let ratio = marteko / baseline;
+        if ratio.is_finite() && ratio > 0.0 {
+            ratios.entry((platform.clone(), visitors)).or_default().push(ratio);
+        }
+    }
+
+    let mut rows = Vec::new();
+    for platform in ["Windows 11", "Ubuntu 24.04 WSL2"] {
+        for visitors in [1, 4, 16, 64, 256, 512] {
+            let values = ratios.get(&(platform.to_owned(), visitors)).ok_or_else(|| {
+                format!("{} has no valid overview measurements for {platform} at {visitors} visitors", file.display())
+            })?;
+            let score = values.iter().map(|value| value.ln()).sum::<f64>() / values.len() as f64;
+            rows.push(Row {
+                task: "overall".into(),
+                visitors,
+                server: platform.into(),
+                per_second: score.exp() * 100.0,
+                waits: [0; 3],
+                memory: 0,
+            });
+        }
+    }
+    let score = |row: &Row| row.per_second;
+    let panels: [Panel; 1] = [("Relative throughput score · .NET = 100", "overall", &score)];
+    web_group(
+        web,
+        &rows,
+        "overview",
+        "Overall benchmark score (geometric mean, .NET = 100)",
+        ["Windows 11", "Ubuntu 24.04 WSL2"],
+        &panels,
+    );
+    Ok(())
+}
+
+/// Reads a CSV row with quoted fields and doubled quote escapes.
+fn csv_fields(line: &str) -> Vec<String> {
+    let mut fields = Vec::new();
+    let mut field = String::new();
+    let mut chars = line.chars().peekable();
+    let mut quoted = false;
+    while let Some(ch) = chars.next() {
+        match ch {
+            '"' if quoted && chars.peek() == Some(&'"') => {
+                field.push('"');
+                chars.next();
+            }
+            '"' => quoted = !quoted,
+            ',' if !quoted => fields.push(std::mem::take(&mut field)),
+            _ => field.push(ch),
+        }
+    }
+    fields.push(field);
+    fields
 }
 
 /// The other databases, only on Windows: Linux does not have all of them.
@@ -214,7 +293,8 @@ struct WebCharts {
 
 /// Writes the same measured series as Marteko list literals for the website.
 fn web_group(out: &mut WebCharts, rows: &[Row], group: &str, title: &str, names: [&str; 2], panels: &[Panel]) {
-    writeln!(out.views, "    if group is {group:?}\n        subheading {title:?}\n        div with class \"speed-charts\"").unwrap();
+    let class = if group == "overview" { "speed-charts speed-overview" } else { "speed-charts" };
+    writeln!(out.views, "    if group is {group:?}\n        subheading {title:?}\n        div with class \"{class}\"").unwrap();
     for (i, (heading, task, measured)) in panels.iter().enumerate() {
         let mut points = BTreeMap::<usize, [Option<f64>; 2]>::new();
         for row in rows.iter().filter(|row| row.task == *task) {

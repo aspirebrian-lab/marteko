@@ -43,6 +43,7 @@ List of SpeedPoint martekodb_2 = list new SpeedPoint with visitors 1, first 1885
 List of SpeedPoint linux_martekodb_0 = list new SpeedPoint with visitors 1, first 27696.000, second 25415.000, new SpeedPoint with visitors 4, first 88666.000, second 77521.000, new SpeedPoint with visitors 16, first 798282.000, second 256473.000, new SpeedPoint with visitors 64, first 1034240.000, second 875117.000, new SpeedPoint with visitors 256, first 939767.000, second 821571.000, new SpeedPoint with visitors 512, first 853339.000, second 772982.000
 List of SpeedPoint linux_martekodb_1 = list new SpeedPoint with visitors 1, first 23691.000, second 17413.000, new SpeedPoint with visitors 4, first 73963.000, second 56425.000, new SpeedPoint with visitors 16, first 371346.000, second 208194.000, new SpeedPoint with visitors 64, first 483580.000, second 416126.000, new SpeedPoint with visitors 256, first 439078.000, second 374598.000, new SpeedPoint with visitors 512, first 414887.000, second 326817.000
 List of SpeedPoint linux_martekodb_2 = list new SpeedPoint with visitors 1, first 19363.000, second 8994.000, new SpeedPoint with visitors 4, first 49337.000, second 11413.000, new SpeedPoint with visitors 16, first 74526.000, second 11491.000, new SpeedPoint with visitors 64, first 88714.000, second 11398.000, new SpeedPoint with visitors 256, first 99577.000, second 10902.000, new SpeedPoint with visitors 512, first 104676.000, second 10809.000
+List of SpeedPoint overview_0 = list new SpeedPoint with visitors 1, first 195.745, second 184.267, new SpeedPoint with visitors 4, first 490.936, second 368.381, new SpeedPoint with visitors 16, first 573.900, second 442.765, new SpeedPoint with visitors 64, first 543.438, second 421.729, new SpeedPoint with visitors 256, first 397.762, second 327.798, new SpeedPoint with visitors 512, first 351.387, second 284.595
 
 show
     if group is "speed"
@@ -117,3 +118,7 @@ show
             use SpeedChart with name "Find one note", left "MartekoDB", right "SQLite", points linux_martekodb_0
             use SpeedChart with name "The last 20 of a shelf", left "MartekoDB", right "SQLite", points linux_martekodb_1
             use SpeedChart with name "Store a note", left "MartekoDB", right "SQLite", points linux_martekodb_2
+    if group is "overview"
+        subheading "Overall benchmark score (geometric mean, .NET = 100)"
+        div with class "speed-charts speed-overview"
+            use SpeedChart with name "Relative throughput score · .NET = 100", left "Windows 11", right "Ubuntu 24.04 WSL2", points overview_0
