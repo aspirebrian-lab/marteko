@@ -34,7 +34,7 @@ a { color: inherit; text-underline-offset: 3px; }
 .go:active { transform: translate(2px, 2px); }
 .download-links { display: flex; flex-wrap: wrap; gap: 12px; }
 .go.download-secondary { background: light-dark(#edf2fc, #dce6fa); color: #172136; border-color: var(--mk-ink-3); }
-.go.download-secondary:hover { background: light-dark(#dce6fa, #edf2fc); }
+.go.download-secondary:is(:hover, :focus-visible) { background: light-dark(#dce6fa, #edf2fc); color: #172136; }
 .quiet { padding: 10px 4px; font-weight: 550; }
 
 /* The front page */

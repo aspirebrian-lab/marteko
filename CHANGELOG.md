@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## 0.2.1 · December 12, 2026
+
+- Improve chained database matches on PostgreSQL and SQL Server with indexed join keys that preserve Marteko's missing-number behavior. PostgreSQL also reuses prepared match statements.
+- Fix the benchmark fixtures and use an asynchronous MongoDB cursor in the .NET baseline so the high-load comparisons can finish.
+- Publish Windows and WSL2 measurements for chained matches. PostgreSQL leads at all measured loads. SQL Server still trails on Windows at 64–512 visitors, and MongoDB trails slightly at 1–4 visitors on both platforms. [Measurements](https://martekolang.com/speed)
+
 ## 0.2.0 · December 11, 2026
 
 This release adds project architecture rules, a full-stack starter, more database query features, an OpenUI adapter and database write improvements.

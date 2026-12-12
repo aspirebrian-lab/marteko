@@ -7,6 +7,9 @@ show
         use Menu
         article
             title "Release notes"
+            heading "Marteko 0.2.1"
+            paragraph "Improves chained database matches on PostgreSQL and SQL Server and fixes the MongoDB benchmark baseline."
+            link "See the measured results" to Speed
             heading "Marteko 0.2.0"
             paragraph "December 11, 2026 · A larger preview of the language and its tools"
             paragraph with class "download-links"
