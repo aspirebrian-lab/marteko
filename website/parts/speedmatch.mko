@@ -1,0 +1,23 @@
+List of SpeedPoint postgresWindows = list new SpeedPoint with visitors 1, first 1395.0, second 982.0, new SpeedPoint with visitors 4, first 4325.0, second 3135.0, new SpeedPoint with visitors 16, first 7622.0, second 6360.0, new SpeedPoint with visitors 64, first 8332.0, second 6778.0, new SpeedPoint with visitors 256, first 7985.0, second 6535.0, new SpeedPoint with visitors 512, first 7676.0, second 6024.0
+List of SpeedPoint postgresLinux = list new SpeedPoint with visitors 1, first 1864.0, second 1197.0, new SpeedPoint with visitors 4, first 6873.0, second 4054.0, new SpeedPoint with visitors 16, first 14520.0, second 8132.0, new SpeedPoint with visitors 64, first 14623.0, second 9002.0, new SpeedPoint with visitors 256, first 13572.0, second 8591.0, new SpeedPoint with visitors 512, first 13216.0, second 7948.0
+List of SpeedPoint sqlWindows = list new SpeedPoint with visitors 1, first 405.0, second 287.0, new SpeedPoint with visitors 4, first 1259.0, second 1015.0, new SpeedPoint with visitors 16, first 1855.0, second 1694.0, new SpeedPoint with visitors 64, first 1536.0, second 1913.0, new SpeedPoint with visitors 256, first 1361.0, second 1831.0, new SpeedPoint with visitors 512, first 1338.0, second 1796.0
+List of SpeedPoint sqlLinux = list new SpeedPoint with visitors 1, first 486.0, second 312.0, new SpeedPoint with visitors 4, first 1735.0, second 1254.0, new SpeedPoint with visitors 16, first 2891.0, second 2133.0, new SpeedPoint with visitors 64, first 2774.0, second 2304.0, new SpeedPoint with visitors 256, first 2646.0, second 2325.0, new SpeedPoint with visitors 512, first 2715.0, second 2386.0
+List of SpeedPoint mongoWindows = list new SpeedPoint with visitors 1, first 35.0, second 37.0, new SpeedPoint with visitors 4, first 49.0, second 50.0, new SpeedPoint with visitors 16, first 39.0, second 35.0, new SpeedPoint with visitors 64, first 38.0, second 35.0, new SpeedPoint with visitors 256, first 37.0, second 33.0, new SpeedPoint with visitors 512, first 37.0, second 30.0
+List of SpeedPoint mongoLinux = list new SpeedPoint with visitors 1, first 39.0, second 41.0, new SpeedPoint with visitors 4, first 54.0, second 55.0, new SpeedPoint with visitors 16, first 43.0, second 39.0, new SpeedPoint with visitors 64, first 43.0, second 38.0, new SpeedPoint with visitors 256, first 41.0, second 38.0, new SpeedPoint with visitors 512, first 40.0, second 30.0
+
+part SpeedMatch
+
+show
+    section with class "speed-panel premium-panel"
+        heading "Chained database matches"
+        paragraph "Requests per second for an HTTP query that joins 500 orders to customers and regions. Higher is better. Both servers return the same 500 rows in the same order."
+        paragraph "PostgreSQL: Marteko leads by 20 to 42% on Windows and 56 to 79% on WSL2. SQL Server: Marteko leads at every WSL2 level, and trails by 20 to 26% on Windows at 64 to 512 visitors."
+        paragraph "MongoDB: Marteko trails by 3 to 5% at 1 and 4 visitors and leads at every measured level from 16 to 512 on both platforms."
+        paragraph "December 12, 2026. Windows 11 and Ubuntu 24.04 WSL2, with local WSL2 database services. .NET 10 uses EF Core for PostgreSQL and SQL Server and the asynchronous MongoDB C# driver for MongoDB. PostgreSQL and SQL Server use three 4-second rounds. MongoDB uses two 30-second rounds. Each comparison uses the same profile for both servers."
+        section with class "speed-grid"
+            use SpeedChart with name "PostgreSQL / Windows", left "Marteko", right ".NET", points postgresWindows
+            use SpeedChart with name "PostgreSQL / WSL2", left "Marteko", right ".NET", points postgresLinux
+            use SpeedChart with name "SQL Server / Windows", left "Marteko", right ".NET", points sqlWindows
+            use SpeedChart with name "SQL Server / WSL2", left "Marteko", right ".NET", points sqlLinux
+            use SpeedChart with name "MongoDB / Windows", left "Marteko", right ".NET", points mongoWindows
+            use SpeedChart with name "MongoDB / WSL2", left "Marteko", right ".NET", points mongoLinux
