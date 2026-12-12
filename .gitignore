@@ -11,3 +11,4 @@ app.local.settings
 !.env.example
 .hallmark/
 dist/
+/benchmarks/server/dotnet/obj/

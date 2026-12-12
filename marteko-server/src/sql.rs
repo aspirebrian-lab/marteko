@@ -66,8 +66,22 @@ impl Dialect {
             // The stored Number decoder reads null as zero. Keep the
             // right-hand column bare so the database can use its index.
             let earlier = if step.earlier_field == "id" { earlier } else { format!("COALESCE({earlier}, 0)") };
-            write!(sql, " {kind} {} AS t{current} ON {right} = {earlier}", quoted(step.table.name)).unwrap();
-            if step.field != "id" {
+            // A plain equality lets PostgreSQL and SQL Server use hash and merge joins.
+            let normalized_right = matches!(self, Postgres | SqlServer) && step.field != "id";
+            let right_key = if self == SqlServer
+                && normalized_right
+                && step.table.indexes.iter().any(|fields| *fields == [step.field])
+                && step.table.columns.iter().any(|column| column.name == step.field
+                    && column.kind == ColumnKind::Whole && !column.optional)
+            {
+                key(current, &format!("marteko:match:{}", step.field))
+            } else if normalized_right {
+                format!("COALESCE({right}, 0)")
+            } else {
+                right.clone()
+            };
+            write!(sql, " {kind} {} AS t{current} ON {right_key} = {earlier}", quoted(step.table.name)).unwrap();
+            if step.field != "id" && !normalized_right {
                 write!(sql, " OR ({right} IS NULL AND {earlier} = 0)").unwrap();
             }
         }

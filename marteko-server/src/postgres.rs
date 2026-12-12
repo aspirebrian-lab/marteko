@@ -26,6 +26,7 @@ pub(crate) struct Connection {
     out: Vec<u8>,
     /// What the server knows: where the question is, with an own id or not, and its number.
     ready: Vec<(*const Question, bool, bool, usize)>,
+    match_statements: Vec<(String, String)>,
     /// So many of those are sure. The others were not answered yet.
     sure: usize,
     next: usize,
@@ -129,6 +130,7 @@ impl Connection {
             line: line.map_err(not_open)?,
             out: Vec::new(),
             ready: Vec::new(),
+            match_statements: Vec::new(),
             sure: 0,
             next: 0,
             owed: 0,
@@ -442,15 +444,33 @@ impl Connection {
         self.settle(row)
     }
 
-    /// An unnamed statement with binary results, like a normal question.
+    /// Reuse parsed match statements on this connection, with binary results.
     pub fn match_once(&mut self, sql: &str, row: impl FnMut(&Row)) -> Done<()> {
-        message(&mut self.out, b'P', |out| {
-            out.push(0);
-            text(out, sql);
-            count(out, 0);
-        });
+        let cached_before = self.match_statements.len();
+        let name = match self.match_statements.iter().find(|(known, _)| known == sql) {
+            Some((_, name)) => name.as_str(),
+            None => {
+                let name = if self.match_statements.len() < 64 {
+                    format!("match{}", self.match_statements.len())
+                } else {
+                    String::new()
+                };
+                message(&mut self.out, b'P', |out| {
+                    text(out, &name);
+                    text(out, sql);
+                    count(out, 0);
+                });
+                if name.is_empty() {
+                    ""
+                } else {
+                    self.match_statements.push((sql.to_owned(), name));
+                    self.match_statements.last().unwrap().1.as_str()
+                }
+            }
+        };
         message(&mut self.out, b'B', |out| {
-            out.extend([0, 0]);
+            out.push(0);
+            text(out, name);
             count(out, 0);
             count(out, 0);
             count(out, 1);
@@ -459,7 +479,12 @@ impl Connection {
         message(&mut self.out, b'E', |out| out.extend([0; 5]));
         message(&mut self.out, b'S', |_| {});
         self.owed += 1;
-        self.settle(row)
+        let result = self.settle(row);
+        if result.is_err() && self.match_statements.len() != cached_before {
+            // The server may have accepted Parse before a later step failed.
+            self.broken = true;
+        }
+        result
     }
 
     /// The server finds out itself when two units cannot both be right: then one of them

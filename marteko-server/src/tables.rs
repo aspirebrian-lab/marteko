@@ -265,7 +265,23 @@ fn fit_indexes(c: &mut Link, table: &Table) -> Done<()> {
     let mut old = Vec::new();
     c.run_once(&all, |row| old.push(row.text(at).into_owned()))?;
     old.retain(|index| index.starts_with("marteko:"));
-    let wanted: Vec<String> = table.indexes.iter().map(|fields| index_name(plain, fields)).collect();
+    let normalized_fields: Vec<&str> = table.indexes.iter().filter_map(|fields| match *fields {
+        [field] if matches!(d, Dialect::Postgres | Dialect::SqlServer) && table.columns.iter()
+            .any(|column| column.name == *field && column.kind == ColumnKind::Whole && !column.optional) => Some(*field),
+        _ => None,
+    }).collect();
+    let normalized_indexes: Vec<_> = normalized_fields.iter()
+        .map(|field| {
+            if d == Dialect::SqlServer && table.columns.len() <= 4 {
+                let mut fields = vec!["", "", *field];
+                fields.extend(table.columns.iter().filter(|column| column.name != *field).map(|column| column.name));
+                index_name(plain, &fields)
+            } else {
+                index_name(plain, &["", field])
+            }
+        }).collect();
+    let mut wanted: Vec<String> = table.indexes.iter().map(|fields| index_name(plain, fields)).collect();
+    wanted.extend(normalized_indexes.iter().cloned());
     for index in old.iter().filter(|i| !wanted.contains(i)) {
         let on = match d {
             Dialect::SqlServer => format!(" ON {name}"),
@@ -296,6 +312,26 @@ fn fit_indexes(c: &mut Link, table: &Table) -> Done<()> {
             columns.push(d.quoted("id"));
         }
         c.run_once(&format!("CREATE INDEX {} ON {name} ({})", d.quoted(index), columns.join(", ")), |_| {})?;
+    }
+    for (field, index) in normalized_fields.into_iter().zip(normalized_indexes) {
+        if !old.contains(&index) {
+            let key = d.quoted(field);
+            let indexed = if d == Dialect::SqlServer {
+                let column = format!("marteko:match:{field}");
+                let quoted = d.quoted(&column);
+                c.run_once(&format!("IF COL_LENGTH(N'{name}', N'{column}') IS NULL ALTER TABLE {name} ADD {quoted} AS COALESCE({key}, CONVERT(bigint, 0))"), |_| {})?;
+                quoted
+            } else {
+                format!("(COALESCE({key}, 0))")
+            };
+            let include = if d == Dialect::SqlServer && table.columns.len() <= 4 {
+                let columns = table.columns.iter().map(|column| d.quoted(column.name)).collect::<Vec<_>>();
+                format!(" INCLUDE ({})", columns.join(", "))
+            } else {
+                String::new()
+            };
+            c.run_once(&format!("CREATE INDEX {} ON {name} ({indexed}){include}", d.quoted(&index)), |_| {})?;
+        }
     }
     Ok(())
 }

@@ -219,6 +219,10 @@ fn run() -> Result<(), String> {
     } else {
         (MEASURE, ROUNDS, &VISITORS[..])
     };
+    let time = quick().then(|| std::env::var("BENCH_MEASURE_SECONDS").ok()).flatten()
+        .and_then(|seconds| seconds.parse::<u64>().ok())
+        .filter(|seconds| *seconds > 0)
+        .map_or(time, Duration::from_secs);
     let mut rows = Vec::new();
     for &visitors in visitors {
         let first = rows.len();

@@ -88,7 +88,6 @@ class MongoNotes
         {
             var pipeline = new[]
             {
-                new BsonDocument("$match", new BsonDocument("CustomerNumber", 5000)),
                 new BsonDocument("$lookup", new BsonDocument
                 {
                     ["from"] = "matchCustomers", ["localField"] = "CustomerNumber",
@@ -101,12 +100,14 @@ class MongoNotes
                     ["foreignField"] = "RegionNumber", ["as"] = "region"
                 }),
                 new BsonDocument("$unwind", "$region"),
+                new BsonDocument("$sort", new BsonDocument { ["_id"] = 1, ["customer._id"] = 1, ["region._id"] = 1 }),
                 new BsonDocument("$project", new BsonDocument
                 {
                     ["_id"] = 0, ["OrderId"] = "$_id", ["CustomerName"] = "$customer.Name", ["RegionLabel"] = "$region.Label"
                 })
             };
-            var found = await matchOrders.Aggregate<MatchResult>(pipeline).ToListAsync();
+            using var cursor = await matchOrders.AggregateAsync<MatchResult>(pipeline);
+            var found = await cursor.ToListAsync();
             return TypedResults.Ok(found);
         });
 

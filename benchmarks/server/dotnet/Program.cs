@@ -104,13 +104,12 @@ app.MapPost("/fill", async (BenchData db) =>
         from n in Enumerable.Range(1, 3)
         select new Note { Shelf = partition, Text = $"candidate {n}" });
     db.MatchRegions.AddRange(Enumerable.Range(1, 100)
-        .Select(regionNumber => new MatchRegion { Id = regionNumber, RegionNumber = regionNumber, Label = $"region {regionNumber}" }));
+        .Select(regionNumber => new MatchRegion { RegionNumber = regionNumber, Label = $"region {regionNumber}" }));
     db.MatchCustomers.AddRange(from regionNumber in Enumerable.Range(1, 100)
                                from suffix in Enumerable.Range(1, 100)
                                let customerNumber = (regionNumber - 1) * 100 + suffix
                                select new MatchCustomer
                                {
-                                   Id = customerNumber,
                                    CustomerNumber = customerNumber,
                                    RegionNumber = regionNumber,
                                    Name = $"customer {customerNumber}"
@@ -124,11 +123,11 @@ app.MapPost("/fill", async (BenchData db) =>
 app.MapGet("/db-match", async (BenchData db) =>
 {
     var found = await (from order in db.MatchOrders.AsNoTracking()
-                       where order.CustomerNumber == 5000
                        join customer in db.MatchCustomers.AsNoTracking()
                            on order.CustomerNumber equals customer.CustomerNumber
                        join region in db.MatchRegions.AsNoTracking()
                            on customer.RegionNumber equals region.RegionNumber
+                       orderby order.Id, customer.Id, region.Id
                        select new MatchResult(order.Id, customer.Name, region.Label)).ToListAsync();
     return TypedResults.Ok(found);
 });
