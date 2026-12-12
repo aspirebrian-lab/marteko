@@ -523,9 +523,11 @@ starts:
   memory of Windows. From a slow disk, it takes longer.
 - It uses about a quarter of the memory of the computer or container. You can say how much, below
   `marteko`: `memory at most: 500 MB`, or `2 GB`. `MARTEKO_MEMORY=500` in the environment does the
-  same, and goes before it. It also keeps a small list of where everything is, which grows with the
-  data. With `marteko azure`, the same setting limits the working memory; the server keeps rebuildable
-  parts in its temporary folder, while Azure Blob Storage remains the durable source of truth.
+  same, and goes before it. The database budget has a 16 MB minimum and is not the whole process's
+  memory use: the runtime, requests and temporary work need memory too. It also keeps a small list
+  of where everything is, which grows with the data. With `marteko azure`, the same budget limits
+  working data and page cache; the server keeps rebuildable parts in its temporary folder, while
+  Azure Blob Storage remains the durable source of truth.
 - What you search by with `is` has an index. Everything else reads the whole list, also from
   the disk.
 - A folder from an older version is changed when the server starts. An older version cannot read
@@ -543,7 +545,8 @@ folder for rebuildable parts, so that the whole database does not need to fit in
   With an Azure that needs 10 ms, that was 95 each second with 1 visitor, and 5,500 with 64.
 - `memory at most: 500 MB` (or `2 GB`) limits the working memory here too. The temporary folder
   needs room for the data and extra room while parts are merged. If it is lost, the server can
-  rebuild it from Azure.
+  rebuild it from Azure. The 16 MB minimum is a database budget, not a cap on total process memory;
+  runtime, request bodies and temporary work need additional RAM.
 - The server writes a new Azure snapshot after a bounded amount of log data. Larger databases can
   therefore cause larger snapshot writes and higher storage costs.
 - More copies of the server can use it. When two change
@@ -670,14 +673,16 @@ What to know:
 
 - Run one copy of this server. Azure Container Apps supplies its own HTTPS front door. An app
   refuses `http://`, except on your own computer, or with `?tls=off`.
-- With `MARTEKO_AZURE`, the database can be larger than memory. `MARTEKO_MEMORY=500` sets its working
-  memory limit in megabytes. The server needs temporary disk space for rebuildable parts, plus extra
-  room while they merge. Azure Blob Storage stays the durable copy.
+- With `MARTEKO_AZURE`, the database can be larger than its working-memory budget. `MARTEKO_MEMORY=500`
+  sets that budget in megabytes (16 MB minimum); it is not a cap on total process memory. The server
+  needs temporary disk space for rebuildable parts, plus extra room while they merge. Azure Blob
+  Storage stays the durable copy.
 - Two apps can have the same list, each with its own fields. Give a field that only one of them knows
   `optional`.
 - When an app starts with new lists or a new search, everyone waits while the index is made.
 - `ends with`, `distinct`, joining lists and a new value that differs for each item are not there yet in `/ask`.
-- It did not run in the real Azure yet, and no real token of Entra came by.
+- Tested against real Azure Blob Storage using an Entra token from `az login`. Managed-identity
+  authentication still needs its own deployment check.
 
 What to know before you choose MartekoDB:
 
@@ -685,8 +690,10 @@ What to know before you choose MartekoDB:
 - In Azure you pay for every write (about 5 euro for a million, in December 2026), and for the memory of
   every copy. So it is cheap for a small app that mostly reads. For a lot of data in Azure, or when something is
   stored all day, choose another one.
-- It is new. It is tested by stopping it at any moment, and with an Azure that we made
-  ourselves, which often fails. It did not run in the real Azure yet.
+- It is new. It is tested by stopping it during writes, and with an Azure emulator that often fails.
+  A release-mode check in real Azure stored 72 MiB with a 16 MiB database budget, stopped the writer
+  abruptly, and recovered all rows. Azure Monitor confirmed 30 reads, 90 writes and 2 deletes for
+  the isolated run; see the [measured report](benchmarks/reports/azure-blob-over-memory-2026-12-13.md).
 
 ##### Your data
 
@@ -730,8 +737,9 @@ A server of its own has `martekodb backup to shop.backup` and `martekodb restore
 is the time (`03:00`), and `MARTEKO_KEEP` is how many days they stay.
 
 Two million items (235 MB) were copied in 0.95 seconds, while others stored 373,456 items. The slowest of
-those took 9.2 ms. Putting it back took 3.0 seconds. This was one run, on Windows on 8 December 2026. It is
-tested with folders and with the Azure that we made ourselves, not yet in the real one.
+those took 9.2 ms. Putting it back took 3.0 seconds. This was one run, on Windows on 8 December 2026.
+Azure Blob Storage also has a separate real-service check; the [report](benchmarks/reports/azure-blob-over-memory-2026-12-13.md)
+records its dataset, memory budget, timings and request counts.
 
 Logging in (Identity, cookies and `[Authorize]`):
 

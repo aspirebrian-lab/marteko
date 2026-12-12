@@ -19,6 +19,58 @@ pub(super) const MOST: usize = 100 << 20;
 /// How much goes there or comes back at once.
 pub(super) const PIECE: usize = 8 << 20;
 
+#[cfg(test)]
+static LIVE_STATS: LiveStats = LiveStats::new();
+
+#[cfg(test)]
+pub(crate) struct LiveStats {
+    requests: std::sync::atomic::AtomicU64,
+    reads: std::sync::atomic::AtomicU64,
+    writes: std::sync::atomic::AtomicU64,
+    deletes: std::sync::atomic::AtomicU64,
+    request_bytes: std::sync::atomic::AtomicU64,
+    response_bytes: std::sync::atomic::AtomicU64,
+}
+
+#[cfg(test)]
+impl LiveStats {
+    const fn new() -> Self {
+        Self {
+            requests: std::sync::atomic::AtomicU64::new(0),
+            reads: std::sync::atomic::AtomicU64::new(0),
+            writes: std::sync::atomic::AtomicU64::new(0),
+            deletes: std::sync::atomic::AtomicU64::new(0),
+            request_bytes: std::sync::atomic::AtomicU64::new(0),
+            response_bytes: std::sync::atomic::AtomicU64::new(0),
+        }
+    }
+
+    pub(crate) fn reset(&self) {
+        use std::sync::atomic::Ordering::Relaxed;
+        self.requests.store(0, Relaxed);
+        self.reads.store(0, Relaxed);
+        self.writes.store(0, Relaxed);
+        self.deletes.store(0, Relaxed);
+        self.request_bytes.store(0, Relaxed);
+        self.response_bytes.store(0, Relaxed);
+    }
+
+    pub(crate) fn snapshot(&self) -> (u64, u64, u64, u64, u64, u64) {
+        use std::sync::atomic::Ordering::Relaxed;
+        (
+            self.requests.load(Relaxed),
+            self.reads.load(Relaxed),
+            self.writes.load(Relaxed),
+            self.deletes.load(Relaxed),
+            self.request_bytes.load(Relaxed),
+            self.response_bytes.load(Relaxed),
+        )
+    }
+}
+
+#[cfg(test)]
+pub(crate) fn live_stats() -> &'static LiveStats { &LIVE_STATS }
+
 pub(crate) struct Container {
     /// `https://shop.blob.core.windows.net/data`
     address: String,
@@ -133,6 +185,19 @@ impl Container {
         };
         // The address can have a key in it, and no `Problem` shows it.
         let came = ask.run().map_err(|e| No::Busy(format!("cannot reach Azure: {e}")))?;
+        #[cfg(test)]
+        {
+            use std::sync::atomic::Ordering::Relaxed;
+            LIVE_STATS.requests.fetch_add(1, Relaxed);
+            match method {
+                "GET" => { LIVE_STATS.reads.fetch_add(1, Relaxed); }
+                "PUT" => { LIVE_STATS.writes.fetch_add(1, Relaxed); }
+                "DELETE" => { LIVE_STATS.deletes.fetch_add(1, Relaxed); }
+                _ => {}
+            }
+            LIVE_STATS.request_bytes.fetch_add(body.map_or(0, |bytes| bytes.len()) as u64, Relaxed);
+            LIVE_STATS.response_bytes.fetch_add(came.body.len() as u64, Relaxed);
+        }
         let text = came.text();
         let code = between(&text, "<Code>", "</Code>").next().unwrap_or_default();
         match came.status {

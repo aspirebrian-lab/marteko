@@ -30,6 +30,140 @@ fn open_with_memory(azure: &Azure, tables: &[Table], memory: Option<usize>, limi
     }
 }
 
+/// A real Azure check, deliberately opt-in so normal test runs never create cloud resources.
+/// Run one test with MARTEKO_AZURE_TEST_ADDRESS set to a private Blob container URL.
+#[test]
+#[ignore = "requires an explicitly provisioned Azure Storage account and az login"]
+fn live_blob_larger_than_memory_survives_abrupt_stop() {
+    const MEMORY_MB: usize = 16;
+    const ROWS: usize = 72;
+    const ROW_BYTES: usize = 1 << 20;
+    const TEST: &str = "own::cloud_tests::live_blob_larger_than_memory_survives_abrupt_stop";
+
+    let address = std::env::var("MARTEKO_AZURE_TEST_ADDRESS")
+        .expect("set MARTEKO_AZURE_TEST_ADDRESS to https://<account>.blob.core.windows.net/<private-container>");
+    let database = std::env::var("MARTEKO_AZURE_TEST_DATABASE").unwrap_or_else(|_| "asp27-live".into());
+
+    if std::env::var("MARTEKO_AZURE_TEST_STAGE").as_deref() == Ok("write") {
+        let stats = super::blob::live_stats();
+        stats.reset();
+        let started = Instant::now();
+        let (baseline, _) = working_set_bytes();
+        let store = loop {
+            match Store::open_azure(&address, &database, &NOTES, Some(MEMORY_MB)) {
+                Ok(mut opened) => {
+                    opened.unit.commit().unwrap();
+                    break opened.store;
+                }
+                Err(e) if e.again => std::thread::sleep(Duration::from_secs(1)),
+                Err(e) => panic!("cannot open Azure-backed database: {}", e.text),
+            }
+        };
+        for index in 0..ROWS {
+            let fill = (b'a' + (index % 26) as u8) as char;
+            let text = fill.to_string().repeat(ROW_BYTES);
+            let id = add(&mut Connection::new(&store), &text, index as i64);
+            assert_eq!(id, index as i64 + 1);
+        }
+        let write_time = started.elapsed();
+        let (requests, reads, writes, deletes, request_bytes, response_bytes) = stats.snapshot();
+        let (peak, current) = working_set_bytes();
+        println!(
+            "ASP-27 live Azure write phase: {ROWS} rows, {} MiB logical data, MartekoDB memory budget {MEMORY_MB} MiB; {requests} HTTP operations ({reads} reads, {writes} writes, {deletes} deletes), {request_bytes} request-body bytes, {response_bytes} response-body bytes, {write_time:?}; test-process working set baseline {baseline} MiB, peak {peak} MiB, at end {current} MiB (includes Rust test harness)",
+            ROWS * ROW_BYTES / (1 << 20)
+        );
+        use std::io::Write;
+        std::io::stdout().flush().unwrap();
+        // Deliberately do not drop the store or join its Azure worker. This models an abrupt stop.
+        std::process::exit(0);
+    }
+
+    let child = std::process::Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", TEST, "--ignored", "--nocapture"])
+        .env("MARTEKO_AZURE_TEST_STAGE", "write")
+        .output()
+        .expect("start the isolated write process");
+    let child_output = String::from_utf8_lossy(&child.stdout);
+    print!("{child_output}");
+    let child_error = String::from_utf8_lossy(&child.stderr);
+    eprint!("{child_error}");
+    assert!(child.status.success(), "write process failed: {}", child.status);
+
+    let reopen_started = Instant::now();
+    let (baseline, _) = working_set_bytes();
+    let stats = super::blob::live_stats();
+    stats.reset();
+    let opened = Store::open_azure(&address, &database, &NOTES, Some(MEMORY_MB))
+        .unwrap_or_else(|e| panic!("after abrupt stop, Azure data could not reopen: {}", e.text));
+    let store = opened.store;
+    let verified = AtomicUsize::new(0);
+    let bytes = AtomicUsize::new(0);
+    let keep = |row: &super::Row| {
+        let id = row.whole(0);
+        let text = row.text(1);
+        assert!((1..=ROWS as i64).contains(&id));
+        let fill = (b'a' + ((id - 1) as usize % 26) as u8) as char;
+        assert_eq!(text.len(), ROW_BYTES);
+        assert!(text.bytes().all(|byte| byte == fill as u8), "row {id} changed after restart");
+        assert_eq!(row.whole(2), id - 1);
+        verified.fetch_add(1, Ordering::Relaxed);
+        bytes.fetch_add(text.len(), Ordering::Relaxed);
+    };
+    Connection::new(&store).ask(&super::tests::ALL, &[], keep).unwrap();
+    let (verified, bytes) = (verified.into_inner(), bytes.into_inner());
+    assert_eq!(verified, ROWS, "some Azure rows were lost on abrupt stop");
+    assert_eq!(bytes, ROWS * ROW_BYTES);
+    let (requests, reads, writes, deletes, request_bytes, response_bytes) = stats.snapshot();
+    let (peak, current) = working_set_bytes();
+    println!(
+        "ASP-27 live Azure recovery phase: verified {verified} rows / {} MiB after abrupt process exit, MartekoDB memory budget {MEMORY_MB} MiB; {requests} HTTP operations ({reads} reads, {writes} writes, {deletes} deletes), {request_bytes} request-body bytes, {response_bytes} response-body bytes; reopen+scan {:?}; test-process working set baseline {baseline} MiB, peak {peak} MiB, at end {current} MiB (includes Rust test harness)",
+        bytes / (1 << 20), reopen_started.elapsed()
+    );
+}
+
+#[cfg(windows)]
+fn working_set_bytes() -> (u64, u64) {
+    #[repr(C)]
+    struct Counters {
+        cb: u32,
+        page_fault_count: u32,
+        peak_working_set_size: usize,
+        working_set_size: usize,
+        quota_peak_paged_pool_usage: usize,
+        quota_paged_pool_usage: usize,
+        quota_peak_non_paged_pool_usage: usize,
+        quota_non_paged_pool_usage: usize,
+        pagefile_usage: usize,
+        peak_pagefile_usage: usize,
+        private_usage: usize,
+    }
+    #[link(name = "psapi")]
+    unsafe extern "system" {
+        fn GetCurrentProcess() -> *mut std::ffi::c_void;
+        fn GetProcessMemoryInfo(process: *mut std::ffi::c_void, counters: *mut Counters, size: u32) -> i32;
+    }
+    let mut counters = Counters {
+        cb: std::mem::size_of::<Counters>() as u32,
+        page_fault_count: 0,
+        peak_working_set_size: 0,
+        working_set_size: 0,
+        quota_peak_paged_pool_usage: 0,
+        quota_paged_pool_usage: 0,
+        quota_peak_non_paged_pool_usage: 0,
+        quota_non_paged_pool_usage: 0,
+        pagefile_usage: 0,
+        peak_pagefile_usage: 0,
+        private_usage: 0,
+    };
+    // SAFETY: the OS writes a PROCESS_MEMORY_COUNTERS_EX-sized struct to valid stack memory.
+    let ok = unsafe { GetProcessMemoryInfo(GetCurrentProcess(), &mut counters, counters.cb) };
+    assert_ne!(ok, 0, "GetProcessMemoryInfo failed");
+    (counters.peak_working_set_size as u64 / (1 << 20), counters.working_set_size as u64 / (1 << 20))
+}
+
+#[cfg(not(windows))]
+fn working_set_bytes() -> (u64, u64) { (0, 0) }
+
 #[test]
 fn a_blob_snapshot_larger_than_memory_reopens() {
     let azure = Azure::start();

@@ -11,6 +11,28 @@ cargo run -p marteko-bench --release -- lists   # one task
 
 C needs a C compiler (`cc`, `gcc` or `clang`, or set `CC`). Without one, C is skipped.
 
+## MartekoDB over-memory check on real Azure
+
+This separate check writes more data than MartekoDB's configured database-memory budget, exits the
+writer process without dropping the store, and starts a fresh process to verify every row. It is
+not part of the .NET speed comparison. It needs a private Blob container and an Entra identity with
+`Storage Blob Data Contributor`; log in with `az login`. Use a new database path for every run:
+
+```powershell
+$env:MARTEKO_AZURE_TEST_ADDRESS = "https://<account>.blob.core.windows.net/<private-container>"
+$env:MARTEKO_AZURE_TEST_DATABASE = "asp27-<unique-run-name>"
+cargo test -p marteko-server --release --features own-azure `
+  live_blob_larger_than_memory_survives_abrupt_stop -- `
+  --ignored --nocapture --test-threads=1
+```
+
+The opt-in test uses 72 MiB of row data with a 16 MiB MartekoDB budget (the current minimum),
+records write/recovery times, Blob client HTTP method and body-byte counts, and Windows process
+working-set peak. The process working set includes the Rust test harness and runtime; it is not the
+MartekoDB page-cache budget. The test leaves its data in the container; remove the private test
+container after the run. The [13 December 2026 report](reports/azure-blob-over-memory-2026-12-13.md)
+records a real Azure run.
+
 | Task | What it does |
 | --- | --- |
 | `fib` | Recursive Fibonacci of 38: about 125 million function calls, pure arithmetic |
@@ -520,8 +542,9 @@ The fastest of 5 runs. Windows had no C compiler.
 
 - Postgres and SQL Server on Linux.
 - HTTPS, and a database with encryption.
-- A real cloud, a real Linux server, and visitors or a database on another computer.
-- MartekoDB in Azure Blob Storage.
+- A real Linux server, and visitors or a database on another computer.
+- Azure Blob Storage is tested separately; it is not part of this .NET comparison. See the
+  [Azure over-memory report](reports/azure-blob-over-memory-2026-12-13.md).
 - macOS, and anything else than .NET: no Go, Java or Node.
 
 ## Full database and server profile, 10 December 2026
