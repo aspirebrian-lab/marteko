@@ -71,8 +71,8 @@ show
                     td "7,948"
                 tr
                     th "SQL Server / Windows" with scope "row"
-                    td "1,338"
-                    td "1,796"
+                    td "3,313"
+                    td "1,880"
                 tr
                     th "SQL Server / WSL2" with scope "row"
                     td "2,715"

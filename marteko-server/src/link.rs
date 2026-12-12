@@ -127,11 +127,13 @@ impl Link {
                 return Ok(true);
             }
             #[cfg(feature = "sqlserver")]
-            Self::SqlServer(_) => {
+            Self::SqlServer(c) => {
                 if 1 + first.columns.len() + steps.iter().map(|s| 1 + s.table.columns.len()).sum::<usize>() > 1024 {
                     return Ok(false);
                 }
-                crate::sql::Dialect::SqlServer
+                let sql = crate::sql::Dialect::SqlServer.match_words(first, steps);
+                c.match_once(&sql, |r| row(&Row::SqlServer(r)))?;
+                return Ok(true);
             }
             #[cfg(feature = "mongodb")]
             Self::MongoDb(c) => return c.match_rows(first, steps, |r| row(&Row::MongoDb(r))),

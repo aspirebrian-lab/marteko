@@ -665,6 +665,19 @@ impl Connection {
         self.settle(|_| {}).map(|()| true)
     }
 
+    /// Like other reads, a match outside a unit can use one consistent snapshot.
+    /// Run the isolation change inside sp_executesql so it cannot leak into a
+    /// later unit on the pooled connection. Active units retain their isolation.
+    pub fn match_once(&mut self, sql: &str, row: impl FnMut(&Row)) -> Done<()> {
+        self.settle(|_| {})?;
+        if self.turn == Turn::None && self.snapshot {
+            self.add_sql(&format!("SET TRANSACTION ISOLATION LEVEL SNAPSHOT; {sql}"));
+        } else {
+            self.add_sql(sql);
+        }
+        self.settle(row)
+    }
+
     pub fn run_once(&mut self, sql: &str, mut row: impl FnMut(&Row)) -> Done<()> {
         self.settle(|_| {})?;
         self.exchange(SQL, &wide(sql), &mut row)

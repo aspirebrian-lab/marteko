@@ -106,6 +106,32 @@ fn native_match_results_agree_across_backends() {
     }
 }
 
+#[cfg(feature = "sqlserver")]
+#[test]
+fn sqlserver_matches_scope_snapshot_to_standalone_reads() {
+    let Some(temp) = Temp::far("MARTEKO_TEST_SQLSERVER", crate::sql::Dialect::SqlServer) else { return };
+    let _db = temp.open(&NOTES).unwrap();
+    let Temp::Far(address, _) = &temp else { unreachable!() };
+    let mut connection = crate::sqlserver::Connection::open(address).unwrap();
+    const ISOLATION: &str = "SELECT transaction_isolation_level FROM sys.dm_exec_sessions WHERE session_id = @@SPID";
+    let mut level = 0;
+    connection.run_once(ISOLATION, |row| level = row.whole(0)).unwrap();
+    assert_eq!(level, 4, "pooled connection starts serializable");
+    connection.match_once(ISOLATION, |row| level = row.whole(0)).unwrap();
+    assert_eq!(level, 5, "standalone matches use a consistent snapshot");
+    connection.run_once(ISOLATION, |row| level = row.whole(0)).unwrap();
+    assert_eq!(level, 4, "snapshot must not leak out of sp_executesql");
+    connection.begin(false).unwrap();
+    connection.match_once(ISOLATION, |row| level = row.whole(0)).unwrap();
+    assert_eq!(level, 4, "matches in a unit retain serializable isolation");
+    connection.rollback().unwrap();
+    connection.run_once("ALTER DATABASE CURRENT SET ALLOW_SNAPSHOT_ISOLATION OFF", |_| {}).unwrap();
+    drop(connection);
+    let mut connection = crate::sqlserver::Connection::open(address).unwrap();
+    connection.match_once(ISOLATION, |row| level = row.whole(0)).unwrap();
+    assert_eq!(level, 4, "databases without snapshot support keep the locking read");
+}
+
 /// A database that is gone after the test.
 enum Temp {
     File(PathBuf),
