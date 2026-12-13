@@ -8,8 +8,12 @@ show
         article
             title "Release notes"
             heading "Marteko 0.2.1"
-            paragraph "Improves chained database matches on PostgreSQL and SQL Server and fixes the MongoDB benchmark baseline."
-            link "See the measured results" to Speed
+            paragraph "December 12, 2026 · Faster chained matches and a corrected MongoDB benchmark baseline."
+            paragraph "PostgreSQL now reuses prepared match statements; PostgreSQL and SQL Server use indexed join keys. The .NET MongoDB benchmark uses an asynchronous cursor. The published join test returns the same 500 rows in the same order for both servers."
+            paragraph with class "download-links"
+                link "Install Marteko" to Begin with class "go"
+                link "GitHub release" with href "https://github.com/aspirebrian-lab/marteko/releases/tag/v0.2.1", class "go download-secondary"
+            link "See all measured results" to Speed
             heading "Marteko 0.2.0"
             paragraph "December 11, 2026 · A larger preview of the language and its tools"
             paragraph with class "download-links"

@@ -15,8 +15,23 @@ show
                     return "Hello {name}, {times} times"
 
                 print greet with "Ada", 3
+            paragraph "Inputs follow the order under input. For a nested call, store the inner result first, then pass it to the outer call. This makes each input and its place clear."
+            code
+                function doubled
+                input: Number value
+                returns: Number
+                    return value * 2
+
+                function add
+                input: Number left, Number right
+                returns: Number
+                    return left + right
+
+                Number twice = doubled with 4
+                print add with twice, 3
             heading "It can go wrong"
             paragraph "A function that can fail says so. Who uses it must handle that."
+            paragraph "Inside an if it fails block, error is the failure message. It only exists in that block. Arguments follow the order listed under input."
             code
                 function half
                 input: Number n

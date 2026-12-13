@@ -2,7 +2,8 @@ part SpeedProgramsPanel
 show
     section with class "speed-panel speed-language-panel"
         heading "Programs, against Rust and C"
-        paragraph "Time to finish, so lower is better. Measured on Linux."
+        paragraph "Time to finish, so lower is better. Ubuntu 24.04 WSL2, December 13, 2026, i5-13600KF with 20 threads. Each number is the fastest of five runs. Rust and generated Marteko use opt-level 3; C uses -O3. These compare specific implementations, not whole languages. In the list task, C uses the standard qsort with a comparator and Rust uses sort_unstable_by."
+        link "Full run details and exact timings" with href "https://github.com/aspirebrian-lab/marteko/blob/main/benchmarks/reports/programs-2026-12-13.md", class "next"
         table
             thead
                 tr
@@ -13,21 +14,21 @@ show
             tbody
                 tr
                     th "125 million function calls" with scope "row"
-                    td "75 ms"
-                    td "75 ms"
-                    td "41 ms"
+                    td "68 ms"
+                    td "67 ms"
+                    td "38 ms"
                 tr
                     th "Filter and sort four million numbers" with scope "row"
-                    td "17 ms"
-                    td "17 ms"
-                    td "123 ms"
+                    td "16 ms"
+                    td "15 ms"
+                    td "111 ms"
                 tr
                     th "Search and sort 524,288 people" with scope "row"
-                    td "36 ms"
+                    td "32 ms"
+                    td "31 ms"
                     td "35 ms"
-                    td "40 ms"
                 tr
                     th "Pi in 200 million steps" with scope "row"
-                    td "163 ms"
-                    td "162 ms"
-                    td "163 ms"
+                    td "146 ms"
+                    td "147 ms"
+                    td "146 ms"

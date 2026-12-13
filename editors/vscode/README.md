@@ -6,7 +6,7 @@ Colours, errors while you type, hover, go to definition, completion and snippets
 
 Install the Marteko CLI from [Begin here](https://martekolang.com/begin/) to enable live diagnostics, hover, and the run commands.
 
-Download [the VSIX](https://github.com/aspirebrian-lab/marteko/releases/download/v0.1.2/marteko-lang-0.1.3.vsix). On Windows, Linux, and macOS, install it with **Extensions → Install from VSIX…**, or run `code --install-extension marteko-lang-0.1.3.vsix`. Open a `.mko` file to get started.
+Download [VS Code extension 0.1.3](https://marketplace.visualstudio.com/_apis/public/gallery/publishers/marteko/vsextensions/marteko-lang/0.1.3/vspackage). Its version is separate from the Marteko CLI version. On Windows, Linux, and macOS, install it with **Extensions → Install from VSIX…**, or run `code --install-extension marteko-lang-0.1.3.vsix`. Open a `.mko` file to get started.
 
 ![A Marteko page with syntax highlighting in the Marteko Dark palette](https://raw.githubusercontent.com/aspirebrian-lab/marteko/main/editors/vscode/icons/preview.png)
 

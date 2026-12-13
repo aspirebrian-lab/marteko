@@ -136,18 +136,24 @@ Not measured at all: HTTPS, a real cloud, and a database on another computer.
 
 ### Programs
 
-Against hand-written Rust and C (Linux, 8 December 2026):
+Against hand-written Rust and C (Ubuntu 24.04 WSL2, 13 December 2026, i5-13600KF, 20 threads):
 
 | Task | Marteko | Rust | C |
 | --- | --- | --- | --- |
-| 125 million function calls | 75 ms | 75 ms | 41 ms |
-| Filter and sort four million numbers | 17 ms | 17 ms | 123 ms |
-| Search and sort 524,288 people | 36 ms | 35 ms | 40 ms |
-| Pi in 200 million steps | 163 ms | 162 ms | 163 ms |
+| 125 million function calls | 68 ms | 67 ms | 38 ms |
+| Filter and sort four million numbers | 16 ms | 15 ms | 111 ms |
+| Search and sort 524,288 people | 32 ms | 31 ms | 35 ms |
+| Pi in 200 million steps | 146 ms | 147 ms | 146 ms |
 
-All numbers are in the files `results*.csv` in [`benchmarks/`](benchmarks), and how it was measured is in
-[`benchmarks/README.md`](benchmarks/README.md). To measure it yourself, and make the graphs
-again: `cargo run -p marteko-bench --release --bin marteko-bench-server`.
+Each is the fastest of five runs. Rust and generated Marteko use `opt-level=3`; C uses `-O3`.
+These are four particular programs, not a general language ranking. In the list task C uses the
+standard `qsort` with a comparator, while Rust uses `sort_unstable_by`.
+
+Server measurements are in the `results*.csv` files in [`benchmarks/`](benchmarks). The four program
+timings and their exact setup are in the [13 December microbenchmark report](benchmarks/reports/programs-2026-12-13.md).
+See [`benchmarks/README.md`](benchmarks/README.md) for the method. Run the program benchmarks with
+`cargo run -p marteko-bench --release`; rebuild server graphs with
+`cargo run -p marteko-bench --release --bin marteko-bench-server`.
 
 ## Install the command line tool (once)
 

@@ -5,8 +5,8 @@ show
     use Top
     section with class "wide hero"
         section with class "say"
-            title "Code that reads like sentences"
-            paragraph "One language for programs, servers and pages. It compiles to Rust." with class "lead"
+            title "For .NET developers building APIs and apps"
+            paragraph "Build servers, database apps and pages in one language. Marteko compiles to Rust and checks mistakes before code runs." with class "lead"
             row
                 link "Begin here" to Begin with class "go"
                 link "See the language" to Values with class "quiet"
@@ -48,11 +48,12 @@ show
         link "Explore MartekoDB" to OwnDatabase
         paragraph "Declare Secret values in app.settings. The compiler blocks directly logging or returning those values."
         link "Read about settings and secrets" to Settings
-        paragraph "Prefer to write the app in Rust? Run marteko new my-app --rust to create the Rust starter."
+            paragraph "Marteko compiles to Rust, but it does not yet import arbitrary Rust crates. marteko new my-app --rust creates a separate Rust project, not a mixed Marteko and Rust app."
+            link "See what is ready today" to Begin
     section with class "wide band split premium-panel stats-panel"
         section
             heading "Chained database matches in Marteko and .NET"
-            paragraph "Requests per second at 512 concurrent visitors, measured December 12, 2026. See all six load levels, including the ones where .NET led."
+            paragraph "Requests per second at 512 concurrent clients, measured December 12, 2026. See all six load levels, including the ones where .NET led."
             link "See the benchmark graphs" to Speed
         table
             thead
@@ -85,6 +86,7 @@ show
                     th "MongoDB / WSL2" with scope "row"
                     td "40"
                     td "30"
+        paragraph "MongoDB's 37–40 here is for the full HTTP request that joins 500 rows. It is not raw database throughput; see the separate read and write tasks on the speed page."
     section with class "wide band last"
         heading "Your first page in five minutes"
         link "Begin here" to Begin with class "go"

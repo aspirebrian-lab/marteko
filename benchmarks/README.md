@@ -1,8 +1,11 @@
 # Benchmarks: Marteko against Rust and C
 
 Every folder is one task, written three times: in Marteko, in Rust and in C, the
-way an experienced programmer would write it. The tool builds all three with
-full optimisation, checks that they print exactly the same, and measures them.
+way an experienced programmer would write it. The tool builds generated Marteko
+and Rust with `rustc -C opt-level=3`, and C with `-O3`. It checks that all three
+print exactly the same, then reports the fastest of five runs. The examples
+compare these specific implementations, not languages in general; for example,
+the list task uses C's generic `qsort` comparator and Rust's `sort_unstable_by`.
 
 ```powershell
 cargo run -p marteko-bench --release            # everything

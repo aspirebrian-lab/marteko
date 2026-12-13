@@ -69,8 +69,8 @@ show
     if group is "waiting"
         subheading "Waiting time and memory"
         div with class "speed-charts"
-            use SpeedChart with name "99% wait less: one word (ms)", left "Marteko", right ".NET", points waiting_0
-            use SpeedChart with name "99% wait less: another server (ms)", left "Marteko", right ".NET", points waiting_1
+            use SpeedChart with name "P99 wait: one word (ms)", left "Marteko", right ".NET", points waiting_0
+            use SpeedChart with name "P99 wait: another server (ms)", left "Marteko", right ".NET", points waiting_1
             use SpeedChart with name "Memory of the server (MB)", left "Marteko", right ".NET", points waiting_2
     if group is "speed-linux"
         subheading "Requests per second"
@@ -84,8 +84,8 @@ show
     if group is "waiting-linux"
         subheading "Waiting time and memory"
         div with class "speed-charts"
-            use SpeedChart with name "99% wait less: one word (ms)", left "Marteko", right ".NET", points waiting_linux_0
-            use SpeedChart with name "99% wait less: another server (ms)", left "Marteko", right ".NET", points waiting_linux_1
+            use SpeedChart with name "P99 wait: one word (ms)", left "Marteko", right ".NET", points waiting_linux_0
+            use SpeedChart with name "P99 wait: another server (ms)", left "Marteko", right ".NET", points waiting_linux_1
             use SpeedChart with name "Memory of the server (MB)", left "Marteko", right ".NET", points waiting_linux_2
     if group is "databases"
         subheading "Requests per second"

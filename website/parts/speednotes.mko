@@ -3,8 +3,10 @@ show
     section with class "speed-panel speed-notes-panel"
         heading "What to know about these numbers"
         list
-            item "The visitors run on the same computer as the server, so they use a large part of it too."
-            item "These are the best of 3 rounds."
+            item "Visitors are simulated clients making concurrent requests. The load generator and server share one computer, so the generator uses some of its CPU too."
+            item "The Windows and Linux server charts are short runs: three 4-second rounds, with the best round shown. This is not a long-run average or median."
+            item "P99 is the 99th-percentile wait: 99% of requests finish within that time."
+            item "The database backend and chained-match panels are separate workloads with their own run lengths. Do not compare their raw requests-per-second values across panels."
             item "These runs used one computer and WSL2, not Azure or another cloud."
             item "The Linux external databases ran in local WSL containers. No firewall rule was added."
             item "The `far` maximum at 512 visitors was 263 ms on Linux and 60 ms on Windows."

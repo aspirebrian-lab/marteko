@@ -10,10 +10,11 @@ part SpeedMatch
 show
     section with class "speed-panel premium-panel"
         heading "Chained database matches"
-        paragraph "Requests per second for an HTTP query that joins 500 orders to customers and regions. Higher is better. Both servers return the same 500 rows in the same order."
+        paragraph "Requests per second for an HTTP query that joins 500 orders to customers and regions. Higher is better. Both servers return the same 500 rows in the same order. This is a complete HTTP query, not raw database throughput."
+        paragraph "MongoDB's 30–55 requests per second here measures this 500-row join workload. The separate database charts below measure other tasks; compare results within each workload."
         paragraph "PostgreSQL: Marteko leads by 20 to 42% on Windows and 56 to 79% on WSL2. SQL Server: after enabling snapshot reads for standalone chained matches, Marteko leads at all six Windows levels (1.60x to 1.82x) and all six WSL2 levels."
         paragraph "MongoDB: Marteko trails by 3 to 5% at 1 and 4 visitors and leads at every measured level from 16 to 512 on both platforms."
-        paragraph "December 12, 2026. Windows 11 and Ubuntu 24.04 WSL2, with local WSL2 database services. SQL Server was rerun after the snapshot-read fix, with three rounds at each visitor level. .NET 10 uses EF Core for PostgreSQL and SQL Server and the asynchronous MongoDB C# driver for MongoDB. PostgreSQL and SQL Server use three 4-second rounds. MongoDB uses two 30-second rounds. Each comparison uses the same profile for both servers."
+        paragraph "December 12, 2026. Windows 11 and Ubuntu 24.04 WSL2, with local WSL2 database services. Each visitor level is a number of simultaneous simulated clients. SQL Server was rerun after the snapshot-read fix. .NET 10 uses EF Core for PostgreSQL and SQL Server and the asynchronous MongoDB C# driver for MongoDB. PostgreSQL and SQL Server use three 4-second rounds; MongoDB uses two 30-second rounds. Each comparison uses the same profile for both servers."
         section with class "speed-grid"
             use SpeedChart with name "PostgreSQL / Windows", left "Marteko", right ".NET", points postgresWindows
             use SpeedChart with name "PostgreSQL / WSL2", left "Marteko", right ".NET", points postgresLinux

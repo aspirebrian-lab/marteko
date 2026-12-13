@@ -161,7 +161,8 @@ fn build_rust(source: &Path, binary: &Path) -> Result<PathBuf, String> {
 fn build_c(cc: &str, source: &Path, binary: &Path) -> Result<PathBuf, String> {
     run_compiler(
         Command::new(cc)
-            .args(["-O2", "-o"])
+            // Match rustc's opt-level=3 for the Rust and generated Marteko binaries.
+            .args(["-O3", "-o"])
             .arg(binary)
             .arg(source)
             .arg("-lm"),
