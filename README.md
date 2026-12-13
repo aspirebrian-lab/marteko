@@ -6,7 +6,7 @@ A readable language that compiles to Rust, for programs, servers and pages. With
 frontend framework, a component library, a design system and a command line tool.
 A marteko is a little monkey, in the dialect of Ghent.
 
-**[The site, with the docs and examples](https://happy-desert-023d96503.4.azurestaticapps.net)**
+**[The site, with the docs and examples](https://martekolang.com)**
 
 ```kotlin
 server Shop
