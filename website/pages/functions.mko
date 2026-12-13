@@ -15,7 +15,7 @@ show
                     return "Hello {name}, {times} times"
 
                 print greet with "Ada", 3
-            paragraph "Inputs follow the order under input. For a nested call, store the inner result first, then pass it to the outer call. This makes each input and its place clear."
+            paragraph "Inputs are positional: greet takes name first, then times. When a call result feeds one of several inputs, store it in a variable first and pass that variable in the right slot. This avoids commas being read as part of the inner call."
             code
                 function doubled
                 input: Number value
