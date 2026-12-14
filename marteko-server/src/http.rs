@@ -3,7 +3,9 @@
 //! behind a web server that has it before you open it to the internet.
 
 use std::io;
-use std::net::{IpAddr, Ipv4Addr, SocketAddr, TcpListener, TcpStream};
+use std::net::{IpAddr, Ipv4Addr, SocketAddr, TcpListener};
+#[cfg(any(target_os = "linux", windows))]
+use std::net::TcpStream;
 #[cfg(windows)]
 use std::net::ToSocketAddrs;
 use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -268,6 +270,8 @@ struct Head {
 }
 
 impl Arriving {
+    /// Only the Linux crew and the Windows shared loop start from a stream.
+    #[cfg(any(target_os = "linux", windows))]
     pub fn new(stream: &TcpStream) -> io::Result<Arriving> {
         Ok(Arriving::from(stream.peer_addr()?.ip()))
     }

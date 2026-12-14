@@ -183,10 +183,10 @@ impl Plan {
         plan.columns = q.columns.iter().map(|name| planner.cell(name)).collect::<Result<_, _>>()?;
         plan.blank = found.shape.fields.iter().map(Field::blank).collect();
         plan.set = q.set.iter().map(|name| planner.cell(name)).collect::<Result<_, _>>()?;
-        if q.scale {
-            if q.what != What::UpdateAll || plan.set.len() != 1 || found.shape.fields[plan.set[0]].kind != ColumnKind::Decimal {
-                return Err("a computed update needs one Decimal field in a bulk update".into());
-            }
+        if q.scale
+            && (q.what != What::UpdateAll || plan.set.len() != 1 || found.shape.fields[plan.set[0]].kind != ColumnKind::Decimal)
+        {
+            return Err("a computed update needs one Decimal field in a bulk update".into());
         }
         let (first, stored) = match q.what {
             What::Add | What::Update => (1, &plan.columns[..]),

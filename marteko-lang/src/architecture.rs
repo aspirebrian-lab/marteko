@@ -103,11 +103,12 @@ impl Architecture {
                 if rules {
                     continue;
                 }
-                if let [project, name, at, path, rest @ ..] = tokens {
-                    if project.is("project") && at.is("at") {
-                        architecture.add_project(name, path, rest)?;
-                        continue;
-                    }
+                if let [project, name, at, path, rest @ ..] = tokens
+                    && project.is("project")
+                    && at.is("at")
+                {
+                    architecture.add_project(name, path, rest)?;
+                    continue;
                 }
             }
             declarations.push((rules && line.indent > 0, line));

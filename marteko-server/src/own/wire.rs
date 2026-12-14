@@ -173,28 +173,6 @@ impl Want {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn computed_update_flag_roundtrips_and_old_queries_stay_unchanged() {
-        let mut plain = Query::new(What::UpdateAll, "prices");
-        plain.set.push("price".into());
-        let mut bytes = Vec::new();
-        plain.write(&mut bytes);
-        assert_eq!(Query::read(&bytes), Some(plain));
-
-        let mut scaled = Query::new(What::UpdateAll, "prices");
-        scaled.set.push("price".into());
-        scaled.scale = true;
-        let mut bytes = Vec::new();
-        scaled.write(&mut bytes);
-        assert_eq!(bytes.last(), Some(&1));
-        assert_eq!(Query::read(&bytes), Some(scaled));
-    }
-}
-
 impl Term {
     fn write(&self, out: &mut Vec<u8>) {
         match self {
@@ -350,5 +328,27 @@ pub fn kind_name(kind: ColumnKind) -> &'static str {
         ColumnKind::Password => "Password",
         ColumnKind::List => "List",
         ColumnKind::Type => "another type",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn computed_update_flag_roundtrips_and_old_queries_stay_unchanged() {
+        let mut plain = Query::new(What::UpdateAll, "prices");
+        plain.set.push("price".into());
+        let mut bytes = Vec::new();
+        plain.write(&mut bytes);
+        assert_eq!(Query::read(&bytes), Some(plain));
+
+        let mut scaled = Query::new(What::UpdateAll, "prices");
+        scaled.set.push("price".into());
+        scaled.scale = true;
+        let mut bytes = Vec::new();
+        scaled.write(&mut bytes);
+        assert_eq!(bytes.last(), Some(&1));
+        assert_eq!(Query::read(&bytes), Some(scaled));
     }
 }

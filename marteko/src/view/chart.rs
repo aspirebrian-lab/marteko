@@ -105,7 +105,7 @@ fn grouped_number(value: &str) -> String {
     if first != 0 {
         grouped.push_str(&digits[..first]);
     }
-    for (index, chunk) in digits[first..].as_bytes().chunks(3).enumerate() {
+    for (index, chunk) in digits.as_bytes()[first..].chunks(3).enumerate() {
         if first != 0 || index != 0 {
             grouped.push(',');
         }
