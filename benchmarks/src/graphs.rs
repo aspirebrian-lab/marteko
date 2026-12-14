@@ -71,7 +71,8 @@ type Panel<'a> = (&'a str, &'a str, &'a dyn Fn(&Row) -> f64);
 /// Makes the pictures again.
 pub fn draw(from: &Path, into: &Path) -> Result<(), String> {
     let mut web = WebCharts::default();
-    for (system, of) in [("Windows", ""), ("Linux", "-linux")] {
+    // macOS only shows up once `results-macos.csv` exists.
+    for (system, of) in [("Windows", ""), ("Linux", "-linux"), ("macOS", "-macos")] {
         let results = from.join(format!("results{of}.csv"));
         if results.exists() {
             let rows = read(&results).ok_or_else(|| format!("{} cannot be read", results.display()))?;
