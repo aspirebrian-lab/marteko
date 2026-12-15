@@ -647,8 +647,10 @@ Host: x
         let listener = crate::http::open("127.0.0.1", 0).unwrap();
         let address = listener.local_addr().unwrap();
 
+        // macOS keeps at most `kern.ipc.somaxconn` (128 by default) waiting, and resets the rest.
+        let crowd = if cfg!(target_os = "macos") { 100 } else { 500 };
         let begin = Instant::now();
-        let all: Vec<TcpStream> = (0..500).map(|_| TcpStream::connect(address).unwrap()).collect();
+        let all: Vec<TcpStream> = (0..crowd).map(|_| TcpStream::connect(address).unwrap()).collect();
 
         assert!(begin.elapsed() < Duration::from_millis(900), "{:?}", begin.elapsed());
         drop(all);
