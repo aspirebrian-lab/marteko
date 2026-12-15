@@ -382,6 +382,14 @@ fn everyone_gets_a_turn() {
 fn slow_server() -> std::io::Result<()> {
     const ITEM: &str = r#"{"id":50,"name":"item 50","price":2.5,"sold":false}"#;
     let listener = TcpListener::bind(("127.0.0.1", 8194))?;
+    // Rust asks macOS for a waiting row of 128, and .NET opens more connections than that at
+    // once with 512 visitors. Ask again for more; `kern.ipc.somaxconn` still caps it.
+    #[cfg(target_os = "macos")]
+    let listener: TcpListener = {
+        let socket = Socket::from(listener);
+        socket.listen(4096)?;
+        socket.into()
+    };
     let reply = format!(
         "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{ITEM}",
         ITEM.len()
