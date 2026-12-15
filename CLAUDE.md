@@ -4,5 +4,4 @@
 2. Before changing code: `codegraph impact <symbol>` on what will change; name what it could affect.
 3. After the change is committed and the PR is made: update the status file: run `codegraph export --base HEAD` and commit `.codegraph/` into the PR (the GitHub workflow writes it clean after the merge).
 4. Reviews: `codegraph branch <name>`.
-Scan mode manual: nothing scans by itself; `codegraph refresh` (or "Scan now" on the start page) scans on request.
 <!-- codegraph:end -->
