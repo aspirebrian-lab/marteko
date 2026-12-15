@@ -548,7 +548,7 @@ The fastest of 5 runs. Windows had no C compiler.
 - A real Linux server, and visitors or a database on another computer.
 - Azure Blob Storage is tested separately; it is not part of this .NET comparison. See the
   [Azure over-memory report](reports/azure-blob-over-memory-2026-12-13.md).
-- macOS, and anything else than .NET: no Go, Java or Node.
+- Anything else than .NET: no Go, Java or Node. macOS is measured from 15 December 2026, below.
 
 ## Full database and server profile, 10 December 2026
 
@@ -575,3 +575,44 @@ bulk changes with the external databases. The page lists every setup and task se
 Results describe one computer and this benchmark harness; they are not cloud, production, or
 cross-machine measurements. See [`reports/big-bench-2026-12-10.md`](reports/big-bench-2026-12-10.md)
 for the rerun summary and fixes.
+
+## macOS, SQLite, 15 December 2026
+
+Another computer: an Apple M4 Pro laptop with 14 cores (10 fast, 4 slow) and 24 GB, macOS 27.2.
+So compare Marteko with .NET here, not with the Windows and Linux numbers above. Same tool, same
+rounds: the best of 3 rounds of 4 seconds. The file is `results-macos.csv`.
+
+```bash
+sudo sysctl -w kern.ipc.somaxconn=1024   # until the next restart
+cargo run -p marteko-bench --release --bin marteko-bench-server
+```
+
+macOS keeps at most 128 connections waiting by default (`kern.ipc.somaxconn`). With 512 visitors that
+is too few: connections were reset, for both servers. Marteko and the slow test server ask for 4096,
+but macOS gives no more than `somaxconn`. `CORES` does not work here: macOS has no `taskset`.
+
+| Task | 1 visitor: Marteko | .NET | 64 visitors: Marteko | .NET | 512 visitors: Marteko | .NET |
+| --- | --- | --- | --- | --- | --- | --- |
+| hello | 64,488 | 33,177 | 172,305 | 119,632 | 175,257 | 124,086 |
+| log | 50,709 | 27,534 | 158,005 | 121,353 | 158,851 | 130,399 |
+| one item | 61,592 | 32,392 | 170,614 | 120,467 | 174,137 | 125,240 |
+| 100 items | 40,174 | 25,212 | 158,408 | 128,370 | 159,663 | 125,824 |
+| send | 62,787 | 31,253 | 170,152 | 124,716 | 173,658 | 127,113 |
+| db one | 55,332 | 22,293 | 163,651 | 83,632 | 163,538 | 82,792 |
+| db 20 | 34,433 | 17,814 | 150,587 | 77,943 | 151,744 | 77,259 |
+| db match chain | 3,322 | 3,042 | 31,496 | 25,304 | 32,898 | 24,374 |
+| db store | 32,640 | 14,629 | 46,368 | 18,076 | 43,129 | 17,635 |
+| db set below | 33,195 | 9,038 | 29,645 | 124 | 56,866 | 1,059 |
+| db remove below | 25,445 | 10,494 | 27,142 | 88 | 45,750 | 770 |
+| far | 26,980 | 15,270 | 82,192 | 62,030 | 81,605 | 60,322 |
+| far slow | 18 | 18 | 1,183 | 1,184 | 9,293 | 9,238 |
+
+- **1.6 to 2.0x with 1 visitor, and 1.2 to 1.4x with 64 or 512** without a database. `far slow` is level.
+- **SQLite is 1.9 to 2.6x faster**, and changing many rows at once 54 to 59x with 512 visitors.
+- **Here Marteko also waits less.** With 512 visitors, 99% wait at most 3.7 ms for `hello` (.NET 5.1 ms)
+  and 7.6 ms for `far` (11.7 ms). The longest wait for `far` is 11 ms, and 20 ms for .NET. Storing:
+  99% within 25 ms, and 181 ms for .NET, whose longest wait was 3.3 seconds.
+- Memory with 512 visitors: 165 MB for Marteko, 428 MB for .NET.
+- From 1 to 4 visitors a build ran on the same laptop for a short while, so those numbers can be a
+  little low. From 16 visitors on it was quiet, apart from normal desktop programs.
+- Not measured on macOS: MartekoDB, Postgres, SQL Server and MongoDB.

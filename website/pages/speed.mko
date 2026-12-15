@@ -1,5 +1,5 @@
 page Speed at "/speed"
-about "Marteko against .NET 10, on Windows and Linux, with five databases: requests per second, waiting time and memory."
+about "Marteko against .NET 10, on Windows, Linux and macOS, with five databases: requests per second, waiting time and memory."
 
 show
     use Top
@@ -10,6 +10,7 @@ show
         use SpeedMatch
         use SpeedWindowsPanel
         use SpeedLinuxPanel
+        use SpeedMacosPanel
         use SpeedDatabases
         use SpeedProgramsPanel
         use SpeedNotesPanel
