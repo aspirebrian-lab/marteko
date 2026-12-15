@@ -580,7 +580,8 @@ for the rerun summary and fixes.
 
 Another computer: an Apple M4 Pro laptop with 14 cores (10 fast, 4 slow) and 24 GB, macOS 27.2.
 So compare Marteko with .NET here, not with the Windows and Linux numbers above. Same tool, same
-rounds: the best of 3 rounds of 4 seconds. The file is `results-macos.csv`.
+rounds: the best of 3 rounds of 4 seconds. Not so for `db set below` and `db remove below`: each
+visitor sends 5 of them, and the speed comes from how long those took. The file is `results-macos.csv`.
 
 ```bash
 sudo sysctl -w kern.ipc.somaxconn=1024   # until the next restart
@@ -608,7 +609,8 @@ but macOS gives no more than `somaxconn`. `CORES` does not work here: macOS has 
 | far slow | 18 | 18 | 1,183 | 1,184 | 9,293 | 9,238 |
 
 - **1.6 to 2.0x with 1 visitor, and 1.2 to 1.4x with 64 or 512** without a database. `far slow` is level.
-- **SQLite is 1.9 to 2.6x faster**, and changing many rows at once 54 to 59x with 512 visitors.
+- **Reading and storing with SQLite is 1.9 to 2.6x faster** with 64 or 512 visitors. A chain of
+  matches (`db match chain`) is 1.2 to 1.4x, and changing many rows at once 54 to 59x with 512 visitors.
 - **Here Marteko also waits less.** With 512 visitors, 99% wait at most 3.7 ms for `hello` (.NET 5.1 ms)
   and 7.6 ms for `far` (11.7 ms). The longest wait for `far` is 11 ms, and 20 ms for .NET. Storing:
   99% within 25 ms, and 181 ms for .NET, whose longest wait was 3.3 seconds.
