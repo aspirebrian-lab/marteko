@@ -71,7 +71,8 @@ type Panel<'a> = (&'a str, &'a str, &'a dyn Fn(&Row) -> f64);
 /// Makes the pictures again.
 pub fn draw(from: &Path, into: &Path) -> Result<(), String> {
     let mut web = WebCharts::default();
-    for (system, of) in [("Windows", ""), ("Linux", "-linux")] {
+    // macOS only shows up once `results-macos.csv` exists.
+    for (system, of) in [("Windows", ""), ("Linux", "-linux"), ("macOS", "-macos")] {
         let results = from.join(format!("results{of}.csv"));
         if results.exists() {
             let rows = read(&results).ok_or_else(|| format!("{} cannot be read", results.display()))?;
@@ -81,6 +82,9 @@ pub fn draw(from: &Path, into: &Path) -> Result<(), String> {
     databases(from, into, &mut web)?;
     overview(from, &mut web)?;
     backend_overviews(from, &mut web)?;
+    if web.lists.contains("List of SpeedPoint martekodb_0 ") {
+        docs_group(&mut web);
+    }
     if web.views.is_empty() {
         web.views.push_str("    paragraph \"No benchmark results yet.\"\n");
     }
@@ -300,8 +304,6 @@ fn databases(from: &Path, into: &Path, web: &mut WebCharts) -> Result<(), String
     if own.iter().any(|r| r.server == "MartekoDB") {
         let title = "Windows: requests per second, both in Marteko. Higher is better";
         both_looks(&own, into, "martekodb", title, ["MartekoDB", "SQLite"], &panels)?;
-        // The MartekoDB docs page also uses the picture.
-        both_looks(&own, &from.join("../website/public/graphs"), "martekodb", title, ["MartekoDB", "SQLite"], &panels)?;
         web_group(web, &own, "martekodb", "Requests per second", ["MartekoDB", "SQLite"], &panels);
     }
     let mut linux_own = Vec::new();
@@ -314,6 +316,16 @@ fn databases(from: &Path, into: &Path, web: &mut WebCharts) -> Result<(), String
         web_group(web, &linux_own, "linux-martekodb", "Linux · requests per second", ["MartekoDB", "SQLite"], &panels);
     }
     Ok(())
+}
+
+/// The same MartekoDB charts on the MartekoDB docs page, with names for readers who did not
+/// see the speed page.
+fn docs_group(out: &mut WebCharts) {
+    let names = ["Find one note", "Read 20 notes", "Store a note"];
+    writeln!(out.views, "    if group is \"martekodb-docs\"\n        subheading \"Windows 11 · requests per second\"\n        div with class \"speed-charts\"").unwrap();
+    for (i, name) in names.iter().enumerate() {
+        writeln!(out.views, "            use SpeedChart with name {name:?}, left \"MartekoDB\", right \"SQLite\", points martekodb_{i}").unwrap();
+    }
 }
 
 fn both_looks(rows: &[Row], into: &Path, name: &str, title: &str, names: [&str; 2], panels: &[Panel]) -> Result<(), String> {
@@ -338,8 +350,8 @@ fn pictures(rows: &[Row], into: &Path, system: &str, of: &str, web: &mut WebChar
         ("Ask another server", "far", &speed),
     ];
     let waits: [Panel; 3] = [
-        ("99% wait less: one word (ms)", "hello", &most),
-        ("99% wait less: another server (ms)", "far", &most),
+        ("P99 wait: one word (ms)", "hello", &most),
+        ("P99 wait: another server (ms)", "far", &most),
         ("Memory of the server (MB)", "hello", &memory),
     ];
     let speed = format!("speed{of}");

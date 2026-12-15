@@ -1,0 +1,43 @@
+part SpeedMacosPanel
+show
+    section with class "speed-panel speed-environment-panel"
+        heading "macOS"
+        paragraph "December 15, 2026 · macOS 27 on an Apple M4 Pro laptop with 14 cores and 24 GB. Another computer than Windows and Linux, so compare Marteko with .NET here, not with the other panels."
+        use SpeedCharts with group "speed-macos"
+        use SpeedCharts with group "waiting-macos"
+        list
+            item "With 64 visitors, Marteko is 1.2 to 2 times faster, and 2.6 times for storing."
+            item "Here the waits are shorter than in .NET too: the longest wait for one word with 512 visitors is 5.6 ms, and 10 ms for .NET."
+            item "macOS keeps at most 128 connections waiting by default. For 512 visitors, kern.ipc.somaxconn was raised to 1024."
+        subheading "Requests per second, with 64 visitors"
+        table
+            thead
+                tr
+                    th "Task" with scope "col"
+                    th "Marteko" with scope "col"
+                    th ".NET" with scope "col"
+            tbody
+                tr
+                    th "One word" with scope "row"
+                    td "172,305"
+                    td "119,632"
+                tr
+                    th "100 items as JSON" with scope "row"
+                    td "158,408"
+                    td "128,370"
+                tr
+                    th "Receive and check JSON" with scope "row"
+                    td "170,152"
+                    td "124,716"
+                tr
+                    th "Read from the database" with scope "row"
+                    td "163,651"
+                    td "83,632"
+                tr
+                    th "Store in the database" with scope "row"
+                    td "46,368"
+                    td "18,076"
+                tr
+                    th "Ask another server" with scope "row"
+                    td "82,192"
+                    td "62,030"

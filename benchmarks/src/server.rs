@@ -7,6 +7,7 @@
 //! only does that, with what was measured before. With `QUICK=1` it takes a minute or two, to
 //! see whether something helps. On Linux, `CORES=2` gives each server only so many processors,
 //! like a small container in the cloud.
+//! On macOS the results go to `results-macos*.csv`, next to those of Windows and Linux.
 //! `DATABASE=postgres`, `"sql server"` or `mongodb`, with an `ADDRESS` as .NET writes it, measures
 //! the database tasks there. It makes the databases `bench_marteko` and `bench_dotnet` again.
 //! `DATABASE=marteko` measures MartekoDB, against SQLite in .NET. `DATABASE="marteko server"` has
@@ -70,7 +71,13 @@ fn run() -> Result<(), String> {
     let own = std::env::var("DATABASE").ok().filter(|kind| kind.starts_with("marteko"));
     let own = own.as_deref();
     let place = if own.is_some() { None } else { Elsewhere::find()? };
-    let system = if cfg!(windows) { "" } else { "-linux" };
+    let system = if cfg!(windows) {
+        ""
+    } else if cfg!(target_os = "macos") {
+        "-macos"
+    } else {
+        "-linux"
+    };
     let kind = own.or(place.as_ref().map(|p| p.kind.as_str()));
     let of = kind.map(|k| format!("-{}", k.replace(' ', "-"))).unwrap_or_default();
     let (results, pictures) = (here.join(format!("results{system}{of}.csv")), here.join("graphs"));
@@ -375,6 +382,14 @@ fn everyone_gets_a_turn() {
 fn slow_server() -> std::io::Result<()> {
     const ITEM: &str = r#"{"id":50,"name":"item 50","price":2.5,"sold":false}"#;
     let listener = TcpListener::bind(("127.0.0.1", 8194))?;
+    // Rust asks macOS for a waiting row of 128, and .NET opens more connections than that at
+    // once with 512 visitors. Ask again for more; `kern.ipc.somaxconn` still caps it.
+    #[cfg(target_os = "macos")]
+    let listener: TcpListener = {
+        let socket = Socket::from(listener);
+        socket.listen(4096)?;
+        socket.into()
+    };
     let reply = format!(
         "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{ITEM}",
         ITEM.len()
@@ -493,6 +508,9 @@ impl Server {
     fn start(name: &'static str, command: &mut Command, port: u16) -> Result<Server, String> {
         let mut few;
         let command = match std::env::var("CORES").ok().and_then(|n| n.parse::<usize>().ok()) {
+            Some(_) if cfg!(target_os = "macos") => {
+                return Err("CORES needs `taskset`, which only Linux has".into());
+            }
             Some(cores) if name != "far" => {
                 few = Command::new("taskset");
                 few.arg("-c").arg(format!("0-{}", cores - 1)).arg(command.get_program()).args(command.get_args());
@@ -567,7 +585,16 @@ impl Server {
             unsafe { GetProcessTimes(self.child.as_raw_handle().cast(), &mut start, &mut end, &mut kernel, &mut user) };
             Duration::from_nanos((kernel + user) * 100)
         }
-        #[cfg(not(windows))]
+        #[cfg(target_os = "macos")]
+        {
+            // macOS has no `/proc`: `ps` gives the processor time as [[dd-]hh:]mm:ss.ss.
+            let out = Command::new("ps").args(["-o", "time=", "-p", &self.child.id().to_string()]).output();
+            let text = out.map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string()).unwrap_or_default();
+            let (days, clock) = text.split_once('-').unwrap_or(("0", &text));
+            let seconds = clock.split(':').fold(0.0, |total, part| total * 60.0 + part.parse::<f64>().unwrap_or(0.0));
+            Duration::from_secs_f64(days.parse::<f64>().unwrap_or(0.0) * 86_400.0 + seconds)
+        }
+        #[cfg(not(any(windows, target_os = "macos")))]
         {
             // In steps of 10 ms, after the name between ( and ).
             let stat = std::fs::read_to_string(format!("/proc/{}/stat", self.child.id())).unwrap_or_default();
@@ -589,6 +616,10 @@ impl Server {
                 let last = text.trim().rsplit("\",\"").next()?.to_string();
                 last.chars().filter(char::is_ascii_digit).collect::<String>().parse().ok()
             })
+        } else if cfg!(target_os = "macos") {
+            // The resident memory, in kilobytes.
+            let out = Command::new("ps").args(["-o", "rss=", "-p", &pid.to_string()]).output();
+            out.ok().and_then(|o| String::from_utf8_lossy(&o.stdout).trim().parse().ok())
         } else {
             let status = std::fs::read_to_string(format!("/proc/{pid}/status")).unwrap_or_default();
             let line = status.lines().find_map(|l| l.strip_prefix("VmRSS:"));
@@ -639,7 +670,12 @@ impl Visitor {
         // thousands of closed connections in TIME_WAIT across workloads; a
         // unique source address keeps those tuples from exhausting one port pool.
         let address = NEXT_LOCAL_ADDRESS.fetch_add(1, Ordering::Relaxed) % 0x00ff_fffe + 2;
-        let source = SocketAddr::from(([127, (address >> 16) as u8, (address >> 8) as u8, address as u8], 0));
+        let source = if cfg!(target_os = "macos") {
+            // macOS only has 127.0.0.1 on loopback: other 127.x addresses cannot be bound.
+            SocketAddr::from(([127, 0, 0, 1], 0))
+        } else {
+            SocketAddr::from(([127, (address >> 16) as u8, (address >> 8) as u8, address as u8], 0))
+        };
         let socket = (0..50)
             .find_map(|_| {
                 let socket = match Socket::new(Domain::IPV4, Type::STREAM, Some(Protocol::TCP)) {
@@ -652,7 +688,12 @@ impl Visitor {
                 };
                 match socket.bind(&source.into()).and_then(|_| socket.connect(&at.into())) {
                     Ok(()) => Some(Ok(socket)),
-                    Err(error) if matches!(error.kind(), ErrorKind::WouldBlock | ErrorKind::AddrInUse) => {
+                    // On macOS every visitor shares one source address, so its ports can run out
+                    // for a moment: then connect says AddrNotAvailable, and a closed port comes back.
+                    Err(error)
+                        if matches!(error.kind(), ErrorKind::WouldBlock | ErrorKind::AddrInUse)
+                            || (cfg!(target_os = "macos") && error.kind() == ErrorKind::AddrNotAvailable) =>
+                    {
                         std::thread::sleep(Duration::from_millis(10));
                         None
                     }

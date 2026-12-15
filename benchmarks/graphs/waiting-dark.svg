@@ -4,7 +4,7 @@
 <path d="M20 54h18" stroke="#338ced" stroke-width="2" stroke-linecap="round"/><circle cx="29" cy="54" r="4" fill="#338ced"/><text x="45" y="58" fill="#efefef">Marteko</text>
 <path d="M124 54h18" stroke="#e76624" stroke-width="2" stroke-linecap="round"/><circle cx="133" cy="54" r="4" fill="#e76624"/><text x="149" y="58" fill="#efefef">.NET</text>
 <text x="940" y="58" text-anchor="end" fill="#9c9c9c">Across: how many visitors ask at the same time</text>
-<text x="20" y="98" font-size="13" font-weight="600" fill="#efefef">99% wait less: one word (ms)</text>
+<text x="20" y="98" font-size="13" font-weight="600" fill="#efefef">P99 wait: one word (ms)</text>
 <path d="M52 294.0H274" stroke="#333333"/><text x="44" y="298.0" text-anchor="end" fill="#9c9c9c">0</text>
 <path d="M52 250.0H274" stroke="#333333"/><text x="44" y="254.0" text-anchor="end" fill="#9c9c9c">2.5</text>
 <path d="M52 206.0H274" stroke="#333333"/><text x="44" y="210.0" text-anchor="end" fill="#9c9c9c">5</text>
@@ -32,7 +32,7 @@
 <circle cx="274.0" cy="128.1" r="4" fill="#e76624" stroke="#191919" stroke-width="2"><title>.NET, 512 visitors: 9.4</title></circle>
 <text x="283" y="237.6" fill="#efefef">3.4</text>
 <text x="283" y="132.1" fill="#efefef">9.4</text>
-<text x="340" y="98" font-size="13" font-weight="600" fill="#efefef">99% wait less: another server (ms)</text>
+<text x="340" y="98" font-size="13" font-weight="600" fill="#efefef">P99 wait: another server (ms)</text>
 <path d="M372 294.0H594" stroke="#333333"/><text x="364" y="298.0" text-anchor="end" fill="#9c9c9c">0</text>
 <path d="M372 235.3H594" stroke="#333333"/><text x="364" y="239.3" text-anchor="end" fill="#9c9c9c">10</text>
 <path d="M372 176.7H594" stroke="#333333"/><text x="364" y="180.7" text-anchor="end" fill="#9c9c9c">20</text>
