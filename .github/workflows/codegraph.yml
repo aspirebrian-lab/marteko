@@ -1,0 +1,52 @@
+# Keeps .codegraph/ (the code graph, see `codegraph export`) current: after every push to
+# main it exports the graph and commits .codegraph/ when it changed.
+# Languages: Rust, Marteko, Python. Written by `codegraph export --workflow`.
+
+# codegraph is a private repository: add a secret CODEGRAPH_TOKEN, a fine-grained token that
+# can read aspirebrian-lab/codegraph (Contents: read).
+
+name: codegraph
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: [".codegraph/**"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: codegraph-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  export:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0  # to compare with the commit of the last export
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Install codegraph
+        run: pip install "git+https://x-access-token:${{ secrets.CODEGRAPH_TOKEN }}@github.com/aspirebrian-lab/codegraph"
+      - name: Install rust-analyzer
+        run: rustup component add rust-analyzer  # for the toolchain the repository uses
+      - name: Build the Marteko server (exact Marteko links)
+        run: cargo build --bin marteko
+      - name: Export the graph
+        env:
+          CODEGRAPH_CACHE: ${{ runner.temp }}/codegraph
+        run: codegraph export --base HEAD
+      - name: Commit .codegraph/ when it changed
+        run: |
+          git add .codegraph
+          if git diff --cached --quiet; then echo "no change"; exit 0; fi
+          git -c user.name="github-actions[bot]" \
+              -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+              commit -m "Update .codegraph [skip ci]"
+          git pull --rebase origin "$GITHUB_REF_NAME"
+          git push origin "HEAD:$GITHUB_REF_NAME"
