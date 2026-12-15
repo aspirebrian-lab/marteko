@@ -688,7 +688,12 @@ impl Visitor {
                 };
                 match socket.bind(&source.into()).and_then(|_| socket.connect(&at.into())) {
                     Ok(()) => Some(Ok(socket)),
-                    Err(error) if matches!(error.kind(), ErrorKind::WouldBlock | ErrorKind::AddrInUse) => {
+                    // On macOS every visitor shares one source address, so its ports can run out
+                    // for a moment: then connect says AddrNotAvailable, and a closed port comes back.
+                    Err(error)
+                        if matches!(error.kind(), ErrorKind::WouldBlock | ErrorKind::AddrInUse)
+                            || (cfg!(target_os = "macos") && error.kind() == ErrorKind::AddrNotAvailable) =>
+                    {
                         std::thread::sleep(Duration::from_millis(10));
                         None
                     }
