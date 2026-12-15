@@ -2,9 +2,6 @@
 # main it exports the graph and commits .codegraph/ when it changed.
 # Languages: Rust, Marteko, Python. Written by `codegraph export --workflow`.
 
-# codegraph is a private repository: add a secret CODEGRAPH_TOKEN, a fine-grained token that
-# can read aspirebrian-lab/codegraph (Contents: read).
-
 name: codegraph
 
 on:
@@ -32,7 +29,7 @@ jobs:
         with:
           python-version: "3.13"
       - name: Install codegraph
-        run: pip install "git+https://x-access-token:${{ secrets.CODEGRAPH_TOKEN }}@github.com/aspirebrian-lab/codegraph"
+        run: pip install "git+https://github.com/aspirebrian-lab/codegraph"
       - name: Install rust-analyzer
         run: rustup component add rust-analyzer  # for the toolchain the repository uses
       - name: Build the Marteko server (exact Marteko links)
