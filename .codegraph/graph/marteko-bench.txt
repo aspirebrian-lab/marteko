@@ -1,0 +1,117 @@
+codegraph graph 1
+group marteko-bench
+
+@benchmarks/src/graphs.rs	rust	wmh1sw		12k7ft
+ 0xt3h4	function	474-479	round_steps()	rs::graphs/tests/round_steps().		2lwbu6 mapun8
+ 0yrgqp	function	177-240	backend_overviews()	rs::graphs/backend_overviews().		dm72hv	buq322 duhbb0 u7yzcg	A separate normalized comparison for each database backend shown on the speed page.
+ 12k7ft	module	1-481	graphs	rs::graphs/	-			The graphs in the README, made from the files `results*.csv`. Everything in them was measured.
+ 1lu8ju	const	58-61	LOOKS	rs::graphs/LOOKS.			4sl3hb ghkqjf h2nmmc mms9av nq1kyx qgjk3a uazopn
+ 2lwbu6	function	452-458	scale()	rs::graphs/scale().				Round steps from 0 to above the highest value: how large, and how many.
+ 3hp24b	field	16-17	Row.memory	rs::graphs/Row#memory.				In MB, after all tasks with this many visitors.
+ 4sl3hb	field	50-50	Look.back	rs::graphs/Look#back.
+ 58l8bz	field	10-10	Row.task	rs::graphs/Row#task.
+ 60sna0	const	67-67	TOP	rs::graphs/TOP.
+ 63uzw7	const	63-63	SERVERS	rs::graphs/SERVERS.
+ 7tbwzo	field	14-15	Row.waits	rs::graphs/Row#waits.				In microseconds: half of the requests, 99% of them, and the longest.
+ 9ian6f	function	412-450	one()	rs::graphs/one().		2lwbu6 mapun8	4sl3hb 58l8bz h2nmmc hbznbf mms9av nq1kyx oj69o6 qgjk3a s7644b tb4r1x uazopn yy0e6m
+ 9jgzvt	function	32-46	read()	rs::graphs/read().			3hp24b 58l8bz 7tbwzo ewpp4v hbznbf s7644b tb4r1x
+ b0hrh1	const	20-20	HEAD	rs::graphs/HEAD.
+ buq322	field	368-368	WebCharts.lists	rs::graphs/WebCharts#lists.
+ dm72hv	function	156-175	csv_fields()	rs::graphs/csv_fields().				Reads a CSV row with quoted fields and doubled quote escapes.
+ duhbb0	type	366-370	WebCharts	rs::graphs/WebCharts#
+ ewpp4v	field	13-13	Row.per_second	rs::graphs/Row#per_second.
+ ghkqjf	field	49-49	Look.name	rs::graphs/Look#name.
+ h2nmmc	type	48-56	Look	rs::graphs/Look#
+ hbznbf	field	11-11	Row.visitors	rs::graphs/Row#visitors.
+ ijkbpr	function	242-319	databases()	rs::graphs/databases().		9jgzvt q7stn6 wv1k8a	58l8bz 63uzw7 duhbb0 ewpp4v s7644b tb4r1x yy0e6m	The other databases, only on Windows: Linux does not have all of them.
+ kt1tg3	function	99-154	overview()	rs::graphs/overview().		dm72hv wv1k8a	3hp24b 58l8bz 7tbwzo duhbb0 ewpp4v hbznbf s7644b tb4r1x yy0e6m	A broad score built from the full benchmark matrix. Ratios normalize unlike workloads
+ mapun8	function	460-468	short()	rs::graphs/short().
+ mbiyri	const	64-64	WIDTH	rs::graphs/WIDTH.
+ mms9av	field	51-51	Look.text	rs::graphs/Look#text.
+ nq1kyx	field	54-55	Look.lines	rs::graphs/Look#lines.				The first and the second of the two that are compared.
+ ofan9m	function	71-97	draw()	rs::graphs/draw().		0yrgqp 9jgzvt ijkbpr kt1tg3 qtwjfu uwcxh9	buq322 duhbb0 u7yzcg	Makes the pictures again.
+ oj69o6	const	66-66	PANEL	rs::graphs/PANEL.			mbiyri qwpz93
+ ou918s	function	394-410	picture()	rs::graphs/picture().		9ian6f	4sl3hb 60sna0 h2nmmc mbiyri mms9av nq1kyx oj69o6 qgjk3a qwpz93 s7644b yy0e6m
+ q7stn6	function	331-337	both_looks()	rs::graphs/both_looks().		ou918s	1lu8ju ghkqjf s7644b yy0e6m
+ qgjk3a	field	52-52	Look.quiet	rs::graphs/Look#quiet.
+ qtwjfu	function	339-364	pictures()	rs::graphs/pictures().		q7stn6 wv1k8a	3hp24b 63uzw7 7tbwzo duhbb0 ewpp4v s7644b yy0e6m
+ qwpz93	const	65-65	ACROSS	rs::graphs/ACROSS.
+ s7644b	type	7-18	Row	rs::graphs/Row#				One line of `results.csv`.
+ tb4r1x	field	12-12	Row.server	rs::graphs/Row#server.
+ tbw1dp	module	470-480	tests	rs::graphs/tests/	-
+ u7yzcg	field	369-369	WebCharts.views	rs::graphs/WebCharts#views.
+ uazopn	field	53-53	Look.grid	rs::graphs/Look#grid.
+ uwcxh9	function	321-329	docs_group()	rs::graphs/docs_group().			duhbb0 u7yzcg	The same MartekoDB charts on the MartekoDB docs page, with names for readers who did not
+ wv1k8a	function	372-392	web_group()	rs::graphs/web_group().			58l8bz buq322 duhbb0 hbznbf s7644b tb4r1x u7yzcg yy0e6m	Writes the same measured series as Marteko list literals for the website.
+ yfzykq	function	22-30	save()	rs::graphs/save().			3hp24b 58l8bz 7tbwzo ewpp4v hbznbf s7644b tb4r1x
+ yy0e6m	type	69-69	Panel	rs::graphs/Panel#			s7644b
+
+@benchmarks/src/main.rs	rust	98tyv4
+ 8laeck	const	14-14	RUNS	rs::RUNS.
+ fxg0qw	function	101-103	exe()	rs::exe().
+ gbt5od	function	161-171	build_c()	rs::build_c().		qhz227
+ hadk2f	function	199-209	find_c_compiler()	rs::find_c_compiler().
+ m7nkk0	function	141-159	build_rust()	rs::build_rust().		qhz227
+ o3z0v3	function	182-197	measure()	rs::measure().			8laeck	The fastest of RUNS runs, and what the program printed.
+ qhz227	function	173-180	run_compiler()	rs::run_compiler().
+
+@benchmarks/src/server.rs	rust	igw90s		117ahw 12k7ft 4uuzyy ox1n8g rwdjf0
+ 03y88g	function	423-425	ms()	rs::ms().	98tyv4 igw90s
+ 0kwehq	function	436-472	build_marteko()	rs::build_marteko().	98tyv4 igw90s	am3qlp fxg0qw ivryyr k7fpfp m7nkk0	6yod2m zi1xyl	Marteko: every `.mko` file in the task folder, compiled to Rust, then by rustc.
+ 0tqm78	field	320-320	Elsewhere.address	rs::Elsewhere#address.
+ 117ahw	type	492-498	Server	rs::Server#				A server that runs; it stops when this is dropped.
+ 26c3hf	field	748-749	Load.half	rs::Load#half.				Half of the visitors waited less than this, in microseconds.
+ 2fxxza	const	30-30	MEASURE	rs::MEASURE.
+ 2jc78s	field	746-746	Load.per_second	rs::Load#per_second.
+ 3o966i	function	66-296	run()	rs::run().		03y88g 0kwehq 4zzn9m 52o7ls 5zx4vc 6s0tgi cib2fn dl0ghw fi4dwt fs2fb0 j2eknk jg36xj k7fpfp nzqzsx ofan9m r4d4i5 r4y7se xbhi43 yfzykq ytya98 yxyg72 zb3n8z	117ahw 12k7ft 26c3hf 2fxxza 2jc78s 3hp24b 3u0gud 4dk9bz 4uuzyy 57hr9f 58l8bz 7tbwzo 8lgdxa 9p5yab d45x8y ewpp4v fil3w9 hbznbf hzybur jgnata ox1n8g s14ydv s7644b tb4r1x tv0sfw vuzds0 zozlu2
+ 3u0gud	field	753-754	Load.work	rs::Load#work.				Processor time of the server for one request, in microseconds.
+ 4dk9bz	const	314-315	DATABASES	rs::DATABASES.				For Marteko and for .NET.
+ 4uuzyy	type	317-321	Elsewhere	rs::Elsewhere#				Another database than SQLite.
+ 4zzn9m	function	763-785	patient()	rs::patient().		fi4dwt viuj35	117ahw a3dm86 ox1n8g zozlu2	Windows sometimes has no room for more connections, and .NET sometimes gives an error while
+ 52o7ls	function	298-312	start_martekodb()	rs::start_martekodb().		dl0ghw k7fpfp	117ahw	MartekoDB as a server, and its address with the key in it.
+ 57hr9f	const	34-35	BULK_REQUESTS_PER_VISITOR	rs::BULK_REQUESTS_PER_VISITOR.				A finite set of fresh groups keeps every bulk update/delete request meaningful.
+ 5zx4vc	function	367-379	everyone_gets_a_turn()	rs::everyone_gets_a_turn().				Windows lets a thread that just woke up go first, so a few visitors would do
+ 6s0tgi	function	324-333	Elsewhere.find()	rs::impl#[Elsewhere]find().			0tqm78 4uuzyy 8lgdxa
+ 74jx3k	field	657-657	Visitor.stream	rs::Visitor#stream.
+ 8lgdxa	field	319-319	Elsewhere.kind	rs::Elsewhere#kind.
+ 8n6zji	function	711-742	Visitor.ask()	rs::impl#[Visitor]ask().			74jx3k x00y2n ywzdp7	Sends a request and waits for the whole answer, which is then in `buffer`.
+ 9p5yab	const	43-57	TASKS	rs::TASKS.
+ a3dm86	field	496-496	Server.port	rs::Server#port.
+ bp00t7	const	31-32	REQUEST_TIMEOUT	rs::REQUEST_TIMEOUT.				Slow hosts can take longer than one measurement window to drain a request.
+ cegnta	const	383-383	ITEM	rs::ITEM.
+ cib2fn	function	559-572	Server.ask_with_timeout()	rs::impl#[Server]ask_with_timeout().		8n6zji femkgo xu0e37	a3dm86 rwdjf0 x00y2n ywzdp7
+ d45x8y	field	750-751	Load.most	rs::Load#most.				And 99% less than this.
+ dl0ghw	function	508-552	Server.start()	rs::impl#[Server]start().		nzqzsx xbhi43	117ahw a3dm86 hzybur zo1s4q zozlu2
+ dzvd9q	function	501-504	Server.drop()	rs::impl#[Server][Drop]drop().			zo1s4q	Executes the destructor for this type.
+ femkgo	function	663-665	Visitor.connect()	rs::impl#[Visitor]connect().		h26lgi	rwdjf0
+ fi4dwt	function	643-645	has_dynamic_group()	rs::has_dynamic_group().
+ fil3w9	field	752-752	Load.longest	rs::Load#longest.
+ fs2fb0	function	381-421	slow_server()	rs::slow_server().			cegnta	Another server, which takes 50 ms for an item.
+ gwx7ps	function	59-64	main()	rs::main().	98tyv4 igw90s	03y88g 0kwehq 3o966i fxg0qw gbt5od hadk2f m7nkk0 o3z0v3
+ h26lgi	function	667-709	Visitor.connect_from()	rs::impl#[Visitor]connect_from().			74jx3k p35j47 rwdjf0 x00y2n ywzdp7
+ hzybur	field	497-497	Server.started	rs::Server#started.
+ j2eknk	function	474-490	build_dotnet()	rs::build_dotnet().		k7fpfp	4uuzyy 8lgdxa
+ jg36xj	function	39-41	quick()	rs::quick().
+ jgnata	const	29-29	WARM_UP	rs::WARM_UP.
+ k7fpfp	function	427-434	build()	rs::build().
+ nzqzsx	function	554-557	Server.ask()	rs::impl#[Server]ask().		cib2fn		The status and the body.
+ ox1n8g	type	745-755	Load	rs::Load#
+ p35j47	const	27-27	NEXT_LOCAL_ADDRESS	rs::NEXT_LOCAL_ADDRESS.
+ r4d4i5	function	758-760	Load.waits()	rs::impl#[Load]waits().			26c3hf d45x8y fil3w9
+ r4y7se	function	574-605	Server.worked()	rs::impl#[Server]worked().			zo1s4q	The processor time it used until now.
+ rptzjd	module	1-860	crate	rs::crate/	-			`cargo run -p marteko-bench --release`: measures Marteko against Rust and C.
+ rwdjf0	type	655-660	Visitor	rs::Visitor#				One connection that stays open.
+ s14ydv	field	747-747	Load.count	rs::Load#count.
+ tv0sfw	const	33-33	ROUNDS	rs::ROUNDS.
+ viuj35	function	787-859	load()	rs::load().		8n6zji fi4dwt h26lgi ypndto	26c3hf 2jc78s 3u0gud 57hr9f bp00t7 d45x8y fil3w9 ox1n8g rwdjf0 s14ydv	Everyone asks, waits for the answer, and asks again, until the time is up.
+ vuzds0	const	36-37	VISITORS	rs::VISITORS.				How many visitors ask at the same time.
+ x00y2n	field	659-659	Visitor.filled	rs::Visitor#filled.
+ xbhi43	function	635-641	request()	rs::request().
+ xu0e37	function	651-653	chunked()	rs::chunked().
+ ypndto	function	647-649	request_for_group()	rs::request_for_group().
+ ytya98	function	335-359	Elsewhere.address()	rs::impl#[Elsewhere]address().			0tqm78 8lgdxa
+ ywzdp7	field	658-658	Visitor.buffer	rs::Visitor#buffer.
+ yxyg72	function	361-364	Elsewhere.tell()	rs::impl#[Elsewhere]tell().		ytya98	8lgdxa	For .NET.
+ zb3n8z	function	607-632	Server.memory()	rs::impl#[Server]memory().			zo1s4q	The memory it uses now.
+ zo1s4q	field	495-495	Server.child	rs::Server#child.
+ zozlu2	field	494-494	Server.name	rs::Server#name.

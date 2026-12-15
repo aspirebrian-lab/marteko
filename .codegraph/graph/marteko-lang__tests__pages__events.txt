@@ -1,0 +1,9 @@
+codegraph graph 1
+group marteko-lang/tests/pages/events
+
+@marteko-lang/tests/pages/events/home.mko	marteko	4koip0
+ so6rfd	page	1-13	Home	mko:.:1			k3ewkq
+
+@marteko-lang/tests/pages/events/picker.mko	marteko	bcsomg
+ gynrab	function	4-11	choose	mko:.:4
+ k3ewkq	part	1-2	PenPicker	mko:.:1

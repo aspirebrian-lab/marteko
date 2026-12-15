@@ -1,0 +1,8 @@
+codegraph graph 1
+group marteko-lang/tests/pages/openui
+
+@marteko-lang/tests/pages/openui/home.mko	marteko	fbi6gl
+ 4svujg	page	1-14	Home	mko:.:1			yw4mjc
+
+@marteko-lang/tests/pages/openui/summary.mko	marteko	gkstdl
+ yw4mjc	part	1-7	Summary	mko:.:1

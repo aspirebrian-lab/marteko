@@ -1,0 +1,61 @@
+codegraph graph 1
+group martekodb
+
+@martekodb/src/lib.rs	rust	rarhqu	9om3sj a46oog	ml183s qacjm2 qfoj54 zgje2i
+
+@martekodb/src/main.rs	rust	trc2p9	cd3yew wqdd8a	2bq3kp 5eeajb b6kedj gwlgpt mizp5b ml183s ps3z1s qacjm2 u48tz8
+ 4piqj5	function	31-47	main()	rs::main().		3k6ah5 dtyczw lgi4qp nh9qck
+ a1405z	function	49-51	outside()	rs::outside().
+ guozzf	function	63-73	backups()	rs::backups().		a1405z mcqmu6 nxt3cc	5eeajb b6kedj g14rjj mizp5b ub1voc znc0p7 zyswde	The copies that it makes every day.
+ lgi4qp	function	88-113	run()	rs::run().		9om3sj a1405z cd3yew dp30z7 guozzf j6z171 kdd7ci nh9qck wqdd8a yzjkk1	ml183s ps3z1s xhzunj
+ mcqmu6	function	75-80	read_time()	rs::read_time().				The second of the day.
+ nh9qck	function	53-61	home()	rs::home().		a1405z	0bta7h dfajcj gwlgpt
+ spixyw	function	82-86	times()	rs::times().		mcqmu6
+ u48tz8	module	1-114	crate	rs::crate/	-			MartekoDB for people: what they ask in words. The server is in `main.rs`, and the page of
+ v6f8h6	const	9-26	HELP	rs::HELP.
+ xhzunj	const	28-29	MOST	rs::MOST.				The most that can come in at once.
+
+@martekodb/src/words.rs	rust	ehcgyr	66919u 8m64bq ddik12	14hkb2 2b8qvp 2bq3kp 56wrsj 581i26 6n8lsm 7ibgul bbw4p4 cskytg dmursv eotzk9 hke3rr hzegvv ise1sq jcm4cv k88umi ldcqtx ml183s olv29d olyxu1 oo92cz qacjm2 rb32v8 reoo8g rp1z98 rvan6p suyovm u1m2r1 wbw7vw x739rh ycc7yr ygc491 yr2y9t zbfq4h zi1xyl
+ 039h9e	function	504-525	questions()	rs::words/tests/questions().		jalpd2 l5qzoq	0hwe7z 174n13 77domm 7ibgul 9ty5uy a051ly apxvt3 bfo2ct bqxja3 cskytg d1u1at dmursv ebldgr g1l9e2 gth2dg h03t5y hke3rr hszzeu i0mi4d k88umi lchm6j o0hp6e olyxu1 p2h7br pgatwd q63a4d reoo8g t0hsnx tngt6p ttgamz u0iz2b u37tg9 u80hxj vm2lmq wdtwui ycc7yr yqmuzs zjecyl
+ 1voae2	function	18-20	err()	rs::words/err().		tkzmtl	3oqqd4 jkqd6o m6tnmy oo92cz suyovm uhf3fc
+ 1x0tl5	function	94-106	`Reader<'a>`.new()	rs::words/impl#[`Reader<'a>`]new().		1voae2 74ii4s ddik12 swqn69	4bs0ay 51xcoq 56wrsj eotzk9 mxmw61 ndn87a olyxu1 oo92cz p0secs pqmjg5 rb32v8 suyovm wbw7vw x739rh yi7d5z
+ 2zbiwp	function	282-318	`Reader<'a>`.compare()	rs::words/impl#[`Reader<'a>`]compare().		1voae2 74ii4s 8m64bq dsowxv yc5rg7	2r7zma 4urz8t 51gfi9 7ibgul 7varj6 b481yq c3uv8q cb3wat dmursv ebldgr fa7rxo gj6ndv h03t5y ifknr8 iniv3u k88umi ldcqtx me08rc oifbqu oo92cz pgatwd pqmjg5 qb7wr9 rpb5jp rsgad1 slna68 suyovm tnn8k6 uc91n8 vm2lmq vqh5ql wdlj3n wqef8u x2uftc yr2y9t
+ 38xt6e	function	472-485	lists()	rs::words/tests/lists().			4urz8t b481yq iniv3u ldcqtx ndn87a tnn8k6 v00m8o x739rh zi290y
+ 4bs0ay	field	24-24	Reader.list	rs::words/Reader#list.			x739rh
+ 4cfcbd	function	108-149	`Reader<'a>`.steps()	rs::words/impl#[`Reader<'a>`]steps().		1njjg7 1voae2 6o13tm 8m64bq geqcdf n7nf33 pubqb0 tkzmtl yfu53x z2k6aw	2b8qvp 4urz8t 9ty5uy b481yq c1wcvc gs1dcq hke3rr i0mi4d i8ht8c iniv3u jkqd6o ldcqtx lubb9w m6tnmy nhlv4s nmmd1g p0secs p2h7br pqmjg5 qxaikt suyovm u1m2r1 uhf3fc w2zbbc x8fwbw ycc7yr zjecyl	`None`: it gives the items as they are.
+ 6o13tm	function	245-259	`Reader<'a>`.test()	rs::words/impl#[`Reader<'a>`]test().		knf7hf	5ed7gc eotzk9 oo92cz osdxrs p0secs suyovm tngt6p yi7d5z
+ 9om3sj	function	12-16	read()	rs::words/read().		66919u am3qlp ds60yn	56wrsj olv29d suyovm x739rh
+ a6m4mo	function	541-554	update_parameters_are_data_only()	rs::words/tests/update_parameters_are_data_only().		38xt6e 9om3sj dk2zvj l5qzoq	56wrsj 6bjqo7 6hqq7h 7ibgul a051ly cskytg dmursv ebldgr h03t5y hszzeu k88umi pgatwd tngt6p ttgamz w6zljv yqmuzs
+ b2ai2y	type	191-191	Column	rs::words/Column#
+ c3uv8q	type	32-32	Side.Field	rs::words/Side#Field#			ldcqtx
+ dreqi0	function	447-449	whole()	rs::words/whole().		flnnnl	56wrsj
+ ds60yn	function	36-91	asked()	rs::words/asked().		1voae2 1x0tl5 4cfcbd 74ii4s fp6t9r thbwqa tkzmtl znakdp	0hwe7z 3oqqd4 4bs0ay 51xcoq 56wrsj 6hqq7h 6n8lsm 79kegd 7zzndq a6bs3w a9c5ot bqxja3 cn8q1e eotzk9 fgy7ad gp5bv9 gth2dg hke3rr id11pj ij87v7 k044ab kg7n7o npmci8 olv29d olyxu1 oo92cz p0secs p2h7br pqmjg5 q63a4d rp1z98 s2nf2s scbiar suyovm ttgamz u0iz2b u37tg9 ucoyat wbw7vw wrl9ue x739rh xb8ihd xv4jhk ycc7yr yi7d5z yqmuzs zi290y
+ dsowxv	function	320-325	`Reader<'a>`.side()	rs::words/impl#[`Reader<'a>`]side().		n7nf33 omzp5w	c3uv8q me08rc oo92cz suyovm wdlj3n
+ fp6t9r	function	412-436	`Reader<'a>`.add()	rs::words/impl#[`Reader<'a>`]add().		1voae2 74ii4s n7nf33 znakdp	0hwe7z 3oqqd4 4bs0ay 51xcoq 6aob6p cskytg eotzk9 h5jab8 oo92cz p0secs pqmjg5 suyovm yi7d5z zi290y	`new Pen with colour "red"`
+ geqcdf	function	176-234	`Reader<'a>`.group()	rs::words/impl#[`Reader<'a>`]group().		1voae2 74ii4s 8m64bq n7nf33 wtntyu	174n13 4urz8t 51xcoq 5fl8ly 6aob6p 77domm apxvt3 b2ai2y b481yq bfo2ct d1u1at eotzk9 g1l9e2 gplcj4 iniv3u lchm6j ldcqtx o0hp6e olyxu1 oo92cz oxoner p0secs q63a4d reoo8g suyovm tnn8k6 u80hxj wdtwui wrl9ue ycc7yr yi7d5z yr0r4p	`group by colour`, and then `select new ColourCount with colour colour, pens count of group`.
+ gplcj4	type	191-191	Column.Extreme	rs::words/Column#Extreme#
+ jalpd2	function	491-493	ask()	rs::words/tests/ask().		38xt6e 9om3sj xlwdq7	olv29d
+ knf7hf	function	261-280	`Reader<'a>`.want()	rs::words/impl#[`Reader<'a>`]want().		1voae2 2zbiwp 74ii4s 8m64bq dsowxv n7nf33	4c0yb3 4pldq5 51gfi9 56wrsj 5ed7gc 5pd3by 7ibgul 8q9dnc b481yq c3uv8q dmursv e7vprz eotzk9 h03t5y husj9h k88umi ldcqtx me08rc nrq5wb nt23wb oo92cz pgatwd pmsxic rsgad1 suyovm sysx30 tnn8k6 wdlj3n yi7d5z
+ l5qzoq	function	500-502	field()	rs::words/tests/field().			k88umi rsgad1
+ me08rc	type	30-34	Side	rs::words/Side#				One side of a comparison.
+ ml183s	module	1-586	words	rs::words/	-			From the words that someone asks to a question for the database. It is the language of
+ mxmw61	field	25-25	Reader.with	rs::words/Reader#with.			56wrsj
+ n7nf33	function	327-345	`Reader<'a>`.field()	rs::words/impl#[`Reader<'a>`]field().		1voae2 74ii4s ddik12	4bs0ay 51xcoq eotzk9 iniv3u ldcqtx mxmw61 ndn87a oo92cz suyovm yi7d5z zi290y
+ omzp5w	function	347-386	`Reader<'a>`.fixed()	rs::words/impl#[`Reader<'a>`]fixed().		1voae2 74ii4s	14hkb2 1mwlu1 40ts0v 4bs0ay 51xcoq 56wrsj aacoy4 be8hb3 c9irzp cj4duw eotzk9 evxb70 kyj8y1 mxmw61 ndn87a nrq5wb oo92cz osdxrs qnaqru snd6s5 suyovm w6zljv xmdciv ygc491 yi7d5z zi290y	The value of something that is the same for every item. `None`: it is not that.
+ ow43u9	function	556-584	mistakes()	rs::words/tests/mistakes().		jalpd2 ql157p
+ p0secs	field	26-26	Reader.query	rs::words/Reader#query.			rb32v8
+ pqmjg5	field	27-27	Reader.values	rs::words/Reader#values.			cskytg
+ pubqb0	function	158-165	`Reader<'a>`.select()	rs::words/impl#[`Reader<'a>`]select().		ynvvmw	6aob6p eotzk9 lchm6j oo92cz q63a4d suyovm ycc7yr yi7d5z	`select colour`, or `select new Short with name colour`.
+ ql157p	function	495-498	says()	rs::words/tests/says().		38xt6e 9om3sj xlwdq7
+ thbwqa	function	240-243	`Reader<'a>`.only()	rs::words/impl#[`Reader<'a>`]only().		6o13tm	oo92cz suyovm wbw7vw
+ wbw7vw	type	22-28	Reader	rs::words/Reader#				Someone asks something about this list.
+ wdlj3n	type	33-33	Side.Fixed	rs::words/Side#Fixed#			56wrsj
+ wtntyu	function	439-445	place()	rs::words/place().				Where this name is. Adds it when it is not there.
+ xlwdq7	function	487-489	with()	rs::words/tests/with().		dk2zvj	56wrsj nrq5wb w6zljv
+ xr2f24	function	527-539	changes()	rs::words/tests/changes().		38xt6e 9om3sj jalpd2	174n13 6hqq7h a051ly cskytg h5jab8 hszzeu id11pj k044ab olyxu1 t0hsnx tngt6p ttgamz uwj8cp yqmuzs
+ yc5rg7	function	451-466	value_of()	rs::words/value_of().		9suk2z dreqi0 w3jmd1	3fymts 4urz8t 56wrsj 5y33b7 a051ly b481yq cskytg g0t5pq hszzeu iniv3u ise1sq ldcqtx ml1jtl nrq5wb snd6s5 t0hsnx tnn8k6 uwj8cp v00m8o w6zljv	As the database stores it. `None`: it is of another kind.
+ yfu53x	function	151-156	`Reader<'a>`.count()	rs::words/impl#[`Reader<'a>`]count().		1voae2 dreqi0 omzp5w	cskytg oo92cz suyovm t0hsnx
+ ynvvmw	function	167-174	`Reader<'a>`.column()	rs::words/impl#[`Reader<'a>`]column().		n7nf33 wtntyu	0hwe7z oo92cz p0secs suyovm	Where this field comes in a row.
+ yr0r4p	type	191-191	Column.First	rs::words/Column#First#
+ zkhbrq	module	468-585	tests	rs::words/tests/	-
+ znakdp	function	392-410	`Reader<'a>`.stored()	rs::words/impl#[`Reader<'a>`]stored().		1voae2 74ii4s 8m64bq 9i32v6 n7nf33 omzp5w yc5rg7	4bs0ay 51xcoq cskytg eotzk9 h5jab8 oo92cz suyovm yi7d5z zi290y	The new value of a field.

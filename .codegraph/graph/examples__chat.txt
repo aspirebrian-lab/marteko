@@ -1,0 +1,14 @@
+codegraph graph 1
+group examples/chat
+
+@examples/chat/app.mko	marteko	u0gx8p
+ a8byag	page	6-65	Home	mko:.:6			3atv8x 5dcw3i gsqhze o5zav8 ucjakg
+
+@examples/chat/channel.mko	marteko	pe67w5
+ gsqhze	type	1-4	Channel	mko:.:1
+
+@examples/chat/message.mko	marteko	m706we
+ 3atv8x	type	1-5	Message	mko:.:1
+ 5dcw3i	type	10-12	NewMessage	mko:.:10
+ o5zav8	type	7-8	MessagePage	mko:.:7			3atv8x
+ ucjakg	type	14-17	ServerEvent	mko:.:14			3atv8x gsqhze

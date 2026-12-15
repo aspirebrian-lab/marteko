@@ -1,0 +1,6 @@
+codegraph graph 1
+group scripts
+
+@scripts/bundle.py	python	luoww0
+
+@scripts/check_install.py	python	sbugp6

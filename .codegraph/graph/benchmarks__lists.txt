@@ -1,0 +1,4 @@
+codegraph graph 1
+group benchmarks/lists
+
+@benchmarks/lists/lists.mko	marteko	brs356

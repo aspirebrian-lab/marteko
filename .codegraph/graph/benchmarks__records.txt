@@ -1,0 +1,5 @@
+codegraph graph 1
+group benchmarks/records
+
+@benchmarks/records/records.mko	marteko	uczdov
+ kvgfpb	type	2-26	Person	mko:.:2

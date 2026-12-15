@@ -1,0 +1,24 @@
+codegraph graph 1
+group marteko-lang/tests/pages/site
+
+@marteko-lang/tests/pages/site/found.mko	marteko	oiel8x
+ g1tbxk	part	1-5	Found	mko:.:1			c6o1xv
+
+@marteko-lang/tests/pages/site/home.mko	marteko	nwzevu
+ h6uk3x	function	8-21	again	mko:.:8			c6o1xv g1tbxk loe5fg paaqdq
+ kdjo0k	page	1-6	Home	mko:.:1			c6o1xv
+
+@marteko-lang/tests/pages/site/lists.mko	marteko	snf1pd
+ rentqv	page	1-4	Lists	mko:.:1
+ y48u1x	function	6-34	again	mko:.:6			kdjo0k paaqdq
+
+@marteko-lang/tests/pages/site/menu.mko	marteko	zomh4u
+ c6o1xv	type	1-3	Topic	mko:.:1
+ paaqdq	part	5-10	Menu	mko:.:5			kdjo0k rentqv
+
+@marteko-lang/tests/pages/site/missing.mko	marteko	3w0nla
+ 09npy1	page	1-4	Missing	mko:.:1
+
+@marteko-lang/tests/pages/site/parts.mko	marteko	p7j6k2
+ loe5fg	part	1-3	Counted	mko:.:1
+ mufabo	function	5-18	twice	mko:.:5

@@ -1,0 +1,103 @@
+codegraph graph 1
+group examples/api
+
+@examples/api/accounts.mko	marteko	vslsbu
+ bnnzss	function	20-30	Accounts.verify	mko:.:20			h9uzrn rvedsb
+ cuwdmm	function	5-18	Accounts.join	mko:.:5			h9uzrn rvedsb
+ h46vpa	class	2-3	Accounts	mko:.:2			qf5l24
+
+@examples/api/api.mko	marteko	0x25yz
+ 992osl	server	8-24	Chat	mko:.:8			bup3es fugu8j gn5uxt h46vpa pe1s14 uhj8rr yn6tqz
+
+@examples/api/channels.mko	marteko	2zgamz
+ 4y5tf1	answer	5-8	load "/api/channels"	mko:.:5			apnald gn5uxt jeau4m
+ giwufq	answer	11-21	load "/api/search"	mko:.:11			apnald gn5uxt jeau4m
+ mmbukw	answer	24-31	post "/api/channels/{channel}/topic"	mko:.:24			apnald b8stss gn5uxt h9uzrn j1d5xp
+
+@examples/api/cleanup.mko	marteko	9zulmc		1hckth
+ 1hckth	action	9-18	CleanUp	mko:.:9			9lmo3f qf5l24
+
+@examples/api/data.mko	marteko	lz4ntt
+ qf5l24	database	6-11	ChatData	mko:.:6			9lmo3f apnald h9uzrn vkba9b
+
+@examples/api/live.mko	marteko	lv82v3
+ i5zp3f	answer	12-23	listen "/api/channels/{channel}/live"	mko:.:12			9lmo3f rckdrv yn6tqz
+ p4lxw3	answer	6-9	listen "/api/events"	mko:.:6			jvmppc
+
+@examples/api/log.mko	marteko	1b0r3o
+
+@examples/api/login.mko	marteko	i6gdt8
+ lql2vd	answer	33-37	load "/api/me"	mko:.:33			h9uzrn xnmjf6
+ r0xma0	answer	4-14	post "/api/join"	mko:.:4			cuwdmm h46vpa h9uzrn rvedsb xnmjf6
+ swuqib	answer	29-30	post "/api/logout"	mko:.:29
+ yl25m8	answer	17-26	post "/api/login"	mko:.:17			bnnzss h46vpa h9uzrn rvedsb xnmjf6
+
+@examples/api/messages.mko	marteko	wdezfl
+ 4iy7bx	answer	2-9	load "/api/channels/{channel}/messages"	mko:.:2			10i987 9lmo3f eqi97h fugu8j rckdrv yn6tqz
+ ekhmbv	answer	12-16	post "/api/channels/{channel}/messages"	mko:.:12			7yi0p6 9lmo3f j4qikx
+
+@examples/api/rules.mko	marteko	m8ir23
+ bd1rqy	function	5-10	MessageRules.approve	mko:.:5			j4qikx
+ rckdrv	function	16-21	ChannelGuard.mustExist	mko:.:16			uzznat
+ uhj8rr	class	3-3	MessageRules	mko:.:3
+ yn6tqz	class	13-14	ChannelGuard	mko:.:13			gn5uxt
+
+@examples/api/savedchannels.mko	marteko	d3udlo
+ 5xadja	function	12-15	SavedChannels.exists	mko:.:12
+ pe1s14	class	3-6	SavedChannels	mko:.:3			gn5uxt qf5l24
+ pt6l8k	function	8-10	SavedChannels.everything	mko:.:8			apnald
+ y9918p	function	17-27	SavedChannels.changeTopic	mko:.:17			apnald
+
+@examples/api/savedmessages.mko	marteko	4asx0l
+ 96sc6h	function	7-15	SavedMessages.inChannel	mko:.:7			9lmo3f
+ bup3es	class	3-5	SavedMessages	mko:.:3			fugu8j qf5l24
+ x0jcu5	function	17-24	SavedMessages.save	mko:.:17			9lmo3f j4qikx
+
+@examples/api/sendmessage.mko	marteko	cs8qqp
+ 7yi0p6	action	3-17	SendMessage	mko:.:3			9lmo3f bd1rqy fugu8j j4qikx rckdrv uhj8rr y367rx yn6tqz
+
+@examples/api/start.mko	marteko	j0f6gc
+ vkba9b	function	2-7	startChannels	mko:.:2			apnald
+
+@examples/api/stores.mko	marteko	nayh5z
+ 10i987	function	22-24	inChannel	mko:.:22			9lmo3f
+ fugu8j	contract	19-19	MessageStore	mko:.:19
+ gn5uxt	contract	3-3	ChannelStore	mko:.:3
+ j1d5xp	function	14-17	changeTopic	mko:.:14			apnald
+ jeau4m	function	6-7	everything	mko:.:6			apnald
+ uzznat	function	9-11	exists	mko:.:9
+ y367rx	function	27-29	save	mko:.:27			9lmo3f j4qikx
+
+@examples/api/tests.mko	marteko	u8h0qp
+ 7c8ynf	test	91-102	"it looks for the channel before it saves"	mko:.:91			10i987 7yi0p6 fugu8j gn5uxt j4qikx uzznat
+ 9nw8oy	test	78-87	"only the newest messages stay"	mko:.:78			1hckth 9lmo3f qf5l24
+ cm3231	test	68-76	"the password must be right"	mko:.:68			bnnzss h46vpa h9uzrn qf5l24 rvedsb
+ m7hlyb	test	29-38	"a message is more than your name"	mko:.:29			7yi0p6 apnald j4qikx qf5l24
+ mrks0y	test	5-16	"a message gets an id"	mko:.:5			9lmo3f fugu8j j4qikx y367rx
+ pfc92l	test	47-55	"a channel gets another topic"	mko:.:47			apnald gn5uxt j1d5xp qf5l24
+ pm82am	test	40-45	"a channel must exist"	mko:.:40			rckdrv yn6tqz
+ sfu2j1	test	18-27	"a sent message is in its channel"	mko:.:18			10i987 7yi0p6 9lmo3f apnald fugu8j j4qikx qf5l24
+ zlens9	test	57-66	"a name is taken once"	mko:.:57			cuwdmm h46vpa h9uzrn qf5l24 rvedsb
+
+@examples/api/types.mko	marteko	tmm41a
+ 9lmo3f	type	9-13	Message	mko:.:9
+ apnald	type	2-6	Channel	mko:.:2
+ b8stss	type	36-37	NewTopic	mko:.:36
+ eqi97h	type	16-17	MessagePage	mko:.:16			9lmo3f
+ h9uzrn	type	20-25	User	mko:.:20
+ j4qikx	type	40-44	NewMessage	mko:.:40
+ jvmppc	type	52-55	ServerEvent	mko:.:52			9lmo3f
+ rvedsb	type	47-49	Login	mko:.:47
+ xnmjf6	type	28-30	Me	mko:.:28
+
+@examples/api/weather.mko	marteko	1tdgzm
+ 380ae6	action	10-20	LookOutside	mko:.:10			cxtvht id5xv1 q3qhh2 uc4rp7
+ 3uct4l	answer	24-27	load "/api/weather/warmer"	mko:.:24			n1comq
+ 3x0nfq	answer	4-8	load "/api/weather"	mko:.:4			380ae6 id5xv1
+ 7mutar	test	37-46	"two places"	mko:.:37			cxtvht id5xv1 n1comq q3qhh2 uc4rp7
+ cxtvht	type	60-61	Forecast	mko:.:60			id5xv1
+ id5xv1	type	63-67	Weather	mko:.:63
+ n1comq	action	29-35	CompareWeather	mko:.:29			380ae6 id5xv1
+ q3qhh2	api	71-74	OpenMeteo	mko:.:71
+ uc4rp7	function	78-81	now	mko:.:78			cxtvht
+ z9jjjf	test	49-57	"the other server is closed"	mko:.:49			380ae6 q3qhh2 uc4rp7

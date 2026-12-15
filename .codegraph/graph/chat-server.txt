@@ -1,0 +1,53 @@
+codegraph graph 1
+group chat-server
+
+@chat-server/src/db.rs	rust	hstw3y	tkm0k6	4z06pa 56wrsj fc93ug hugx0r jcm4cv krfnr0 n0yyar pxwek6 qbi4t2 rvan6p v7bkof
+ 2ux3bc	field	13-13	Db.next_channel_id	rs::db/Db#next_channel_id.
+ 3i84zx	function	104-121	Db.add_message()	rs::db/impl#[Db]add_message().			518acw an55w5 cl5fcg e3d941 fio3mb o0jh0s qbi4t2 sx688q
+ au49a8	function	137-151	Db.initial_data()	rs::db/impl#[Db]initial_data().		v47jsd	aqurmx ipagxw krfnr0 lv02cf nc0ewn qmhm8u sx688q tf2k1p v8yvln
+ cl5fcg	field	12-12	Db.messages	rs::db/Db#messages.			qbi4t2
+ e3d941	field	14-14	Db.next_message_id	rs::db/Db#next_message_id.
+ h8z6xi	function	18-23	now_ms()	rs::db/now_ms().
+ jj83sa	function	93-102	Db.add_channel()	rs::db/impl#[Db]add_channel().			2ux3bc 7eykiy 7g08ls fc93ug lv02cf tf2k1p
+ kzoquq	field	15-15	Db.path	rs::db/Db#path.
+ lv02cf	field	11-11	Db.channels	rs::db/Db#channels.			fc93ug
+ m2yigq	function	71-91	Db.save()	rs::db/impl#[Db]save().		5lf7de j9scbu m89rll	56wrsj cl5fcg hugx0r kzoquq lv02cf ml1jtl
+ n0yyar	type	10-16	Db	rs::db/Db#
+ q98jxg	module	1-229	db	rs::db/	-			The "database": everything in memory, saved to a JSON file after every
+ qhjj4j	function	46-69	Db.from_text()	rs::db/impl#[Db]from_text().		0fqtv3 7v4j1l li34j0 tkm0k6 zh9gmp	2ux3bc cl5fcg e3d941 fc93ug kzoquq lv02cf n0yyar qbi4t2 sx688q tf2k1p
+ tpbzwp	function	153-227	Db.seed()	rs::db/impl#[Db]seed().		3i84zx h8z6xi jj83sa	tf2k1p
+ v47jsd	function	123-135	Db.page()	rs::db/impl#[Db]page().			518acw cl5fcg nc0ewn pxwek6 qbi4t2 qmhm8u sx688q v7bkof	Up to `PAGE_SIZE` messages of a channel older than `before` (a message id).
+ zygwt4	function	26-44	Db.open()	rs::db/impl#[Db]open().		m2yigq qhjj4j tpbzwp	2ux3bc cl5fcg e3d941 kzoquq lv02cf n0yyar	Loads the data file, or starts with example data if there is none.
+
+@chat-server/src/http.rs	rust	wvx7l5		0q1k2m iscm64
+ 07h43b	field	67-67	Response.status	rs::http/Response#status.
+ 0q1k2m	type	66-71	Response	rs::http/Response#
+ 2rl32c	field	70-70	Response.cache	rs::http/Response#cache.
+ 5do6db	function	93-116	Response.write()	rs::http/impl#[Response]write().			07h43b 2rl32c 8epa2j uo61id
+ 6gsrxj	field	15-15	Request.body	rs::http/Request#body.
+ 75zap7	function	87-91	Response.error()	rs::http/impl#[Response]error().		dk2zvj h0b83t j9scbu	0q1k2m 56wrsj jcm4cv rvan6p
+ 829onn	function	59-64	parse_query()	rs::http/parse_query().
+ 8epa2j	field	68-68	Response.content_type	rs::http/Response#content_type.
+ dt0roc	field	13-13	Request.path	rs::http/Request#path.
+ h0b83t	function	83-85	Response.json()	rs::http/impl#[Response]json().		l6gjwz	0q1k2m
+ iscm64	type	11-16	Request	rs::http/Request#
+ iwirrf	const	9-9	MAX_BODY	rs::http/MAX_BODY.
+ l6gjwz	function	74-81	Response.new()	rs::http/impl#[Response]new().			07h43b 0q1k2m 2rl32c 8epa2j uo61id
+ lsa3v8	function	19-56	Request.read()	rs::http/impl#[Request]read().		829onn	6gsrxj dt0roc iscm64 iwirrf ncgj9w s1ijp5	Reads one request from a connection.
+ n1hgzf	module	1-118	http	rs::http/	-			A minimal HTTP/1.1 server on top of `std::net`. Enough for a learning
+ ncgj9w	field	12-12	Request.method	rs::http/Request#method.
+ s1ijp5	field	14-14	Request.query	rs::http/Request#query.
+ uo61id	field	69-69	Response.body	rs::http/Response#body.
+
+@chat-server/src/main.rs	rust	0r6cer	3kafba 3sz739 cu4bf7 h8z6xi	0q1k2m 4z06pa hugx0r iscm64 n0yyar n1hgzf q98jxg rxug0y
+ 9yaiut	function	107-134	create_channel()	rs::create_channel().		3sk1uu 3sz739 75zap7 h0b83t hox04r jj83sa li34j0 m2yigq tkm0k6 ybzz71	0q1k2m 6gsrxj 7eykiy iscm64 jcm4cv lv02cf m9v3ps pklq7a rvan6p rxug0y u0uu59
+ em7xnm	function	178-202	stream_events()	rs::stream_events().			ll8zib u0uu59
+ hox04r	function	168-176	broadcast()	rs::broadcast().		3sk1uu	ll8zib rxug0y u0uu59
+ iuax8j	function	136-162	create_message()	rs::create_message().		3i84zx 3kafba 3sk1uu 75zap7 cu4bf7 h0b83t h8z6xi hox04r li34j0 m2yigq tkm0k6 ybzz71	0q1k2m 6gsrxj iscm64 jcm4cv lv02cf m9v3ps rvan6p rxug0y tf2k1p u0uu59 y1hiz0
+ jm20w5	function	71-105	route()	rs::route().		3sk1uu 75zap7 9yaiut au49a8 h0b83t iuax8j l6gjwz v47jsd	0q1k2m dt0roc iscm64 lv02cf m9v3ps ncgj9w s1ijp5 tf2k1p u0uu59
+ ll8zib	field	27-27	State.listeners	rs::State#listeners.
+ m9v3ps	field	26-26	State.db	rs::State#db.			n0yyar
+ qkfjyp	module	1-203	crate	rs::crate/	-			The chat backend: a JSON API and live events. Nothing else.
+ u0uu59	type	25-28	State	rs::State#
+ vs9zqq	function	30-58	main()	rs::main().		w1syup zygwt4	ll8zib m9v3ps n0yyar u0uu59
+ w1syup	function	60-69	handle()	rs::handle().		5do6db em7xnm jm20w5 lsa3v8	dt0roc iscm64 ncgj9w u0uu59

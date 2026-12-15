@@ -1,0 +1,37 @@
+codegraph graph 1
+group benchmarks/server
+
+@benchmarks/server/items.mko	marteko	786623
+ miq54k	function	1-6	startItems	mko:.:1			8ze2rz
+
+@benchmarks/server/server.mko	marteko	j0rsgh
+ 143ik9	answer	45-52	post "/items"	mko:.:45			2t8odc 8ze2rz
+ 2t8odc	type	13-15	NewItem	mko:.:13
+ 34so2r	server	2-5	Bench	mko:.:2			8ze2rz miq54k
+ 4hvs6n	answer	183-187	load "/slow"	mko:.:183			8ze2rz xk2nqr xnbb8g
+ 4i55af	answer	40-42	load "/items"	mko:.:40			8ze2rz
+ 8c62b8	type	69-73	MatchCustomer	mko:.:69
+ 8qrnlv	type	75-78	MatchRegion	mko:.:75
+ 8ze2rz	type	7-11	Item	mko:.:7
+ 9auryb	answer	131-138	post "/db-remove/{wanted}"	mko:.:131			no67kq
+ 9y1toh	answer	92-107	post "/fill"	mko:.:92			8c62b8 8qrnlv axllmm c1ph16 no67kq
+ aj4sw1	answer	122-129	post "/db-set/{wanted}"	mko:.:122			no67kq
+ axllmm	type	65-67	MatchOrder	mko:.:65
+ c1ph16	type	56-59	Note	mko:.:56
+ c3qm3z	answer	141-149	load "/notes/{wanted}"	mko:.:141			c1ph16 no67kq
+ d7wzlw	type	80-83	MatchResult	mko:.:80
+ gmuy9m	type	61-63	NewNote	mko:.:61
+ h6yfke	answer	18-20	load "/hello"	mko:.:18
+ no67kq	database	85-89	BenchData	mko:.:85			8c62b8 8qrnlv axllmm c1ph16
+ oeri94	answer	23-27	load "/log/{left}"	mko:.:23
+ qwf0lf	answer	111-119	load "/db-match"	mko:.:111			d7wzlw no67kq
+ u7dag1	answer	164-170	post "/notes"	mko:.:164			c1ph16 gmuy9m no67kq
+ y2fb85	answer	152-161	load "/shelves/{wanted}"	mko:.:152			c1ph16 no67kq
+ ykdxtr	answer	175-180	load "/far/{wanted}"	mko:.:175			0h95yh 8ze2rz ytdmku
+ ykpq9m	answer	30-37	load "/items/{wanted}"	mko:.:30			8ze2rz
+
+@benchmarks/server/shop.mko	marteko	xoa6tc
+ 0h95yh	function	5-8	find	mko:.:5			8ze2rz
+ xk2nqr	function	14-16	find	mko:.:14			8ze2rz
+ xnbb8g	api	11-12	Slow	mko:.:11
+ ytdmku	api	2-3	Shop	mko:.:2

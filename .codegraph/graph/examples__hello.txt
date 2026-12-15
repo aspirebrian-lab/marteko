@@ -1,0 +1,14 @@
+codegraph graph 1
+group examples/hello
+
+@examples/hello/channelbook.mko	marteko	fbqe3p
+ dyif8d	class	1-3	ChannelBook	mko:.:1			hxbbhq
+ hizy12	function	5-8	ChannelBook.open	mko:.:5			hxbbhq
+ kr07ym	function	10-12	ChannelBook.size	mko:.:10
+ nloey2	function	14-21	ChannelBook.named	mko:.:14			hxbbhq
+
+@examples/hello/hello.mko	marteko	0to4mq
+ 81r7nx	type	86-92	Box	mko:.:86
+ d6ec9g	function	52-82	channelNamed	mko:.:52			dyif8d hizy12 hxbbhq kr07ym nloey2
+ hxbbhq	type	5-48	Channel	mko:.:5
+ i3fx4b	function	96-110	largest	mko:.:96

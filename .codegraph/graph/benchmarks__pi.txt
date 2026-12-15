@@ -1,0 +1,4 @@
+codegraph graph 1
+group benchmarks/pi
+
+@benchmarks/pi/pi.mko	marteko	52dfgx

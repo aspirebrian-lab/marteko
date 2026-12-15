@@ -1,0 +1,1080 @@
+codegraph graph 1
+group marteko
+
+@marteko/src/app.rs	rust	8namxd	704ug2 l1vms0	1fxa0u 1lwmpz rvan6p tgie01 xqxdpq
+ bw7tte	module	1-49	app	rs::app/	-			Starting an app in the browser.
+ euy3we	macro	29-48	main	rs::app/main!				Declares the browser entry point of an app.
+ onr1hl	function	7-21	mount()	rs::app/mount().		704ug2 l1vms0 ua2cw4 wm56zq z2uxo3	1fxa0u 5k33pv rvan6p tgie01	Puts an app on the screen, replacing whatever is inside the element that
+ vz1tcj	function	23-27	initial_data()	rs::app/initial_data().		oe8pl1	5k33pv rvan6p	Data the server embedded in the page (`<script id="marteko-data">`), so the
+
+@marteko/src/browser.rs	rust	e3tchm		5k33pv ngds0v rvan6p t08dhw
+ 144sz8	function	43-45	warn()	rs::browser/warn().		6nu33n	2fh47d 5k33pv t08dhw
+ 31jeyy	function	51-55	set_document_attr()	rs::browser/set_document_attr().		amxjh3	rvan6p tgie01	Sets an attribute on the `<html>` element. An empty value removes it.
+ 3n1ue6	function	47-49	error()	rs::browser/error().		6nu33n	5k33pv t08dhw yxoj38
+ 83i2mw	function	33-36	timezone_offset_minutes()	rs::browser/timezone_offset_minutes().		by12ob	5k33pv	Minutes to add to UTC to get the user's local time.
+ e6nush	function	11-16	set_timeout()	rs::browser/set_timeout().		2c5vwl wmj1ne	5k33pv ngds0v	Runs `f` once after `ms` milliseconds. Cancelled automatically when the
+ et627t	function	23-26	storage_set()	rs::browser/storage_set().		lca84g	5k33pv	Saves a value in the browser's local storage.
+ k3f5o3	function	5-9	is_browser()	rs::browser/is_browser().				True in the browser, false on the server (and in tests). Use it to skip
+ lw6huw	function	38-41	log()	rs::browser/log().		6nu33n	5k33pv kxc1nn t08dhw	Writes to the browser console.
+ o34s7c	module	1-56	browser	rs::browser/	-			Small browser services: timers, local storage, time and logging.
+ rz7ryx	function	18-21	storage_get()	rs::browser/storage_get().		okj3zo	5k33pv	Reads a value saved in the browser's local storage.
+ uwrjgz	function	28-31	now_ms()	rs::browser/now_ms().		fsoga9	5k33pv	The current time in milliseconds since 1 January 1970 (UTC).
+
+@marteko/src/dom/mod.rs	rust	7njuoa	aft6bs tyuf6t	5k33pv acbpob avg8bo ln4ysk pvjg54 rvan6p xqxdpq
+ 17fa0r	field	38-39	Event.checked	rs::dom/Event#checked.				Whether a checkbox is checked.
+ 1fw4fz	type	95-95	Handler	rs::dom/Handler#			acbpob	*This is the documentation for* `pub struct Rc<T, A = Global>
+ 22g5r9	function	218-223	set_text()	rs::dom/set_text().		65b114 7i02kj octozm	4rv6ny jloic5 pvjg54 rvan6p
+ 2nn0sc	field	48-48	Event.scroll_height	rs::dom/Event#scroll_height.
+ 7f73st	field	43-45	Event.on_self	rs::dom/Event#on_self.				True when the event happened on the element itself, not on a child.
+ 7knesv	field	46-46	Event.scroll_top	rs::dom/Event#scroll_top.
+ 8i5fwb	function	254-260	set_bool()	rs::dom/set_bool().		65b114 7i02kj octozm	jloic5 p1hn8e pvjg54 rvan6p
+ 908s3z	field	99-99	Doc.next_node	rs::dom/Doc#next_node.
+ 9f7we6	function	305-340	listen()	rs::dom/listen().		65b114 7i02kj mlte0m octozm p2estl tyuf6t wd2ltb	1fw4fz acbpob aipyh1 awss2t jloic5 lgsx0h pvjg54 rvan6p vbijgu xgxwhp xqxdpq	Listens for an event. The handler belongs to the current owner and is
+ 9u0juu	field	34-35	Event.value	rs::dom/Event#value.				The `value` of the input, textarea or select that fired the event.
+ a3lo1m	function	225-230	append()	rs::dom/append().		7i02kj octozm	c73629 jloic5 pvjg54 rvan6p
+ a4blqg	field	47-47	Event.client_height	rs::dom/Event#client_height.
+ a7fgce	function	80-82	Event.was_prevented()	rs::dom/impl#[Event]was_prevented().			rvan6p uprqoh
+ acbpob	type	30-50	Event	rs::dom/Event#				What an event handler receives. Only the fields that apply are filled in:
+ aipyh1	field	101-101	Doc.free_handlers	rs::dom/Doc#free_handlers.
+ amxjh3	function	296-303	set_root_attr()	rs::dom/set_root_attr().		65b114 octozm	c2z72a pvjg54 rvan6p	Sets (or with an empty value removes) an attribute on `<html>`,
+ aw2jm2	field	41-41	Event.ctrl	rs::dom/Event#ctrl.
+ bc8z2j	field	36-37	Event.key	rs::dom/Event#key.				The key for keyboard events, like `"Enter"` or `"a"`.
+ bvo8h5	field	102-103	Doc.depth	rs::dom/Doc#depth.				How deep we are inside `with_flush`. We only flush at the outermost level.
+ c98w9e	function	241-244	remove()	rs::dom/remove().		7i02kj octozm	gz5lfb jloic5 pvjg54 rvan6p	Removes a node (and its children) from the screen and forgets it.
+ cv65xy	function	246-252	set_prop()	rs::dom/set_prop().		65b114 7i02kj octozm	hgwn76 jloic5 pvjg54 rvan6p
+ d2p4fw	field	40-40	Event.shift	rs::dom/Event#shift.
+ e066oe	function	157-164	flush_now()	rs::dom/flush_now().		mg9t8i ne4ku2	1z307i 5k33pv i6ohpt lgsx0h rvan6p vgi8bt	Sends the buffered changes to the platform. The buffer is taken out first,
+ fyyeay	function	179-186	create_svg_element()	rs::dom/create_svg_element().		65b114 7i02kj octozm p60374	jloic5 pvjg54 qp0mzw rvan6p
+ g535es	function	211-216	remove_attr()	rs::dom/remove_attr().		65b114 7i02kj octozm	0nhgzd jloic5 pvjg54 rvan6p
+ h1altq	function	232-239	insert_before()	rs::dom/insert_before().		7i02kj octozm	jloic5 otvsjg pvjg54 rvan6p	Moves or inserts `child` right before `reference`, in whatever parent
+ hv5icv	function	58-64	Event.with_value()	rs::dom/impl#[Event]with_value().			9u0juu acbpob	An event carrying an input value.
+ i1cbzt	function	197-201	create_comment()	rs::dom/create_comment().		7i02kj octozm p60374	ik3wh0 jloic5 pvjg54 rvan6p
+ iis2vj	function	84-87	Event.is_plain_enter()	rs::dom/impl#[Event]is_plain_enter().			aw2jm2 bc8z2j d2p4fw zeqrn2	True for Enter without Shift: the usual "send" key in a chat.
+ isl2qg	function	362-365	live_handler_count()	rs::dom/live_handler_count().			lgsx0h vbijgu	Number of live event handlers. Tests use this to prove nothing leaks.
+ jloic5	type	26-28	NodeId	rs::dom/NodeId#			rvan6p	A handle to a node (element, text or comment) on the screen.
+ km1zmn	function	203-209	set_attr()	rs::dom/set_attr().		65b114 7i02kj octozm	jloic5 pvjg54 rvan6p wvmqsy
+ l1vms0	function	132-146	with_flush()	rs::dom/with_flush().		aft6bs e066oe	bvo8h5 lgsx0h rvan6p	Runs `f` as one unit of work: effects are batched, and every DOM change
+ lgsx0h	const	106-114	DOC	rs::dom/DOC.			908s3z aipyh1 avg8bo bvo8h5 uovxaj vbijgu vgi8bt
+ lkr7t1	function	188-195	create_text()	rs::dom/create_text().		65b114 7i02kj octozm p60374	jloic5 pvjg54 rvan6p u0gdut
+ n5rkha	function	74-78	Event.prevent_default()	rs::dom/impl#[Event]prevent_default().			uprqoh	Stops the browser's default action (like submitting a form or
+ o7k8wa	function	270-276	set_style()	rs::dom/set_style().		65b114 7i02kj octozm	jloic5 pvjg54 rvan6p tr6sf8
+ octozm	function	116-122	push()	rs::dom/push().		7i02kj	avg8bo lgsx0h pvjg54 vgi8bt
+ otmo77	function	278-284	call()	rs::dom/call().		65b114 7i02kj octozm	cacqbe jloic5 pvjg54 rvan6p	Calls a method without arguments on a node: `focus`, `showModal`, `close`...
+ p60374	function	124-130	new_node()	rs::dom/new_node().			908s3z jloic5 lgsx0h
+ q7140y	function	262-268	toggle_class()	rs::dom/toggle_class().		65b114 7i02kj octozm	ipplld jloic5 pvjg54 rvan6p
+ rdl6qu	function	89-92	Event.distance_from_bottom()	rs::dom/impl#[Event]distance_from_bottom().			2nn0sc 7knesv a4blqg	Distance in pixels from the bottom of a scrolled element.
+ sc8bqv	function	66-72	Event.with_key()	rs::dom/impl#[Event]with_key().			acbpob bc8z2j	A keyboard event.
+ tgie01	module	1-366	dom	rs::dom/	-			The document: how Marteko changes what is on the screen.
+ ua2cw4	function	286-294	mount()	rs::dom/mount().		65b114 7i02kj octozm	hhyx6h jloic5 pvjg54 rvan6p
+ uovxaj	type	97-104	Doc	rs::dom/Doc#
+ uprqoh	field	49-49	Event.prevented	rs::dom/Event#prevented.			rvan6p
+ vbijgu	field	100-100	Doc.handlers	rs::dom/Doc#handlers.			1fw4fz
+ vgi8bt	field	98-98	Doc.buffer	rs::dom/Doc#buffer.			avg8bo
+ wenfly	function	148-155	flush_if_idle()	rs::dom/flush_if_idle().		e066oe	bvo8h5 lgsx0h rvan6p	Flushes right away if we are not inside an event, reply or timer.
+ wptkm4	function	170-177	create_element()	rs::dom/create_element().		65b114 7i02kj octozm p60374	84ubnj jloic5 pvjg54 rvan6p
+ xiegtd	function	53-56	Event.new()	rs::dom/impl#[Event]new().			acbpob	An empty event. Mostly useful in tests.
+ yk16v5	function	342-360	dispatch()	rs::dom/dispatch().		a7fgce l1vms0	acbpob lgsx0h rvan6p vbijgu	Called by the platform when an event fires. Returns true if the handler
+ zeqrn2	field	42-42	Event.alt	rs::dom/Event#alt.
+
+@marteko/src/dom/ops.rs	rust	amlik7		7o997z avg8bo pvjg54
+ 0huh9y	function	124-129	`Reader<'a>`.str()	rs::dom/ops/impl#[`Reader<'a>`]str().		h2q9yr	f045uo rvan6p
+ 0nhgzd	type	19-20	Op.RemoveAttr	rs::dom/ops/Op#RemoveAttr#				id, name
+ 1xg9ne	function	50-73	Op.from_u32()	rs::dom/ops/impl#[Op]from_u32().			0nhgzd 4rv6ny 84ubnj awss2t c2z72a c73629 cacqbe gz5lfb hgwn76 hhyx6h ik3wh0 ipplld otvsjg p1hn8e pvjg54 qp0mzw rvan6p tr6sf8 u0gdut wvmqsy
+ 1z307i	field	78-78	Buffer.words	rs::dom/ops/Buffer#words.			rvan6p
+ 4rv6ny	type	21-22	Op.SetText	rs::dom/ops/Op#SetText#				id, text
+ 65b114	function	87-91	Buffer.str()	rs::dom/ops/impl#[Buffer]str().			1z307i i6ohpt rvan6p
+ 7i02kj	function	83-85	Buffer.word()	rs::dom/ops/impl#[Buffer]word().			1z307i rvan6p
+ 7o997z	type	98-103	Reader	rs::dom/ops/Reader#			rvan6p	Reads commands back. Used by the native test DOM.
+ 84ubnj	type	11-12	Op.CreateElement	rs::dom/ops/Op#CreateElement#				id, tag
+ avg8bo	type	76-80	Buffer	rs::dom/ops/Buffer#			rvan6p
+ awss2t	type	29-30	Op.Listen	rs::dom/ops/Op#Listen#				id, event, handler
+ c2z72a	type	45-46	Op.SetRootAttr	rs::dom/ops/Op#SetRootAttr#				name, value
+ c73629	type	23-24	Op.Append	rs::dom/ops/Op#Append#				parent, child
+ cacqbe	type	39-40	Op.Call	rs::dom/ops/Op#Call#				id, method
+ drvd0s	field	100-100	Reader.words	rs::dom/ops/Reader#words.
+ f045uo	field	101-101	Reader.bytes	rs::dom/ops/Reader#bytes.
+ gz5lfb	type	27-28	Op.Remove	rs::dom/ops/Op#Remove#				id
+ h2q9yr	function	118-122	`Reader<'a>`.word()	rs::dom/ops/impl#[`Reader<'a>`]word().			drvd0s m7nh4u rvan6p
+ hgwn76	type	31-32	Op.SetProp	rs::dom/ops/Op#SetProp#				id, name, value
+ hhyx6h	type	41-42	Op.Mount	rs::dom/ops/Op#Mount#				selector, count, ids...
+ i6ohpt	field	79-79	Buffer.bytes	rs::dom/ops/Buffer#bytes.			rvan6p
+ ik3wh0	type	15-16	Op.CreateComment	rs::dom/ops/Op#CreateComment#				id
+ ipplld	type	35-36	Op.ToggleClass	rs::dom/ops/Op#ToggleClass#				id, class, on
+ kwyi35	function	114-116	`Reader<'a>`.done()	rs::dom/ops/impl#[`Reader<'a>`]done().			drvd0s m7nh4u rvan6p
+ ln4ysk	module	1-131	ops	rs::dom/ops/	-			The command format shared by Rust, `assets/marteko.js` and the test DOM.
+ m7nh4u	field	102-102	Reader.pos	rs::dom/ops/Reader#pos.
+ mg9t8i	function	93-95	Buffer.is_empty()	rs::dom/ops/impl#[Buffer]is_empty().			1z307i rvan6p
+ otvsjg	type	25-26	Op.InsertBefore	rs::dom/ops/Op#InsertBefore#				child, reference
+ p1hn8e	type	33-34	Op.SetBool	rs::dom/ops/Op#SetBool#				id, name, on
+ pvjg54	type	8-47	Op	rs::dom/ops/Op#			rvan6p
+ qp0mzw	type	43-44	Op.CreateSvgElement	rs::dom/ops/Op#CreateSvgElement#				id, tag
+ tr6sf8	type	37-38	Op.SetStyle	rs::dom/ops/Op#SetStyle#				id, property, value
+ u0gdut	type	13-14	Op.CreateText	rs::dom/ops/Op#CreateText#				id, text
+ vljz97	function	106-112	`Reader<'a>`.new()	rs::dom/ops/impl#[`Reader<'a>`]new().			7o997z drvd0s f045uo m7nh4u rvan6p
+ wvmqsy	type	17-18	Op.SetAttr	rs::dom/ops/Op#SetAttr#				id, name, value
+
+@marteko/src/json.rs	rust	c54d8r		56wrsj 5pv8md hugx0r jcm4cv nfvsye
+ 0fqtv3	function	72-77	Json.as_array()	rs::json/impl#[Json]as_array().			56wrsj ml1jtl
+ 0mg4qm	function	249-254	`Vec<T>`.from_json()	rs::json/impl#[`Vec<T>`][JsonValue]from_json().		40znqk	56wrsj ml1jtl
+ 296s6v	function	95-97	Json.from()	rs::json/impl#[Json][`From<String>`]from().			56wrsj snd6s5	Converts to this type from the input type.
+ 2u5vqe	function	258-260	Json.to_json()	rs::json/impl#[Json][JsonValue]to_json().			56wrsj
+ 38oip7	function	273-276	i64.from_json()	rs::json/impl#[i64][JsonValue]from_json().		flnnnl	56wrsj
+ 3sk1uu	function	230-234	JsonValue.to_json_string()	rs::json/JsonValue#to_json_string().		w6lbuq
+ 40znqk	function	222-222	JsonValue.from_json()	rs::json/JsonValue#from_json().			56wrsj
+ 45hsxt	function	243-245	`Vec<T>`.to_json()	rs::json/impl#[`Vec<T>`][JsonValue]to_json().		du4l9i	56wrsj hugx0r ml1jtl
+ 56wrsj	type	15-24	Json	rs::json/Json#
+ 5pv8md	macro	104-110	from_number	rs::json/from_number!
+ 5y33b7	type	22-23	Json.Object	rs::json/Json#Object#			56wrsj	Keys keep their order.
+ 6cf868	function	371-375	`Parser<'_>`.ws()	rs::json/impl#[`Parser<'_>`]ws().			lg0r1o wpysm0
+ 6f1qak	function	145-149	Json.fmt()	rs::json/impl#[Json][Display]fmt().		vham2a		Formats the value using the given formatter.
+ 6ny8n5	const	26-26	NULL	rs::json/NULL.			56wrsj yj6fms
+ 8490z8	function	298-300	bool.to_json()	rs::json/impl#[bool][JsonValue]to_json().			56wrsj nrq5wb
+ 8a46n2	function	320-326	`Option<T>`.from_json()	rs::json/impl#[`Option<T>`][JsonValue]from_json().		40znqk 9i32v6	56wrsj
+ 8ghq9q	function	533-541	`Parser<'_>`.hex4()	rs::json/impl#[`Parser<'_>`]hex4().		q4lajb	lg0r1o wpysm0
+ 9d1vik	function	301-303	bool.from_json()	rs::json/impl#[bool][JsonValue]from_json().		yqn6cx	56wrsj
+ 9i32v6	function	79-81	Json.is_null()	rs::json/impl#[Json]is_null().			56wrsj yj6fms
+ abi3gj	function	163-172	write_number()	rs::json/write_number().
+ cdiq6h	function	280-282	u64.to_json()	rs::json/impl#[u64][JsonValue]to_json().			56wrsj
+ d7gc3r	function	292-294	f64.from_json()	rs::json/impl#[f64][JsonValue]from_json().		flnnnl	56wrsj
+ dgup5x	function	377-385	`Parser<'_>`.eat()	rs::json/impl#[`Parser<'_>`]eat().		6cf868 q4lajb	lg0r1o wpysm0
+ dho6mr	function	387-394	`Parser<'_>`.literal()	rs::json/impl#[`Parser<'_>`]literal().		q4lajb	56wrsj lg0r1o wpysm0
+ dk2zvj	function	90-92	Json.from()	rs::json/impl#[Json][`From<&str>`]from().			56wrsj snd6s5	Converts to this type from the input type.
+ dl6bmo	function	330-332	String.to_json()	rs::json/impl#[String][JsonValue]to_json().			56wrsj snd6s5
+ doseua	function	556-561	escapes_and_unicode()	rs::json/tests/escapes_and_unicode().		dk2zvj tkm0k6 ybzz71	56wrsj
+ du4l9i	function	221-221	JsonValue.to_json()	rs::json/JsonValue#to_json().			56wrsj
+ e4207f	function	314-319	`Option<T>`.write_json()	rs::json/impl#[`Option<T>`][JsonValue]write_json().		w6lbuq		Adds this value to `out`, as JSON text. Types can do that without
+ f3szex	function	563-576	writing_without_a_tree()	rs::json/tests/writing_without_a_tree().		sg5utw
+ flnnnl	function	52-57	Json.as_f64()	rs::json/impl#[Json]as_f64().			56wrsj w6zljv
+ gx0hgh	function	85-87	Json.from()	rs::json/impl#[Json][`From<bool>`]from().			56wrsj nrq5wb	Converts to this type from the input type.
+ hugx0r	type	200-239	JsonValue	rs::json/JsonValue#				A type that converts to and from JSON. Implement it once for your own
+ i6lgtt	function	114-116	Json.from()	rs::json/impl#[Json][`From<Vec<T>>`]from().			56wrsj ml1jtl	Converts to this type from the input type.
+ idf0m6	function	59-63	Json.as_u64()	rs::json/impl#[Json]as_u64().		flnnnl
+ j9scbu	function	29-31	Json.object()	rs::json/impl#[Json]object().			56wrsj 5y33b7
+ jb7ja8	function	174-198	write_string()	rs::json/write_string().
+ jcm4cv	module	1-585	json	rs::json/	-			A small JSON reader and writer, so Marteko needs no dependencies.
+ ld8rqj	function	152-161	write_list()	rs::json/write_list().
+ lg0r1o	field	358-358	Parser.pos	rs::json/Parser#pos.
+ li34j0	function	33-43	Json.get()	rs::json/impl#[Json]get().			56wrsj 5y33b7 6ny8n5	A field of an object, or `Null` if it is missing.
+ lsyowr	function	283-285	u64.from_json()	rs::json/impl#[u64][JsonValue]from_json().		idf0m6	56wrsj
+ ml1jtl	type	21-21	Json.Array	rs::json/Json#Array#			56wrsj
+ nfvsye	type	356-361	Parser	rs::json/Parser#
+ nrq5wb	type	18-18	Json.Bool	rs::json/Json#Bool#
+ o6h2tp	function	246-248	`Vec<T>`.write_json()	rs::json/impl#[`Vec<T>`][JsonValue]write_json().		ld8rqj w6lbuq		Adds this value to `out`, as JSON text. Types can do that without
+ o70f64	function	270-272	i64.to_json()	rs::json/impl#[i64][JsonValue]to_json().			56wrsj
+ pc5308	function	463-478	`Parser<'_>`.number()	rs::json/impl#[`Parser<'_>`]number().		q4lajb	56wrsj lg0r1o w6zljv wpysm0
+ poi9v7	function	336-338	String.from_json()	rs::json/impl#[String][JsonValue]from_json().		ybzz71	56wrsj
+ q4lajb	function	367-369	`Parser<'_>`.err()	rs::json/impl#[`Parser<'_>`]err().			lg0r1o
+ qvps8k	field	359-360	Parser.depth	rs::json/Parser#depth.				How many lists and objects we are inside.
+ qvyj1d	function	396-404	`Parser<'_>`.value()	rs::json/impl#[`Parser<'_>`]value().		q4lajb wih5un	56wrsj qvps8k tkzi3t
+ qye61b	function	100-102	Json.from()	rs::json/impl#[Json][`From<&String>`]from().			56wrsj snd6s5	Converts to this type from the input type.
+ s2ioxp	function	308-313	`Option<T>`.to_json()	rs::json/impl#[`Option<T>`][JsonValue]to_json().		du4l9i	56wrsj yj6fms
+ sg5utw	function	565-568	same()	rs::json/tests/same().		3sk1uu du4l9i	hugx0r
+ snd6s5	type	20-20	Json.String	rs::json/Json#String#
+ srqdwv	function	548-554	round_trip()	rs::json/tests/round_trip().		li34j0 tkm0k6 ybzz71
+ tkm0k6	function	341-354	parse()	rs::json/parse().		6cf868 q4lajb qvyj1d	56wrsj lg0r1o nfvsye qvps8k wpysm0	Parses JSON text.
+ tkzi3t	const	363-364	MAX_DEPTH	rs::json/MAX_DEPTH.				Deeper JSON is refused: reading it would use up the stack.
+ ttjcrh	function	333-335	String.write_json()	rs::json/impl#[String][JsonValue]write_json().		jb7ja8		Adds this value to `out`, as JSON text. Types can do that without
+ u8ewao	function	480-531	`Parser<'_>`.string()	rs::json/impl#[`Parser<'_>`]string().		8ghq9q q4lajb	lg0r1o wpysm0
+ v8jo0d	function	578-583	errors()	rs::json/tests/errors().		tkm0k6
+ vham2a	function	120-141	Json.write()	rs::json/impl#[Json]write().		abi3gj jb7ja8 ld8rqj	56wrsj 5y33b7 ml1jtl nrq5wb snd6s5 w6zljv yj6fms	Adds this value to `out`, as JSON text.
+ w6lbuq	function	224-228	JsonValue.write_json()	rs::json/JsonValue#write_json().		du4l9i vham2a		Adds this value to `out`, as JSON text. Types can do that without
+ w6zljv	type	19-19	Json.Number	rs::json/Json#Number#
+ wgkteg	function	264-266	Json.from_json()	rs::json/impl#[Json][JsonValue]from_json().			56wrsj
+ wih5un	function	406-461	`Parser<'_>`.value_inside()	rs::json/impl#[`Parser<'_>`]value_inside().		6cf868 dgup5x dho6mr pc5308 q4lajb qvyj1d u8ewao	56wrsj 5y33b7 lg0r1o ml1jtl nrq5wb snd6s5 wpysm0 yj6fms
+ wpysm0	field	357-357	Parser.s	rs::json/Parser#s.
+ wqkloq	module	544-584	tests	rs::json/tests/	-
+ x28y86	function	289-291	f64.to_json()	rs::json/impl#[f64][JsonValue]to_json().			56wrsj
+ x56hf4	function	261-263	Json.write_json()	rs::json/impl#[Json][JsonValue]write_json().		vham2a		Adds this value to `out`, as JSON text. Types can do that without
+ ybzz71	function	45-50	Json.as_str()	rs::json/impl#[Json]as_str().			56wrsj snd6s5
+ yj6fms	type	17-17	Json.Null	rs::json/Json#Null#
+ yqn6cx	function	65-70	Json.as_bool()	rs::json/impl#[Json]as_bool().			56wrsj nrq5wb
+ zc9ncl	function	236-238	JsonValue.from_json_str()	rs::json/JsonValue#from_json_str().		40znqk tkm0k6
+
+@marteko/src/lib.rs	rust	rgtdpk	25bh5s 704ug2 aft6bs cy7le0 isl2qg kewrrl lf09gw onr1hl tyuf6t ufb2h5 vz1tcj ymdmrr zy2pbb	0qg44q 1lwmpz 5k33pv 89cmdh acbpob b1odtw bw7tte hw3jps jcm4cv jloic5 kxenqv lurf9n o34s7c rvan6p situnn tgie01 up664g w6wam7 xgxwhp xqxdpq
+ 76pwhl	const	67-68	JS	rs::assets/JS.				The JavaScript bridge (`marteko.js`).
+ lhc7qm	module	64-71	assets	rs::assets/	-			The files the browser needs: the JavaScript bridge and the stylesheet.
+ ms6udt	module	73-82	prelude	rs::prelude/	-			Everything you need in one line: `use marteko::prelude::*;`
+ yphqow	const	69-70	CSS	rs::assets/CSS.				The Marteko design system (`marteko.css`).
+
+@marteko/src/net.rs	rust	2xxw7k	zy2pbb	5k33pv hugx0r hw3jps jcm4cv n6giy5 ngds0v rvan6p xqxdpq
+ 0qg44q	module	1-141	net	rs::net/	-			Talking to a server: HTTP requests and live event streams.
+ 1u8z5v	function	41-50	request()	rs::net/request().		0f8gxp 7z2jtl	5k33pv 68yg3y n6giy5 ngds0v usqrbw	Sends an HTTP request and calls `on_reply` with the response.
+ 68yg3y	field	15-15	Response.body	rs::net/Response#body.
+ 818htm	function	125-140	get_json()	rs::net/get_json().		144sz8 sl8osy tkzpuu zc9ncl	68yg3y hugx0r o34s7c rvan6p usqrbw	`GET url` and turn the answer into `T`. `on_data` only runs when that worked.
+ bm2i56	function	63-66	post_json()	rs::net/post_json().		1u8z5v	n6giy5	`POST url` with a JSON body.
+ d8cgys	function	24-38	Response.error_text()	rs::net/impl#[Response]error_text().		li34j0 tkm0k6 ybzz71	68yg3y jcm4cv rvan6p usqrbw	What went wrong, in words: the server's `{"error": "..."}` if it sent
+ f7toic	function	68-74	subscribe()	rs::net/subscribe().		8dtbn0 g5387k	5k33pv ngds0v	Opens a live stream of server events (Server-Sent Events) and calls
+ gfgqq0	function	96-123	load_into()	rs::net/load_into().		144sz8 d8cgys hmyzrx jhkh11 sl8osy tkzpuu ufb2h5 zc9ncl	68yg3y hugx0r hw3jps o34s7c rvan6p xqxdpq	Keeps `value` filled with the JSON at `url()`. Loads again whenever a
+ l1saa6	function	76-94	load()	rs::net/load().		144sz8 hmyzrx sl8osy tkzpuu zc9ncl zy2pbb	68yg3y hugx0r hw3jps o34s7c rvan6p usqrbw	Loads JSON from `url` into a signal. The signal starts with the default
+ n6giy5	type	10-16	Response	rs::net/Response#				A server reply.
+ sl8osy	function	52-61	get()	rs::net/get().		1u8z5v	n6giy5	`GET url`.
+ tkzpuu	function	19-22	Response.ok()	rs::net/impl#[Response]ok().			usqrbw	True for status 200 to 299.
+ usqrbw	field	13-14	Response.status	rs::net/Response#status.				HTTP status code. 0 means the request never reached the server.
+
+@marteko/src/openui.rs	rust	8tquj0	lkhdrt	1fxa0u 56wrsj 6sgqfx dis0mx f5t79s jcm4cv rvan6p
+ 04t0nu	type	180-180	Components	rs::openui/Components#			56wrsj agzu8l
+ 0gl4z9	const	8-8	MAX_SOURCE	rs::openui/MAX_SOURCE.
+ 1kxljq	function	248-263	`Response<'_>`.children()	rs::openui/impl#[`Response<'_>`]children().		2zzpqa	2r2v3c agzu8l h89mz8 hoiik1 iceohi
+ 2r2v3c	type	12-18	Value	rs::openui/Value#
+ 2zzpqa	function	220-246	`Response<'_>`.view()	rs::openui/impl#[`Response<'_>`]view().		1kxljq 4trecg hgwru6 lkhdrt o2svdp p0zqt8 u8achk	2r2v3c agzu8l b3fpwx h89mz8 hoiik1 lup3jy
+ 4eyz8u	function	23-34	`Parser<'a>`.skip()	rs::openui/impl#[`Parser<'a>`]skip().
+ 6jbauf	function	90-105	`Parser<'a>`.sequence()	rs::openui/impl#[`Parser<'a>`]sequence().		4eyz8u o6ab8k
+ 6ndnk9	const	10-10	MAX_WORK	rs::openui/MAX_WORK.
+ 6sgqfx	type	182-185	Response	rs::openui/Response#
+ 6t8rnu	type	16-16	Value.Object	rs::openui/Value#Object#			2r2v3c
+ 9ba3gl	function	45-59	`Parser<'a>`.name()	rs::openui/impl#[`Parser<'a>`]name().
+ 9m8kdf	type	13-13	Value.Literal	rs::openui/Value#Literal#			56wrsj
+ agzu8l	type	179-179	RenderPart	rs::openui/RenderPart#			f5t79s	*This is the documentation for* `pub struct Box<T, A = Global>(Unique<T>, A)
+ b3fpwx	type	17-17	Value.Component	rs::openui/Value#Component#			2r2v3c
+ dis0mx	type	20-20	Parser	rs::openui/Parser#
+ eymf0v	function	266-289	render()	rs::openui/render().		246c18 2zzpqa hgwru6 lkhdrt rikofq ykz7p1	0gl4z9 56wrsj 6ndnk9 6sgqfx agzu8l dis0mx f5t79s h89mz8 lup3jy wkz2td	Render raw OpenUI Lang with a root assignment. Only registered parts and
+ h89mz8	field	183-183	Response.bindings	rs::openui/Response#bindings.			2r2v3c
+ hoiik1	type	14-14	Value.Reference	rs::openui/Value#Reference#
+ iceohi	type	15-15	Value.Array	rs::openui/Value#Array#			2r2v3c
+ lup3jy	field	184-184	Response.component	rs::openui/Response#component.			04t0nu
+ o6ab8k	function	36-43	`Parser<'a>`.eat()	rs::openui/impl#[`Parser<'a>`]eat().
+ p0zqt8	function	187-190	spend()	rs::openui/spend().
+ rikofq	function	157-176	`Parser<'a>`.document()	rs::openui/impl#[`Parser<'a>`]document().		4eyz8u 9ba3gl o6ab8k zm7opo	2r2v3c wkz2td
+ situnn	module	1-290	openui	rs::openui/	-			Render a completed, read-only subset of OpenUI Lang through registered Marteko parts.
+ u8achk	function	193-218	`Response<'_>`.data()	rs::openui/impl#[`Response<'_>`]data().		p0zqt8 ybzz71	2r2v3c 56wrsj 5y33b7 6t8rnu 9m8kdf b3fpwx h89mz8 hoiik1 iceohi ml1jtl
+ wkz2td	const	9-9	MAX_DEPTH	rs::openui/MAX_DEPTH.
+ wngei6	function	61-88	`Parser<'a>`.scalar()	rs::openui/impl#[`Parser<'a>`]scalar().		tkm0k6	56wrsj jcm4cv w6zljv
+ zm7opo	function	107-155	`Parser<'a>`.value()	rs::openui/impl#[`Parser<'a>`]value().		4eyz8u 6jbauf 9ba3gl o6ab8k wngei6 ybzz71	2r2v3c 56wrsj 6t8rnu 9m8kdf b3fpwx hoiik1 iceohi nrq5wb yj6fms
+
+@marteko/src/platform/bridge.rs	rust	v0qr48	l1vms0 tyuf6t	rvan6p tgie01 xgxwhp xqxdpq
+ 1fmpdh	type	19-22	Waiting	rs::platform/bridge/Waiting#
+ 2c5vwl	function	100-119	register_timer()	rs::platform/bridge/register_timer().		tyuf6t vcvarx wd2ltb xzpcfd	1fmpdh 5k33pv dmjcuk rvan6p veo4fz vqo00h xgxwhp
+ 43jia5	const	24-29	NEXT_ID	rs::platform/bridge/NEXT_ID.
+ 7z2jtl	function	47-60	register_fetch()	rs::platform/bridge/register_fetch().		wd2ltb xzpcfd	1fmpdh djk6fr rvan6p veo4fz vqo00h xgxwhp
+ a3g703	const	24-29	STREAMS	rs::platform/bridge/STREAMS.
+ blvinw	function	62-68	fetch_done()	rs::platform/bridge/fetch_done().		t18mb2	djk6fr rvan6p veo4fz vqo00h
+ djk6fr	const	24-29	FETCHES	rs::platform/bridge/FETCHES.			1fmpdh m9lkcc rgs4za w0vjza
+ dmjcuk	const	24-29	TIMERS	rs::platform/bridge/TIMERS.
+ g5387k	function	70-87	register_stream()	rs::platform/bridge/register_stream().		6t8xc6 tyuf6t wd2ltb xzpcfd	1fmpdh 5k33pv a3g703 rvan6p veo4fz vqo00h xgxwhp
+ m9lkcc	type	16-16	Many	rs::platform/bridge/Many#				*This is the documentation for* `pub struct Rc<T, A = Global>
+ ngds0v	module	1-134	bridge	rs::platform/bridge/	-			Callbacks waiting for the outside world: network replies, live event
+ nh0v5j	function	128-133	pending_timer_ids()	rs::platform/bridge/pending_timer_ids().			dmjcuk rvan6p
+ rgs4za	type	15-15	Once	rs::platform/bridge/Once#				*This is the documentation for* `pub struct Box<T, A = Global>(Unique<T>, A)
+ t18mb2	function	39-45	run_in()	rs::platform/bridge/run_in().		l1vms0 mlte0m p2estl	xgxwhp
+ ts8297	function	89-98	stream_message()	rs::platform/bridge/stream_message().		t18mb2	a3g703 rvan6p veo4fz vqo00h
+ veo4fz	field	21-21	Waiting.callback	rs::platform/bridge/Waiting#callback.
+ vqo00h	field	20-20	Waiting.owner	rs::platform/bridge/Waiting#owner.			xgxwhp
+ w0vjza	type	17-17	Timer	rs::platform/bridge/Timer#				*This is the documentation for* `pub struct Box<T, A = Global>(Unique<T>, A)
+ xzpcfd	function	31-37	next_id()	rs::platform/bridge/next_id().			43jia5
+ yys98o	function	121-126	timer_fired()	rs::platform/bridge/timer_fired().		t18mb2	dmjcuk rvan6p veo4fz vqo00h
+
+@marteko/src/platform/mod.rs	rust	ocmfnp		44x4mf ngds0v rvan6p
+ 2fh47d	type	30-30	LogLevel.Warn	rs::platform/LogLevel#Warn#
+ 5k33pv	module	1-33	platform	rs::platform/	-			The platform: everything Marteko needs from the outside world.
+ kxc1nn	type	29-29	LogLevel.Info	rs::platform/LogLevel#Info#
+ t08dhw	type	27-32	LogLevel	rs::platform/LogLevel#			rvan6p
+ yxoj38	type	31-31	LogLevel.Error	rs::platform/LogLevel#Error#
+
+@marteko/src/platform/native.rs	rust	thnr9w		5k33pv 7o997z ln4ysk mzzevh pvjg54 rvan6p t08dhw tgie01 wvlw34
+ 0ac9nt	field	36-36	MNode.props	rs::platform/native/MNode#props.			rvan6p
+ 0by5wv	function	83-90	MiniDom.detach()	rs::platform/native/impl#[MiniDom]detach().			618w27 e6ymc0 z5i8tt
+ 0f8gxp	function	452-461	fetch()	rs::platform/native/fetch().		td1t2x	8b6fwo k5xlh8 k7cpyp rvan6p sd6sfl so1t1n vm23a5
+ 1oyj1u	field	23-23	Element.tag	rs::platform/native/Kind#Element#tag.
+ 1rbli2	function	121-123	MiniDom.element()	rs::platform/native/impl#[MiniDom]element().			e6ymc0 mzzevh
+ 1tnz2y	type	19-28	Kind	rs::platform/native/Kind#			rvan6p
+ 2yt35h	function	506-508	set_title()	rs::platform/native/set_title().		td1t2x	nexqsm rvan6p
+ 37n9ts	field	79-79	MiniDom.next_virtual	rs::platform/native/MiniDom#next_virtual.
+ 44x4mf	module	1-520	native	rs::platform/native/	-			The native platform: Marteko without a browser.
+ 48yn7f	function	52-57	MNode.attr()	rs::platform/native/impl#[MNode]attr().			eg0ic1 rvan6p
+ 5vrolp	function	66-68	MNode.remove_attr()	rs::platform/native/impl#[MNode]remove_attr().			eg0ic1
+ 5yav4i	function	396-398	escape_attr()	rs::platform/native/escape_attr().		ruddk8	rvan6p
+ 618w27	field	34-34	MNode.children	rs::platform/native/MNode#children.			rvan6p
+ 6haa88	field	422-422	World.logs	rs::platform/native/World#logs.			rvan6p
+ 6nu33n	function	448-450	log()	rs::platform/native/log().		td1t2x	6haa88 rvan6p t08dhw
+ 6t8xc6	function	467-469	sse_close()	rs::platform/native/sse_close().		td1t2x	rvan6p v6ws71
+ 7sbxwt	function	371-388	is_void()	rs::platform/native/is_void().
+ 8b6fwo	field	406-406	Request.id	rs::platform/native/Request#id.
+ 8dtbn0	function	463-465	sse_open()	rs::platform/native/sse_open().		td1t2x	rvan6p v6ws71
+ 8tm5oz	function	310-353	MiniDom.write_html()	rs::platform/native/impl#[MiniDom]write_html().		48yn7f 5yav4i 7sbxwt ruddk8	0ac9nt 1oyj1u 1tnz2y 618w27 cb1k20 e6ymc0 eg0ic1 m3aj7b ommabv xko4rd
+ 944zh7	field	419-419	World.path	rs::platform/native/World#path.			rvan6p
+ 98uqiw	function	493-495	location_hash()	rs::platform/native/location_hash().		td1t2x	rvan6p xxe3sq
+ 9dl5od	function	92-100	MiniDom.remove_tree()	rs::platform/native/impl#[MiniDom]remove_tree().		0by5wv	618w27 e6ymc0
+ by12ob	function	510-512	timezone_offset_minutes()	rs::platform/native/timezone_offset_minutes().			rvan6p
+ cb1k20	type	26-26	Kind.Text	rs::platform/native/Kind#Text#
+ dwsxqc	field	423-424	World.recorded	rs::platform/native/World#recorded.			rvan6p	When set, every flushed command buffer is kept (see `testing::record`).
+ e6ymc0	field	73-73	MiniDom.nodes	rs::platform/native/MiniDom#nodes.			mzzevh rvan6p
+ eg0ic1	field	35-35	MNode.attrs	rs::platform/native/MNode#attrs.			rvan6p
+ eocjls	function	41-50	MNode.new()	rs::platform/native/impl#[MNode]new().			0ac9nt 1tnz2y 618w27 eg0ic1 gy38bv mzzevh ommabv z5i8tt
+ f8te4f	function	294-302	MiniDom.inner_html()	rs::platform/native/impl#[MiniDom]inner_html().		8tm5oz	618w27 e6ymc0 rvan6p
+ foaemi	field	24-24	Element.svg	rs::platform/native/Kind#Element#svg.
+ fop5ac	function	502-504	location_path()	rs::platform/native/location_path().		td1t2x	944zh7 rvan6p
+ fsoga9	function	514-519	now_ms()	rs::platform/native/now_ms().			rvan6p
+ gy38bv	field	37-37	MNode.listeners	rs::platform/native/MNode#listeners.			rvan6p
+ i56gu1	field	76-76	MiniDom.root_attrs	rs::platform/native/MiniDom#root_attrs.			rvan6p
+ ilp3y3	field	77-78	MiniDom.calls	rs::platform/native/MiniDom#calls.			rvan6p	Every `call` (focus, showModal...) in order, for tests.
+ jtflid	field	421-421	World.initial_data	rs::platform/native/World#initial_data.			rvan6p
+ k5xlh8	field	407-407	Request.method	rs::platform/native/Request#method.
+ k7cpyp	field	415-415	World.requests	rs::platform/native/World#requests.			rvan6p vm23a5
+ lca84g	function	481-483	storage_set()	rs::platform/native/storage_set().		td1t2x	o6131g rvan6p
+ lo9q6j	function	497-500	set_hash()	rs::platform/native/set_hash().		1n4jy5 td1t2x	rvan6p up664g xxe3sq
+ m3aj7b	type	21-25	Kind.Element	rs::platform/native/Kind#Element#
+ m4ufcd	field	74-75	MiniDom.roots	rs::platform/native/MiniDom#roots.			rvan6p	Mount points: selector -> a virtual container node.
+ mzzevh	type	30-38	MNode	rs::platform/native/MNode#			rvan6p
+ ne4ku2	function	439-446	flush()	rs::platform/native/flush().		nwvgtw td1t2x	dwsxqc nkdfec rvan6p
+ nexqsm	field	420-420	World.title	rs::platform/native/World#title.			rvan6p
+ nkdfec	field	414-414	World.dom	rs::platform/native/World#dom.			rvan6p wvlw34
+ nsw2m0	function	489-491	take_reload_state()	rs::platform/native/take_reload_state().			rvan6p
+ nwvgtw	function	125-288	MiniDom.apply()	rs::platform/native/impl#[MiniDom]apply().		0by5wv 0huh9y 1rbli2 1xg9ne 48yn7f 5vrolp 9dl5od eocjls h2q9yr kwyi35 rraqca vljz97 zymwx4	0ac9nt 0nhgzd 1oyj1u 1tnz2y 4rv6ny 618w27 7o997z 84ubnj awss2t c2z72a c73629 cacqbe cb1k20 e6ymc0 foaemi gy38bv gz5lfb hgwn76 hhyx6h i56gu1 ik3wh0 ilp3y3 ipplld m3aj7b mzzevh ommabv otvsjg p1hn8e pvjg54 qp0mzw rvan6p tr6sf8 u0gdut wvmqsy xko4rd z5i8tt
+ o6131g	field	417-417	World.storage	rs::platform/native/World#storage.			rvan6p
+ oe8pl1	function	485-487	initial_data()	rs::platform/native/initial_data().		td1t2x	jtflid rvan6p
+ okj3zo	function	477-479	storage_get()	rs::platform/native/storage_get().		td1t2x	o6131g rvan6p
+ ommabv	field	32-32	MNode.kind	rs::platform/native/MNode#kind.			1tnz2y rvan6p
+ rraqca	function	102-119	MiniDom.root()	rs::platform/native/impl#[MiniDom]root().		eocjls	1oyj1u 1tnz2y 37n9ts e6ymc0 foaemi m3aj7b m4ufcd mzzevh rvan6p
+ ruddk8	function	390-394	escape_text()	rs::platform/native/escape_text().			rvan6p
+ sd6sfl	field	408-408	Request.url	rs::platform/native/Request#url.
+ so1t1n	field	409-409	Request.body	rs::platform/native/Request#body.
+ td1t2x	function	431-433	with_world()	rs::platform/native/with_world().			rvan6p u37i1s zp2qo9
+ u37i1s	const	427-429	WORLD	rs::platform/native/WORLD.			rvan6p zp2qo9
+ v6ws71	field	416-416	World.streams	rs::platform/native/World#streams.			rvan6p
+ vcvarx	function	475-475	clear_timeout()	rs::platform/native/clear_timeout().			rvan6p
+ vm23a5	type	404-410	Request	rs::platform/native/Request#
+ wmj1ne	function	471-473	set_timeout()	rs::platform/native/set_timeout().			rvan6p
+ wvlw34	type	71-80	MiniDom	rs::platform/native/MiniDom#			rvan6p
+ xko4rd	type	27-27	Kind.Comment	rs::platform/native/Kind#Comment#
+ xxe3sq	field	418-418	World.hash	rs::platform/native/World#hash.			rvan6p
+ z5i8tt	field	33-33	MNode.parent	rs::platform/native/MNode#parent.			rvan6p
+ zda4dc	function	355-368	MiniDom.text_content()	rs::platform/native/impl#[MiniDom]text_content().			1tnz2y 618w27 cb1k20 e6ymc0 ommabv rvan6p	The text content of a node and all its children.
+ zjwlc0	function	304-308	MiniDom.outer_html()	rs::platform/native/impl#[MiniDom]outer_html().		8tm5oz	rvan6p
+ zp2qo9	type	412-425	World	rs::platform/native/World#			rvan6p
+ zymwx4	function	59-64	MNode.set_attr()	rs::platform/native/impl#[MNode]set_attr().			eg0ic1
+
+@marteko/src/reactive/effect.rs	rust	fcw50b	2qn40f zy2pbb	gbn6lz hw3jps n8ztp3 xqxdpq
+ 44fbr3	module	1-68	effect	rs::reactive/effect/	-			Effects, batching and untracked reads.
+ aft6bs	function	33-50	batch()	rs::reactive/effect/batch().		2qn40f uc2ctn		Makes several changes at once; effects run afterwards, once.
+ g67js0	function	26-31	follow()	rs::reactive/effect/follow().		g44j6x ufb2h5 zy2pbb	hw3jps	A signal that always has what `f` gives.
+ kewrrl	function	52-67	untrack()	rs::reactive/effect/untrack().		2qn40f 4vt26q		Reads signals without making the current effect depend on them.
+ ufb2h5	function	6-24	effect()	rs::reactive/effect/effect().		2qn40f a42o2c		Runs code now, and again every time a signal it reads changes.
+
+@marteko/src/reactive/memo.rs	rust	71k4z6	ufb2h5 zy2pbb	44fbr3 gbn6lz hw3jps w6wam7 xqxdpq
+ 5fblq4	function	99-101	`Memo<T>`.fmt()	rs::reactive/memo/impl#[`Memo<T>`][Display]fmt().		lbwk4q	grxfzt	Formats the value using the given formatter.
+ cy7le0	function	39-73	memo()	rs::reactive/memo/memo().		g44j6x p2estl ufb2h5 w92euf wd2ltb zy2pbb	grxfzt hw3jps rvan6p w6wam7 xgxwhp xqxdpq	Creates a memo. `T` must be `Clone` (to hand out copies) and
+ g79uqb	module	1-110	memo	rs::reactive/memo/	-			Memos: derived values.
+ grxfzt	field	29-29	Memo.signal	rs::reactive/memo/Memo#signal.			hw3jps
+ igihzx	function	76-82	`Memo<T>`.get()	rs::reactive/memo/impl#[`Memo<T>`]get().		jhkh11	grxfzt	Returns a copy of the computed value (and subscribes, like `Signal::get`).
+ j16q9w	function	105-108	`Memo<T>`.fmt()	rs::reactive/memo/impl#[`Memo<T>`][Debug]fmt().		zhymdz	grxfzt	Formats the value using the given formatter.
+ jnuze4	function	89-95	`Memo<T>`.get_untracked()	rs::reactive/memo/impl#[`Memo<T>`]get_untracked().		4jbbtd	grxfzt	Returns a copy without subscribing.
+ u2r3l9	function	33-35	`Memo<T>`.clone()	rs::reactive/memo/impl#[`Memo<T>`][Clone]clone().				Returns a duplicate of the value.
+ uq8ob3	function	84-87	`Memo<T>`.with()	rs::reactive/memo/impl#[`Memo<T>`]with().		ybyrkr	grxfzt	Reads the computed value without copying it.
+ w6wam7	type	10-30	Memo	rs::reactive/memo/Memo#				A value computed from other signals.
+
+@marteko/src/reactive/mod.rs	rust	49t8bj	25bh5s 704ug2 aft6bs cy7le0 g67js0 kewrrl lf09gw oj7n42 tyuf6t ufb2h5 w92euf ymdmrr zy2pbb	44fbr3 g79uqb gbn6lz hw3jps n8ztp3 rvan6p w6wam7 xgxwhp yafuu8
+ xqxdpq	module	1-20	reactive	rs::reactive/	-			Fine-grained reactivity: signals, memos, effects and owners.
+
+@marteko/src/reactive/owner.rs	rust	0vqiuz	2qn40f	n8ztp3 o8p2od xgxwhp xqxdpq
+ 1f96a2	function	37-42	Owner.run_tracked()	rs::reactive/owner/impl#[Owner]run_tracked().		2qn40f cefv96	rvan6p	Runs `f` with this owner, while the running effect keeps tracking
+ 25bh5s	function	77-95	provide_context()	rs::reactive/owner/provide_context().		2qn40f f8saqd		Makes a value available to every component below this one.
+ 704ug2	function	55-69	root()	rs::reactive/owner/root().		2qn40f julbtv p2estl	xgxwhp	Runs `f` inside a fresh top-level owner. Returns the result and the owner,
+ 7a7uge	function	23-29	Owner.new_child()	rs::reactive/owner/impl#[Owner]new_child().		2qn40f julbtv vam75o	xgxwhp	Creates a new owner below the current one.
+ lf09gw	function	97-101	use_context()	rs::reactive/owner/use_context().		2qn40f kufity		Finds the nearest value of type `T` provided by an owner above this one.
+ mlte0m	function	49-52	Owner.is_alive()	rs::reactive/owner/impl#[Owner]is_alive().		2qn40f cnhry4		False after `dispose`.
+ obtjnd	function	44-47	Owner.dispose()	rs::reactive/owner/impl#[Owner]dispose().		2qn40f ki2r3j		Disposes the owner and everything it owns.
+ oj7n42	function	117-120	live_effect_count()	rs::reactive/owner/live_effect_count().		2qn40f nvv0by		Number of live effects. Tests use this to prove that nothing leaks.
+ p2estl	function	31-35	Owner.run()	rs::reactive/owner/impl#[Owner]run().		2qn40f j4diye		Runs `f` with this owner as the current owner.
+ tyuf6t	function	71-75	on_cleanup()	rs::reactive/owner/on_cleanup().		2qn40f atv3si		Runs `f` when the current owner is disposed (or, inside an effect,
+ w92euf	function	113-115	with_no_owner()	rs::reactive/owner/with_no_owner().		2qn40f j4diye	rvan6p
+ wd2ltb	function	18-21	Owner.current()	rs::reactive/owner/impl#[Owner]current().		2qn40f vam75o	xgxwhp	The owner that is current right now, if any.
+ xgxwhp	type	13-15	Owner	rs::reactive/owner/Owner#			o8p2od rvan6p	A handle to an owner. `Copy`, like signals.
+ yafuu8	module	1-121	owner	rs::reactive/owner/	-			Owners: who cleans up what.
+ ymdmrr	function	103-111	expect_context()	rs::reactive/owner/expect_context().		lf09gw		Like `use_context`, but panics with a clear message if nothing was provided.
+
+@marteko/src/reactive/runtime.rs	rust	krcimf		ww84t0
+ 0bhmc1	field	73-73	OwnerSlot.signals	rs::reactive/runtime/OwnerSlot#signals.			57q5p8
+ 0kh7kc	field	51-51	SignalSlot.generation	rs::reactive/runtime/SignalSlot#generation.
+ 1c7i49	field	88-89	Runtime.owner	rs::reactive/runtime/Runtime#owner.			o8p2od	The owner that new things are attached to.
+ 1oxl97	field	72-72	OwnerSlot.children	rs::reactive/runtime/OwnerSlot#children.			o8p2od
+ 22rd1b	type	48-48	EffectFn	rs::reactive/runtime/EffectFn#				*This is the documentation for* `pub struct Rc<T, A = Global>
+ 24vv10	function	355-371	Runtime.dispose_signal()	rs::reactive/runtime/impl#[Runtime]dispose_signal().			0kh7kc 57q5p8 8lzgmp avkuiy sycjuh wj1qrt wj2zfa zu4qk9
+ 2qn40f	function	100-102	with_runtime()	rs::reactive/runtime/with_runtime().			rvan6p ww84t0 zcmuba
+ 4li83v	type	33-36	EffectId	rs::reactive/runtime/EffectId#			rvan6p	An effect handle. Effects are internal, so no generation is needed:
+ 4vt26q	function	542-547	Runtime.untrack()	rs::reactive/runtime/impl#[Runtime]untrack().			rvan6p t8gn1j
+ 57q5p8	type	26-31	SignalId	rs::reactive/runtime/SignalId#			rvan6p	A signal handle: slot index plus generation.
+ 62v1ns	field	90-90	Runtime.batch_depth	rs::reactive/runtime/Runtime#batch_depth.
+ 6fo9ci	field	84-84	Runtime.owners	rs::reactive/runtime/Runtime#owners.			das3vw
+ 7ig2qi	field	75-75	OwnerSlot.cleanups	rs::reactive/runtime/OwnerSlot#cleanups.
+ 83ix4o	field	76-76	OwnerSlot.contexts	rs::reactive/runtime/OwnerSlot#contexts.
+ 8lzgmp	field	52-52	SignalSlot.value	rs::reactive/runtime/SignalSlot#value.			y3lwg9
+ 93zcfi	field	60-62	EffectSlot.owner	rs::reactive/runtime/EffectSlot#owner.			o8p2od	The owner for everything this effect creates while it runs.
+ 96z83o	field	59-59	EffectSlot.sources	rs::reactive/runtime/EffectSlot#sources.			57q5p8
+ a42o2c	function	417-450	Runtime.create_effect()	rs::reactive/runtime/impl#[Runtime]create_effect().		dilpsi julbtv uc2ctn udxcne	1c7i49 4li83v 6fo9ci 93zcfi 96z83o d32jqm e5trgj f4y64g loeag9 np4a38 rvan6p s4ymkr xt8nm5
+ atv3si	function	193-205	Runtime.on_cleanup()	rs::reactive/runtime/impl#[Runtime]on_cleanup().		dilpsi	1c7i49 6fo9ci 7ig2qi rvan6p
+ avkuiy	field	30-30	SignalId.generation	rs::reactive/runtime/SignalId#generation.
+ bwro5m	function	207-237	Runtime.dispose_contents()	rs::reactive/runtime/impl#[Runtime]dispose_contents().		24vv10 dilpsi i6g8d5 n2dqmm	0bhmc1 1oxl97 6fo9ci 7ig2qi 83ix4o d32jqm o8p2od rvan6p	Disposes everything an owner holds, but keeps the owner itself.
+ bykd1q	field	91-91	Runtime.pending	rs::reactive/runtime/Runtime#pending.			4li83v
+ cefv96	function	184-191	Runtime.with_owner_tracked()	rs::reactive/runtime/impl#[Runtime]with_owner_tracked().			1c7i49 o8p2od rvan6p	Like `with_owner`, but keeps the current observer, so signals read
+ cnhry4	function	167-172	Runtime.owner_alive()	rs::reactive/runtime/impl#[Runtime]owner_alive().			6fo9ci cs87yi j9x63d o8p2od rvan6p snxjps vaixjk
+ cs87yi	field	41-41	OwnerId.index	rs::reactive/runtime/OwnerId#index.
+ d32jqm	field	74-74	OwnerSlot.effects	rs::reactive/runtime/OwnerSlot#effects.			4li83v
+ das3vw	type	68-77	OwnerSlot	rs::reactive/runtime/OwnerSlot#
+ dilpsi	function	559-563	slot_mut()	rs::reactive/runtime/slot_mut().			cs87yi das3vw j9x63d o8p2od snxjps vaixjk
+ e5trgj	field	63-65	EffectSlot.order	rs::reactive/runtime/EffectSlot#order.				Creation order. Effects run in this order, so a memo (created before
+ f4y64g	field	82-82	Runtime.effects	rs::reactive/runtime/Runtime#effects.			xt8nm5
+ f8saqd	function	264-274	Runtime.provide_context()	rs::reactive/runtime/impl#[Runtime]provide_context().		dilpsi	1c7i49 6fo9ci 83ix4o rvan6p
+ htyz85	function	296-329	Runtime.create_signal()	rs::reactive/runtime/impl#[Runtime]create_signal().		dilpsi	0bhmc1 0kh7kc 1c7i49 57q5p8 6fo9ci 8lzgmp avkuiy olkwjm rvan6p sycjuh wj1qrt wj2zfa y3lwg9 zu4qk9
+ i6g8d5	function	481-503	Runtime.dispose_effect()	rs::reactive/runtime/impl#[Runtime]dispose_effect().		ki2r3j	0kh7kc 4li83v 93zcfi 96z83o avkuiy bykd1q e5trgj f4y64g loeag9 np4a38 wj1qrt wj2zfa zu4qk9
+ j3c4he	function	348-353	Runtime.signal_alive()	rs::reactive/runtime/impl#[Runtime]signal_alive().			0kh7kc 57q5p8 avkuiy rvan6p wj1qrt zu4qk9
+ j4diye	function	174-182	Runtime.with_owner()	rs::reactive/runtime/impl#[Runtime]with_owner().			1c7i49 o8p2od rvan6p t8gn1j	Runs `f` with `owner` as the current owner (and no observer).
+ j9x63d	field	42-42	OwnerId.generation	rs::reactive/runtime/OwnerId#generation.
+ julbtv	function	130-165	Runtime.create_owner()	rs::reactive/runtime/impl#[Runtime]create_owner().		dilpsi	0bhmc1 1oxl97 6fo9ci 7ig2qi 83ix4o cs87yi d32jqm das3vw j9x63d o8p2od rvan6p rxhhun snxjps tigmmu vaixjk
+ ki2r3j	function	239-241	Runtime.dispose_owner()	rs::reactive/runtime/impl#[Runtime]dispose_owner().		n2dqmm	o8p2od rvan6p
+ kufity	function	276-290	Runtime.use_context()	rs::reactive/runtime/impl#[Runtime]use_context().			1c7i49 6fo9ci 83ix4o cs87yi j9x63d rvan6p rxhhun vaixjk
+ loeag9	field	83-83	Runtime.free_effects	rs::reactive/runtime/Runtime#free_effects.
+ m2mu6y	function	505-526	Runtime.flush()	rs::reactive/runtime/impl#[Runtime]flush().		udxcne wenfly	bykd1q oobvwq rvan6p tgie01	Runs every queued effect until the queue is empty.
+ n2dqmm	function	243-262	Runtime.dispose_owner_inner()	rs::reactive/runtime/impl#[Runtime]dispose_owner_inner().		bwro5m cnhry4 dilpsi	1oxl97 6fo9ci cs87yi o8p2od rxhhun snxjps tigmmu vaixjk
+ n8ztp3	module	1-564	runtime	rs::reactive/runtime/	-			The reactive runtime: the engine under signals, memos, effects and owners.
+ np4a38	field	57-58	EffectSlot.f	rs::reactive/runtime/EffectSlot#f.			22rd1b	`None` once the effect is disposed.
+ nvv0by	function	549-556	Runtime.live_effects()	rs::reactive/runtime/impl#[Runtime]live_effects().			f4y64g np4a38 rvan6p	Counts live effects. Used by tests to prove that nothing leaks.
+ o5xp5r	function	373-391	Runtime.track()	rs::reactive/runtime/impl#[Runtime]track().			0kh7kc 57q5p8 96z83o avkuiy f4y64g rvan6p t8gn1j wj1qrt wj2zfa zu4qk9
+ o8p2od	type	38-43	OwnerId	rs::reactive/runtime/OwnerId#			rvan6p	An owner handle, with a generation like signals.
+ olkwjm	type	50-54	SignalSlot	rs::reactive/runtime/SignalSlot#
+ oobvwq	field	92-92	Runtime.flushing	rs::reactive/runtime/Runtime#flushing.
+ pt1jah	function	105-120	Runtime.new()	rs::reactive/runtime/impl#[Runtime]new().			1c7i49 62v1ns 6fo9ci bykd1q f4y64g loeag9 oobvwq s4ymkr sycjuh t8gn1j tigmmu ww84t0 zu4qk9
+ rxhhun	field	71-71	OwnerSlot.parent	rs::reactive/runtime/OwnerSlot#parent.			o8p2od
+ s4ymkr	field	93-93	Runtime.next_order	rs::reactive/runtime/Runtime#next_order.
+ snxjps	field	70-70	OwnerSlot.alive	rs::reactive/runtime/OwnerSlot#alive.
+ sycjuh	field	81-81	Runtime.free_signals	rs::reactive/runtime/Runtime#free_signals.
+ t42ntx	function	331-346	Runtime.value()	rs::reactive/runtime/impl#[Runtime]value().			0kh7kc 57q5p8 8lzgmp avkuiy rvan6p wj1qrt y3lwg9 zu4qk9	Gives shared access to a signal's value without keeping the arena
+ t8gn1j	field	86-87	Runtime.observer	rs::reactive/runtime/Runtime#observer.			4li83v	The effect that is running now. Signals read now subscribe it.
+ tigmmu	field	85-85	Runtime.free_owners	rs::reactive/runtime/Runtime#free_owners.
+ uc2ctn	function	532-540	Runtime.batch()	rs::reactive/runtime/impl#[Runtime]batch().		m2mu6y	62v1ns rvan6p
+ udxcne	function	452-479	Runtime.run_effect()	rs::reactive/runtime/impl#[Runtime]run_effect().		bwro5m	0kh7kc 1c7i49 4li83v 93zcfi 96z83o avkuiy f4y64g np4a38 t8gn1j wj1qrt wj2zfa zu4qk9
+ vaixjk	field	69-69	OwnerSlot.generation	rs::reactive/runtime/OwnerSlot#generation.
+ vam75o	function	126-128	Runtime.current_owner()	rs::reactive/runtime/impl#[Runtime]current_owner().			1c7i49 o8p2od rvan6p
+ vn09l1	function	393-411	Runtime.notify()	rs::reactive/runtime/impl#[Runtime]notify().		m2mu6y	0kh7kc 57q5p8 62v1ns avkuiy bykd1q e5trgj f4y64g rvan6p wj1qrt wj2zfa zu4qk9
+ wj1qrt	field	29-29	SignalId.index	rs::reactive/runtime/SignalId#index.
+ wj2zfa	field	53-53	SignalSlot.subscribers	rs::reactive/runtime/SignalSlot#subscribers.			4li83v
+ ww84t0	type	79-94	Runtime	rs::reactive/runtime/Runtime#			rvan6p
+ xt8nm5	type	56-66	EffectSlot	rs::reactive/runtime/EffectSlot#
+ y3lwg9	type	45-47	Value	rs::reactive/runtime/Value#			rvan6p	A stored value of any type. `dyn Any` lets one list hold every type;
+ zcmuba	const	96-98	RUNTIME	rs::reactive/runtime/RUNTIME.		pt1jah	ww84t0
+ zu4qk9	field	80-80	Runtime.signals	rs::reactive/runtime/Runtime#signals.			olkwjm
+
+@marteko/src/reactive/signal.rs	rust	s33zwu	2qn40f	57q5p8 hw3jps n8ztp3 xqxdpq
+ 3rpu82	function	38-40	`Signal<T>`.eq()	rs::reactive/signal/impl#[`Signal<T>`][`PartialEq<Self>`]eq().			6hvm93	Equality operator `==`.
+ 4jbbtd	function	83-89	`Signal<T>`.get_untracked()	rs::reactive/signal/impl#[`Signal<T>`]get_untracked().		zhymdz		Returns a copy of the value without subscribing.
+ 6hvm93	field	22-22	Signal.id	rs::reactive/signal/Signal#id.			57q5p8 rvan6p
+ flz093	function	106-117	`Signal<T>`.update()	rs::reactive/signal/impl#[`Signal<T>`]update().		2qn40f t42ntx vn09l1	6hvm93	Changes the value in place, without copying it first:
+ g44j6x	function	96-104	`Signal<T>`.set_if_changed()	rs::reactive/signal/impl#[`Signal<T>`]set_if_changed().		hmyzrx zhymdz		Replaces the value only if it is different. Saves work downstream.
+ gbn6lz	module	1-142	signal	rs::reactive/signal/	-			Signals: values that can change.
+ hmyzrx	function	91-94	`Signal<T>`.set()	rs::reactive/signal/impl#[`Signal<T>`]set().		flz093		Replaces the value and wakes up everything that reads it.
+ hw3jps	type	8-26	Signal	rs::reactive/signal/Signal#				A value that can change and remembers who reads it.
+ ibl5r7	function	31-33	`Signal<T>`.clone()	rs::reactive/signal/impl#[`Signal<T>`][Clone]clone().				Returns a duplicate of the value.
+ jf7psa	field	25-25	Signal.ty	rs::reactive/signal/Signal#ty.
+ jhkh11	function	56-65	`Signal<T>`.get()	rs::reactive/signal/impl#[`Signal<T>`]get().		ybyrkr		Returns a copy of the value.
+ jmw477	function	119-122	`Signal<T>`.is_alive()	rs::reactive/signal/impl#[`Signal<T>`]is_alive().		2qn40f j3c4he	6hvm93	Is the signal still alive? False after its owner was disposed.
+ lbwk4q	function	127-129	`Signal<T>`.fmt()	rs::reactive/signal/impl#[`Signal<T>`][Display]fmt().		ybyrkr		Formats the value using the given formatter.
+ uiflcn	function	134-140	`Signal<T>`.fmt()	rs::reactive/signal/impl#[`Signal<T>`][Debug]fmt().		jmw477 zhymdz		Formats the value using the given formatter.
+ ybyrkr	function	67-72	`Signal<T>`.with()	rs::reactive/signal/impl#[`Signal<T>`]with().		2qn40f o5xp5r zhymdz	6hvm93	Reads the value without copying it. Handy for big values:
+ zhymdz	function	74-81	`Signal<T>`.with_untracked()	rs::reactive/signal/impl#[`Signal<T>`]with_untracked().		2qn40f t42ntx	6hvm93	Reads the value without subscribing.
+ zy2pbb	function	44-53	signal()	rs::reactive/signal/signal().		2qn40f htyz85	6hvm93 hw3jps jf7psa	Creates a signal with a starting value.
+
+@marteko/src/reload.rs	rust	dnumtp	tkm0k6	56wrsj 5k33pv 5mvzef jcm4cv k3kb6j kxenqv rvan6p
+ 04h2ak	function	9-9	Value.save()	rs::reload/Value#save().			56wrsj
+ 0fnqtt	function	76-81	restore()	rs::reload/restore().		f6gd0p nsw2m0	56wrsj 5k33pv rvan6p	Reads the snapshot once, accepting it only for the same page and state schema.
+ 3ec9h8	function	28-30	f64.restore()	rs::reload/impl#[f64][Value]restore().			56wrsj
+ 5bwxqv	function	37-39	bool.restore()	rs::reload/impl#[bool][Value]restore().		yqn6cx	56wrsj
+ 5d0fxm	function	34-36	bool.save()	rs::reload/impl#[bool][Value]save().		gx0hgh	56wrsj
+ 5mvzef	type	5-11	Value	rs::reload/Value#				Values kept by a generated page. Whole numbers and decimal bits are stored as text
+ 774mis	function	139-157	keeps_exact_values_and_rejects_a_different_schema()	rs::reload/tests/keeps_exact_values_and_rejects_a_different_schema().		3ec9h8 c5lcxw dk2zvj f6gd0p i8ulxe j9scbu ozilgu	56wrsj
+ 8f6jwk	module	135-158	tests	rs::reload/tests/	-
+ c5lcxw	function	55-60	`Vec<T>`.restore()	rs::reload/impl#[`Vec<T>`][Value]restore().		wi9ebc	56wrsj ml1jtl
+ f6gd0p	function	83-93	read()	rs::reload/read().		li34j0 tkm0k6 ybzz71	56wrsj 5y33b7 yj6fms
+ h50a4c	function	43-45	String.save()	rs::reload/impl#[String][Value]save().		dk2zvj	56wrsj
+ i8ulxe	function	52-54	`Vec<T>`.save()	rs::reload/impl#[`Vec<T>`][Value]save().		04h2ak	56wrsj 5mvzef ml1jtl
+ k3kb6j	macro	13-20	text_value	rs::reload/text_value!
+ kxenqv	module	1-159	reload	rs::reload/	-			One-shot state for pages reloaded by the development server.
+ oou9ow	function	46-48	String.restore()	rs::reload/impl#[String][Value]restore().		ybzz71	56wrsj
+ ozilgu	function	25-27	f64.save()	rs::reload/impl#[f64][Value]save().			56wrsj
+ ry6qep	function	103-125	watch()	rs::reload/watch().		tyuf6t	56wrsj 5k33pv rvan6p	Registers the currently mounted page, but only when the dev script is present.
+ tm85z5	function	67-73	`Option<T>`.restore()	rs::reload/impl#[`Option<T>`][Value]restore().		9i32v6 wi9ebc	56wrsj
+ ty5hye	function	64-66	`Option<T>`.save()	rs::reload/impl#[`Option<T>`][Value]save().		04h2ak	56wrsj 5mvzef yj6fms
+ wi9ebc	function	10-10	Value.restore()	rs::reload/Value#restore().			56wrsj
+
+@marteko/src/router.rs	rust	op9pb3	l1vms0 lkhdrt ml9xqt ufb2h5 w92euf zy2pbb	1fxa0u 1lwmpz 5k33pv f5t79s hw3jps m8dong rvan6p tgie01 xqxdpq
+ 0kglra	field	42-42	Route.path	rs::router/Route#path.
+ 1n4jy5	function	205-207	hash_changed()	rs::router/hash_changed().		g44j6x l1vms0 pif04y	rvan6p
+ 3fgq71	function	148-153	plain()	rs::router/plain().				Web servers show the same file for `/docs/lists`, `/docs/lists/` and `/docs/lists/index.html`.
+ 4v68k3	type	39-45	Route	rs::router/Route#				A page whose path supplies whole numbers, in the order they appear.
+ 54viaz	const	164-169	PATH	rs::router/PATH.
+ 5dd39p	function	82-85	is_here()	rs::router/is_here().		ybyrkr yy6nee		Is this the address of the page on the screen? A link to it can look different then.
+ 6ajs8s	function	93-98	Found.title()	rs::router/impl#[Found]title().			e4isjr kbkzcv pa7fo1 sp645q
+ 7zfhx2	field	44-44	Route.show	rs::router/Route#show.			f5t79s
+ 986wra	const	164-169	ALL	rs::router/ALL.			4v68k3 hw3jps x15dno
+ 9j73f9	function	55-80	pages_with_routes()	rs::router/pages_with_routes().		246c18 2yt35h 6ajs8s ahw4oh hgwru6 jhkh11 lkhdrt ml9xqt o2svdp q6xz8n ufb2h5 yy6nee zfwrac	4v68k3 5k33pv 986wra f5t79s fwehtm nzozdo x15dno	Shows fixed addresses and pages with inputs.
+ aunsu5	field	34-35	Page.about	rs::router/Page#about.				One line about it, for search engines.
+ e4isjr	field	43-43	Route.title	rs::router/Route#title.
+ fwehtm	const	164-169	ROUTES	rs::router/ROUTES.
+ fwj349	function	124-136	route_values()	rs::router/route_values().
+ jeumw8	const	164-169	HASH	rs::router/HASH.
+ kbkzcv	type	88-88	Found.Fixed	rs::router/Found#Fixed#			x15dno
+ m8dong	type	87-90	Found	rs::router/Found#
+ n6d2vm	const	47-48	NOT_FOUND	rs::router/NOT_FOUND.				The page that is shown for an address that does not exist.
+ ndmcib	function	50-53	pages()	rs::router/pages().		9j73f9	f5t79s x15dno	Shows the page at the address in the browser. When there is only one, it is for every address.
+ nzozdo	field	36-36	Page.show	rs::router/Page#show.			f5t79s
+ pa7fo1	type	89-89	Found.WithInputs	rs::router/Found#WithInputs#			4v68k3
+ pif04y	function	171-181	hash_signal()	rs::router/hash_signal().		98uqiw w92euf zy2pbb	5k33pv hw3jps jeumw8
+ q6xz8n	function	100-105	Found.show()	rs::router/impl#[Found]show().			7zfhx2 f5t79s kbkzcv nzozdo pa7fo1
+ qhpnbm	function	195-198	navigate()	rs::router/navigate().		lo9q6j	5k33pv	Goes to another path, for example `navigate("/c/3")`.
+ sp645q	field	32-33	Page.title	rs::router/Page#title.				Its title in the browser. Empty: that of the site.
+ t80zag	function	183-193	path()	rs::router/path().		jhkh11 pif04y		The current path, for example `/c/3` for the URL `.../#/c/3`.
+ u4dqzy	function	200-203	href()	rs::router/href().				A link to a path in this app.
+ up664g	module	1-208	router	rs::router/	-			Two ways to have more than one page.
+ vdqv1g	function	138-146	go()	rs::router/go().		3fgq71 g44j6x l1vms0 yy6nee zfwrac	rvan6p	Shows another page, if the app has it.
+ x15dno	type	29-37	Page	rs::router/Page#				A page with its own address.
+ yy6nee	function	155-162	path_signal()	rs::router/path_signal().		3fgq71 fop5ac w92euf zy2pbb	54viaz 5k33pv hw3jps
+ z663gd	field	31-31	Page.path	rs::router/Page#path.
+ zfwrac	function	108-122	find()	rs::router/find().		fwj349	0kglra 4v68k3 986wra fwehtm kbkzcv m8dong n6d2vm pa7fo1 z663gd
+
+@marteko/src/ssr.rs	rust	1cx1px	704ug2 e066oe l1vms0 td1t2x	1fxa0u 1lwmpz 44x4mf 5k33pv rvan6p tgie01 up664g x15dno xqxdpq
+ 1qxxo7	function	96-100	between()	rs::ssr/between().				The place of what is between two pieces of text.
+ 343xuv	function	27-53	render_to_string()	rs::ssr/render_to_string().		704ug2 e066oe f8te4f l1vms0 obtjnd rraqca td1t2x ua2cw4 wm56zq z2uxo3	1fxa0u e6ymc0 m4ufcd mfspyp nkdfec tgie01	Renders a view to an HTML string.
+ b1odtw	module	1-130	ssr	rs::ssr/	-			Server-side rendering: run a component on the server and get HTML.
+ mfspyp	const	23-25	COUNTER	rs::ssr/COUNTER.
+ orwasq	function	102-105	write_pages()	rs::ssr/write_pages().		vjlm3q	x15dno	For `marteko build`: writes [`pages`] into a folder that has an `index.html`.
+ vjlm3q	function	107-124	write_pages_with_routes()	rs::ssr/write_pages_with_routes().		xnu20a	4v68k3 up664g x15dno	Writes fixed pages and, when needed, the browser entry point for routes with inputs.
+ xnu20a	function	55-94	pages()	rs::ssr/pages().		1qxxo7 343xuv ndmcib vdqv1g xxlloi	aunsu5 n6d2vm sp645q up664g x15dno z663gd	Gives every page its own HTML file: `docs/lists/index.html` for `/docs/lists`. So it is on the
+ xxlloi	function	126-129	escape_html()	rs::ssr/escape_html().		5yav4i	44x4mf 5k33pv rvan6p	Escapes text for use inside HTML.
+
+@marteko/src/testing.rs	rust	y97q7z	704ug2 l1vms0 td1t2x	1fxa0u 1lwmpz 1tnz2y 44x4mf 5k33pv acbpob ngds0v rvan6p tgie01 vm23a5 wvlw34 xgxwhp xqxdpq yke4ml
+ 04xqzg	function	144-166	TestApp.click()	rs::testing/impl#[TestApp]click().		48yn7f 726kvq g9wtvk rl9b7i td1t2x xiegtd	1oyj1u 1tnz2y acbpob e6ymc0 m3aj7b nkdfec ommabv	Clicks an element. Clicking a submit button also submits its form.
+ 097m7p	function	335-355	find_all()	rs::testing/find_all().		kjv9qj ldxh13 sqesdn	618w27 dx5kjn e6ymc0 wvlw34
+ 0brnr9	function	78-81	TestApp.find_all()	rs::testing/impl#[TestApp]find_all().		097m7p td1t2x yhwk7h	nkdfec
+ 0ca41p	function	405-417	push_stream_message()	rs::testing/push_stream_message().		td1t2x ts8297	ngds0v v6ws71	Sends a message to every open live stream whose URL contains `url_part`.
+ 2tpmg2	function	387-391	respond()	rs::testing/respond().		blvinw td1t2x	8b6fwo k7cpyp ngds0v	Answers a request.
+ 6das57	function	44-59	mount_test()	rs::testing/mount_test().		704ug2 l1vms0 ua2cw4 wm56zq z2uxo3	1fxa0u hitlkb mmho85 nq2b2d tgie01 yke4ml	Mounts a component for testing.
+ 6owh4c	function	382-385	last_request()	rs::testing/last_request().		td1t2x	k7cpyp vm23a5	The last request sent, if any.
+ 726kvq	function	95-102	TestApp.expect()	rs::testing/impl#[TestApp]expect().		ehu63d n0l1qs
+ 8jm5ve	field	256-256	Compound.tag	rs::testing/Compound#tag.
+ 8rerpp	field	259-259	Compound.attrs	rs::testing/Compound#attrs.
+ aqov60	function	435-437	storage_get()	rs::testing/storage_get().		okj3zo	5k33pv rvan6p
+ auwji1	function	443-446	set_hash()	rs::testing/set_hash().		lo9q6j	5k33pv rvan6p	Changes the URL hash, as if the user clicked a link.
+ azufi9	function	458-467	document_attr()	rs::testing/document_attr().		td1t2x	i56gu1 nkdfec	Attributes set on `<html>` (for example `data-theme`).
+ bv23fv	function	137-142	TestApp.fire()	rs::testing/impl#[TestApp]fire().		726kvq rl9b7i	acbpob	Fires an event on the first match. It bubbles up to the parents,
+ csdwk6	function	431-433	set_initial_data()	rs::testing/set_initial_data().		td1t2x	jtflid
+ cz0s2l	function	179-194	TestApp.key()	rs::testing/impl#[TestApp]key().		726kvq rl9b7i sc8bqv td1t2x	0ac9nt 9u0juu acbpob e6ymc0 nkdfec	Presses a key in an element. Returns true if a handler prevented the default.
+ d5qac2	function	126-130	TestApp.prop()	rs::testing/impl#[TestApp]prop().		726kvq td1t2x	0ac9nt e6ymc0 nkdfec	A DOM property set by Marteko (like `value`).
+ d72k2d	function	72-76	TestApp.text()	rs::testing/impl#[TestApp]text().		td1t2x yhwk7h zda4dc	nkdfec	All text in the app.
+ dj7sh6	function	116-119	TestApp.attr()	rs::testing/impl#[TestApp]attr().		48yn7f 726kvq td1t2x	e6ymc0 nkdfec
+ dp0hwf	function	202-212	TestApp.unmount()	rs::testing/impl#[TestApp]unmount().		l1vms0 obtjnd td1t2x yhwk7h	618w27 e6ymc0 hitlkb nkdfec	Removes the app and disposes everything it owns.
+ dx5kjn	type	255-260	Compound	rs::testing/Compound#
+ ehu63d	function	83-85	TestApp.find()	rs::testing/impl#[TestApp]find().		0brnr9
+ ekn3ix	function	87-89	TestApp.exists()	rs::testing/impl#[TestApp]exists().		ehu63d
+ g9wtvk	function	239-249	closest()	rs::testing/closest().			1oyj1u 1tnz2y e6ymc0 m3aj7b ommabv wvlw34 z5i8tt
+ h6cut1	function	474-478	record()	rs::testing/record().		td1t2x	dwsxqc	Starts keeping a copy of every command buffer sent to the document.
+ hitlkb	field	41-41	TestApp.owner	rs::testing/TestApp#owner.			xgxwhp
+ i7sjm4	function	486-489	TestApp.selector()	rs::testing/impl#[TestApp]selector().			nq2b2d	The CSS selector this app is mounted on (for example `#test-1`).
+ i9mrjp	function	439-441	set_storage()	rs::testing/set_storage().		lca84g	5k33pv rvan6p
+ jxqxhp	function	393-403	respond_to()	rs::testing/respond_to().		2tpmg2 td1t2x	8b6fwo k7cpyp sd6sfl	Answers the oldest request whose URL contains `url_part`.
+ kjv9qj	function	262-303	parse_compound()	rs::testing/parse_compound().			8jm5ve 8rerpp dx5kjn pnlauy wpsuiy
+ kop5v7	function	91-93	TestApp.count()	rs::testing/impl#[TestApp]count().		0brnr9
+ ldxh13	function	305-333	matches()	rs::testing/matches().		48yn7f	1oyj1u 1tnz2y 8jm5ve 8rerpp dx5kjn e6ymc0 m3aj7b ommabv pnlauy wpsuiy wvlw34
+ lurf9n	module	1-491	testing	rs::testing/	-			Testing apps without a browser.
+ mmho85	const	34-36	COUNTER	rs::testing/COUNTER.
+ n0l1qs	function	66-70	TestApp.html()	rs::testing/impl#[TestApp]html().		f8te4f td1t2x yhwk7h	nkdfec	The HTML inside the app, without the invisible marker comments.
+ nq2b2d	field	40-40	TestApp.selector	rs::testing/TestApp#selector.
+ pnlauy	field	257-257	Compound.id	rs::testing/Compound#id.
+ pz5p0r	function	469-472	logs()	rs::testing/logs().		td1t2x	6haa88	Everything logged to the console.
+ q5pp76	function	132-135	TestApp.calls()	rs::testing/impl#[TestApp]calls().		td1t2x	ilp3y3 nkdfec	Methods called on elements, like `focus` or `showModal`, in order.
+ rl9b7i	function	215-237	fire_on()	rs::testing/fire_on().		td1t2x yk16v5	7f73st acbpob e6ymc0 gy38bv nkdfec tgie01 z5i8tt
+ rpz84a	function	419-422	open_streams()	rs::testing/open_streams().		td1t2x	v6ws71	Number of open live streams.
+ rsd9fx	function	104-108	TestApp.text_of()	rs::testing/impl#[TestApp]text_of().		726kvq td1t2x zda4dc	nkdfec	The text of the first element that matches.
+ s57cfv	function	453-456	title()	rs::testing/title().		td1t2x	nexqsm	The title of the page in the browser, without the name of the site.
+ sfu7a5	function	196-200	TestApp.submit()	rs::testing/impl#[TestApp]submit().		726kvq rl9b7i xiegtd	acbpob	Submits a form.
+ sqesdn	function	357-371	ancestors_match()	rs::testing/ancestors_match().		ldxh13	dx5kjn e6ymc0 wvlw34 z5i8tt
+ tlo4cd	function	448-451	go()	rs::testing/go().		vdqv1g	rvan6p up664g	Goes to another page of the app, as if the user clicked a link. `false`: there is no such page.
+ v87ka3	function	377-380	requests()	rs::testing/requests().		td1t2x	k7cpyp vm23a5	Requests sent so far that have not been answered.
+ w1ki80	function	480-483	take_recorded()	rs::testing/take_recorded().		td1t2x	dwsxqc	The buffers recorded since the last call, as `(words, string bytes)`.
+ w5e8q0	function	121-124	TestApp.has_class()	rs::testing/impl#[TestApp]has_class().		dj7sh6
+ wpsuiy	field	258-258	Compound.classes	rs::testing/Compound#classes.
+ xpu4cu	function	168-177	TestApp.input()	rs::testing/impl#[TestApp]input().		726kvq hv5icv rl9b7i td1t2x	0ac9nt acbpob e6ymc0 nkdfec	Types into an input: sets its value and fires `input`.
+ xpzvf9	function	110-114	TestApp.html_of()	rs::testing/impl#[TestApp]html_of().		726kvq td1t2x zjwlc0	nkdfec	The outer HTML of the first element that matches.
+ yhwk7h	function	62-64	TestApp.root()	rs::testing/impl#[TestApp]root().		rraqca td1t2x	nkdfec nq2b2d
+ yke4ml	type	38-42	TestApp	rs::testing/TestApp#				An app mounted in the in-memory document.
+ zgh4zm	function	424-429	run_timers()	rs::testing/run_timers().		nh0v5j yys98o	ngds0v	Fires every pending timer, oldest first.
+
+@marteko/src/ui/button.rs	rust	rle96g	232oea 6s2w6l cdubjg cefbey	1fxa0u 1lwmpz 2kfarb 89cmdh acbpob f5t79s gadbg7 l3uz6i n7fe3l rvan6p tgie01 tl11b6
+ 10mrz1	type	26-26	Size.Large	rs::ui/button/Size#Large#
+ 26jdif	function	96-99	Button.primary()	rs::ui/button/impl#[Button]primary().			gcjcek o47fov zpol2i
+ 2pb67i	function	202-204	Button.into_view()	rs::ui/button/impl#[Button][IntoView]into_view().		hgwru6 x0zlzr	f5t79s
+ 39mazu	field	55-55	Button.icon	rs::ui/button/Button#icon.			n7fe3l
+ 3cc86a	function	104-107	Button.danger()	rs::ui/button/impl#[Button]danger().			gcjcek i92nzm o47fov
+ 4kyvb1	function	112-115	Button.small()	rs::ui/button/impl#[Button]small().			l3uz6i pfod9i rl3lmm
+ 56nsd7	field	62-62	Button.on_click	rs::ui/button/Button#on_click.			89cmdh swdhyv
+ 65wgtq	function	129-132	Button.full_width()	rs::ui/button/impl#[Button]full_width().			uaua4o
+ 7baqmh	function	145-149	Button.loading()	rs::ui/button/impl#[Button]loading().			bipdv5	Shows a spinner and ignores clicks while `when` is true.
+ 7zd7p8	function	30-36	Size.attr()	rs::ui/button/impl#[Size]attr().			10mrz1 l3uz6i pfod9i qqm23e rvan6p
+ aoupi3	function	141-144	Button.disabled()	rs::ui/button/impl#[Button]disabled().			djqpgz
+ bipdv5	field	64-64	Button.loading	rs::ui/button/Button#loading.
+ d21ebo	field	56-56	Button.icon_only	rs::ui/button/Button#icon_only.
+ djqpgz	field	63-63	Button.disabled	rs::ui/button/Button#disabled.
+ f916eg	type	12-14	Variant.Secondary	rs::ui/button/Variant#Secondary#				Everything else.
+ fjeqt1	function	137-140	Button.on_click()	rs::ui/button/impl#[Button]on_click().			56nsd7 acbpob
+ gadbg7	type	39-65	Button	rs::ui/button/Button#				A button.
+ gcjcek	field	57-57	Button.variant	rs::ui/button/Button#variant.			o47fov
+ gtvph4	type	15-16	Variant.Ghost	rs::ui/button/Variant#Ghost#				No border; for toolbars and quiet actions.
+ i92nzm	type	17-18	Variant.Danger	rs::ui/button/Variant#Danger#				Deleting or other actions that cannot be undone.
+ jv9fvq	field	61-61	Button.tooltip	rs::ui/button/Button#tooltip.
+ jvplf2	field	59-59	Button.submit	rs::ui/button/Button#submit.
+ l3uz6i	type	21-27	Size	rs::ui/button/Size#
+ o47fov	type	8-19	Variant	rs::ui/button/Variant#
+ ot4juq	function	124-128	Button.submit()	rs::ui/button/impl#[Button]submit().			jvplf2	Makes this the submit button of its form.
+ pfod9i	type	23-23	Size.Small	rs::ui/button/Size#Small#
+ pjqgxl	function	68-82	Button.new()	rs::ui/button/impl#[Button]new().			39mazu 56nsd7 bipdv5 d21ebo djqpgz f916eg gadbg7 gcjcek jv9fvq jvplf2 l3uz6i o47fov qqm23e rl3lmm uaua4o zd3ahb
+ qqm23e	type	24-25	Size.Medium	rs::ui/button/Size#Medium#
+ r33ivo	function	133-136	Button.tooltip()	rs::ui/button/impl#[Button]tooltip().			jv9fvq
+ rl3lmm	field	58-58	Button.size	rs::ui/button/Button#size.			l3uz6i
+ uaua4o	field	60-60	Button.full_width	rs::ui/button/Button#full_width.
+ udeysa	function	100-103	Button.ghost()	rs::ui/button/impl#[Button]ghost().			gcjcek gtvph4 o47fov
+ uuc3uh	function	108-111	Button.variant()	rs::ui/button/impl#[Button]variant().			gcjcek o47fov
+ wunb2o	function	116-119	Button.large()	rs::ui/button/impl#[Button]large().			10mrz1 l3uz6i rl3lmm
+ wzut67	function	84-94	Button.icon_only()	rs::ui/button/impl#[Button]icon_only().		pjqgxl	39mazu d21ebo gadbg7 gcjcek gtvph4 jv9fvq n7fe3l o47fov	A square button with only an icon. `label` is read by screen readers
+ x0zlzr	function	151-198	Button.build()	rs::ui/button/impl#[Button]build().		232oea 246c18 6s2w6l 7zd7p8 ahw4oh bhvdo2 cdubjg cefbey o2svdp smhbz8 zr5vap	39mazu 56nsd7 bipdv5 d21ebo djqpgz f916eg gcjcek gtvph4 i92nzm jv9fvq jvplf2 o47fov rl3lmm tl11b6 uaua4o zd3ahb zpol2i
+ y8hrt3	function	120-123	Button.icon()	rs::ui/button/impl#[Button]icon().			39mazu n7fe3l
+ ynkhmn	module	1-206	button	rs::ui/button/	-			Buttons.
+ zd3ahb	field	54-54	Button.label	rs::ui/button/Button#label.
+ zpol2i	type	10-11	Variant.Primary	rs::ui/button/Variant#Primary#				The one main action on a screen: spark yellow, with a hard shadow.
+
+@marteko/src/ui/dialog.rs	rust	1wpvsc	7zwfqk h9a9wa q8lmmm qz40tj ufb2h5 z20pne znvb1v	1fxa0u 1lwmpz 2kfarb 89cmdh 8ne5kh f5t79s gadbg7 hw3jps n7fe3l rvan6p tgie01 xqxdpq ynkhmn
+ 32519z	function	77-139	Dialog.into_view()	rs::ui/dialog/impl#[Dialog][IntoView]into_view().		246c18 4kyvb1 7zwfqk ahw4oh ciakcd fjeqt1 h9a9wa hgwru6 hmyzrx jhkh11 n5rkha o2svdp otmo77 q8lmmm qz40tj smhbz8 ufb2h5 wzut67 yfvfdn z20pne znvb1v	7f73st f5t79s faar8t gadbg7 lalo21 n7fe3l rtbez3 rtsuqc tgie01 urot6r vrr0bh zc9y7z
+ 6wut7l	function	58-62	Dialog.body()	rs::ui/dialog/impl#[Dialog]body().		z2uxo3	1fxa0u vrr0bh	The content, built each time the dialog opens.
+ 8ne5kh	type	14-41	Dialog	rs::ui/dialog/Dialog#				A modal dialog, open while `open` is true.
+ 8tj2ji	function	63-67	Dialog.actions()	rs::ui/dialog/impl#[Dialog]actions().		z2uxo3	1fxa0u rtsuqc	Buttons at the bottom, built each time the dialog opens.
+ 8w8g0g	function	54-57	Dialog.description()	rs::ui/dialog/impl#[Dialog]description().			rtbez3
+ faar8t	field	35-35	Dialog.open	rs::ui/dialog/Dialog#open.			hw3jps
+ g8np4t	function	68-73	Dialog.not_dismissible()	rs::ui/dialog/impl#[Dialog]not_dismissible().			lalo21	Without this, Escape, the close button and the backdrop do not close
+ iahfm8	function	44-53	Dialog.new()	rs::ui/dialog/impl#[Dialog]new().			8ne5kh faar8t hw3jps lalo21 rtbez3 rtsuqc urot6r vrr0bh
+ lalo21	field	40-40	Dialog.dismissible	rs::ui/dialog/Dialog#dismissible.
+ mz07nk	module	1-141	dialog	rs::ui/dialog/	-			Dialogs, built on the browser's own `<dialog>` element: it handles focus,
+ rtbez3	field	37-37	Dialog.description	rs::ui/dialog/Dialog#description.
+ rtsuqc	field	39-39	Dialog.actions	rs::ui/dialog/Dialog#actions.			f5t79s
+ urot6r	field	36-36	Dialog.title	rs::ui/dialog/Dialog#title.
+ vrr0bh	field	38-38	Dialog.body	rs::ui/dialog/Dialog#body.			f5t79s
+
+@marteko/src/ui/display.rs	rust	lf10dn	232oea 7zwfqk 9ufnih cefbey g2ob8e qz40tj	0omum5 1fxa0u 1lwmpz 2kfarb 89cmdh bbxl8l d0rlfb f5t79s l3uz6i n7fe3l rvan6p snkofk tl11b6 w67o3m ynkhmn
+ 0omum5	type	72-77	Avatar	rs::ui/display/Avatar#				A person's initials on a colour that comes from their name, so the same
+ 19zt9e	function	61-69	Tone.attr()	rs::ui/display/impl#[Tone]attr().			3tpsi8 d0rlfb jqjzix o3iy9w rvan6p tkpd9c xik7vy
+ 1burhd	function	25-31	spinner()	rs::ui/display/spinner().		232oea ahw4oh o2svdp	tl11b6	A loading spinner.
+ 2qyf2q	field	199-199	EmptyState.icon	rs::ui/display/EmptyState#icon.			n7fe3l
+ 2v0ymo	field	200-200	EmptyState.title	rs::ui/display/EmptyState#title.
+ 2wzlzc	field	161-161	Card.children	rs::ui/display/Card#children.			f5t79s
+ 3fvlk1	function	104-113	Avatar.hue()	rs::ui/display/impl#[Avatar]hue().				A stable hue (0-359) from a name.
+ 3kud4w	function	188-194	Card.into_view()	rs::ui/display/impl#[Card][IntoView]into_view().		246c18 4trecg g2ob8e hgwru6 o2svdp qz40tj smhbz8	2wzlzc 9ij4hp f5t79s
+ 3sk07n	function	218-221	EmptyState.action()	rs::ui/display/impl#[EmptyState]action().		z2uxo3	1fxa0u 4hsotf
+ 3tpsi8	type	54-54	Tone.Spark	rs::ui/display/Tone#Spark#
+ 4hsotf	field	202-202	EmptyState.action	rs::ui/display/EmptyState#action.			f5t79s
+ 5h5mye	function	86-89	Avatar.small()	rs::ui/display/impl#[Avatar]small().			9tiiza l3uz6i pfod9i
+ 9ij4hp	field	160-160	Card.title	rs::ui/display/Card#title.
+ 9tiiza	field	76-76	Avatar.size	rs::ui/display/Avatar#size.			l3uz6i
+ bbxl8l	type	197-203	EmptyState	rs::ui/display/EmptyState#				What to show when there is nothing to show.
+ bxofs8	function	206-213	EmptyState.new()	rs::ui/display/impl#[EmptyState]new().			2qyf2q 2v0ymo 4hsotf bbxl8l c86pd0 n7fe3l
+ c86pd0	field	201-201	EmptyState.text	rs::ui/display/EmptyState#text.
+ chwtg5	module	1-237	display	rs::ui/display/	-			Components that display things: avatars, badges, cards, empty states,
+ ctalxz	function	95-102	Avatar.initials()	rs::ui/display/impl#[Avatar]initials().				"Ada Lovelace" -> "AL", "grace" -> "G".
+ ctiqoz	function	175-178	Card.child()	rs::ui/display/impl#[Card]child().		z2uxo3	1fxa0u 2wzlzc
+ d0rlfb	type	49-58	Tone	rs::ui/display/Tone#				The colour of a badge or toast.
+ d6ny3v	field	131-131	Badge.tone	rs::ui/display/Badge#tone.			d0rlfb
+ dz50yf	function	142-145	Badge.tone()	rs::ui/display/impl#[Badge]tone().			d0rlfb d6ny3v
+ eaqbsv	function	225-235	EmptyState.into_view()	rs::ui/display/impl#[EmptyState][IntoView]into_view().		246c18 7zwfqk cefbey hgwru6 o2svdp qz40tj smhbz8	2qyf2q 2v0ymo 4hsotf c86pd0 f5t79s
+ gw856o	field	130-130	Badge.content	rs::ui/display/Badge#content.			f5t79s
+ j2easa	function	171-174	Card.title()	rs::ui/display/impl#[Card]title().			9ij4hp
+ jqjzix	type	56-56	Tone.Good	rs::ui/display/Tone#Good#
+ k5mxk4	function	15-18	row()	rs::ui/display/row().		o2svdp qz40tj	tl11b6	A horizontal row with even gaps that wraps on small screens.
+ lil7b5	function	165-170	Card.new()	rs::ui/display/impl#[Card]new().			2wzlzc 9ij4hp snkofk
+ n5ys7o	function	214-217	EmptyState.text()	rs::ui/display/impl#[EmptyState]text().			c86pd0
+ naofcs	function	90-93	Avatar.large()	rs::ui/display/impl#[Avatar]large().			10mrz1 9tiiza l3uz6i
+ nklal8	function	182-184	Card.default()	rs::ui/display/impl#[Card][Default]default().		lil7b5	snkofk	Returns the "default value" for a type.
+ o3iy9w	type	52-53	Tone.Neutral	rs::ui/display/Tone#Neutral#
+ q16piq	function	117-125	Avatar.into_view()	rs::ui/display/impl#[Avatar][IntoView]into_view().		3fvlk1 7zd7p8 ahw4oh ctalxz ek8vu9 hgwru6 o2svdp qz40tj smhbz8	0omum5 9tiiza f5t79s trfcij
+ rqoo4h	function	135-141	Badge.new()	rs::ui/display/impl#[Badge]new().		z2uxo3	1fxa0u d0rlfb d6ny3v gw856o o3iy9w w67o3m	A badge with any content: text, a number, or a reactive closure.
+ s0bc5s	function	33-39	skeleton()	rs::ui/display/skeleton().		ek8vu9 o2svdp qz40tj	tl11b6	A grey placeholder shape that shimmers while content loads.
+ snkofk	type	158-162	Card	rs::ui/display/Card#				A raised panel with an optional title.
+ tkpd9c	type	55-55	Tone.Fire	rs::ui/display/Tone#Fire#
+ towss1	function	20-23	keycap()	rs::ui/display/keycap().		9ufnih o2svdp smhbz8	tl11b6	A keyboard key, like <kbd>Enter</kbd>.
+ trfcij	field	75-75	Avatar.name	rs::ui/display/Avatar#name.
+ w67o3m	type	128-132	Badge	rs::ui/display/Badge#				A small label or counter.
+ xik7vy	type	57-57	Tone.Ink	rs::ui/display/Tone#Ink#
+ y8b8ki	function	149-155	Badge.into_view()	rs::ui/display/impl#[Badge][IntoView]into_view().		19zt9e 232oea 246c18 ahw4oh hgwru6 o2svdp	d6ny3v f5t79s gw856o
+ yljzg9	function	80-85	Avatar.new()	rs::ui/display/impl#[Avatar]new().			0omum5 9tiiza l3uz6i qqm23e trfcij
+ yo7u4x	function	9-13	stack()	rs::ui/display/stack().		o2svdp qz40tj	tl11b6	A vertical stack with even gaps. Change the gap with
+ zgw6gr	function	41-47	tooltip()	rs::ui/display/tooltip().		232oea 246c18 ahw4oh	1fxa0u tl11b6	Wraps any view in a CSS-only tooltip.
+
+@marteko/src/ui/field.rs	rust	dd4p79	232oea 40ftj9 6s2w6l 8h5ax9 q8lmmm qokror qz40tj znvb1v	1fxa0u 1lwmpz 3ugjqq 89cmdh acbpob f5t79s hw3jps l1wnl2 oegxpm rvan6p tgie01 tl11b6 wi7quq xqxdpq
+ 27laa6	field	25-25	TextField.label	rs::ui/field/TextField#label.
+ 2xx1vc	field	157-157	TextArea.on_keydown	rs::ui/field/TextArea#on_keydown.			89cmdh swdhyv
+ 4rttkt	function	171-176	TextArea.label()	rs::ui/field/impl#[TextArea]label().			uyepdv	A visible label. Without one, set a placeholder: it doubles as the
+ 51tnh8	function	62-66	TextField.hint()	rs::ui/field/impl#[TextField]hint().			ykccp1	Small help text under the field.
+ 5bfbub	function	38-51	TextField.new()	rs::ui/field/impl#[TextField]new().			27laa6 9zvwo4 cd0hji eytt14 fx9m9p hw3jps k21kpi l5ivug me73x5 nctdpq wi7quq ykccp1
+ 5kox5y	function	84-87	TextField.on_keydown()	rs::ui/field/impl#[TextField]on_keydown().			acbpob l5ivug
+ 78xk3p	field	235-235	Switch.checked	rs::ui/field/Switch#checked.			hw3jps
+ 7ijn77	field	152-152	TextArea.value	rs::ui/field/TextArea#value.			hw3jps
+ 8uphb2	function	248-259	Switch.into_view()	rs::ui/field/impl#[Switch][IntoView]into_view().		232oea 246c18 29qdvb 8h5ax9 ahw4oh hgwru6 o2svdp qokror smhbz8	78xk3p f5t79s qdwycp
+ 9zvwo4	field	32-32	TextField.max_length	rs::ui/field/TextField#max_length.
+ cd0hji	field	26-26	TextField.value	rs::ui/field/TextField#value.			hw3jps
+ dpoab5	function	67-71	TextField.error()	rs::ui/field/impl#[TextField]error().			fx9m9p	A validation message; `None` means the value is fine.
+ e0hiau	function	177-180	TextArea.placeholder()	rs::ui/field/impl#[TextArea]placeholder().			x7t2cr
+ eytt14	field	33-33	TextField.node_ref	rs::ui/field/TextField#node_ref.			3ugjqq
+ fk00cj	function	189-192	TextArea.on_keydown()	rs::ui/field/impl#[TextArea]on_keydown().			2xx1vc acbpob
+ fx9m9p	field	30-30	TextField.error	rs::ui/field/TextField#error.
+ g2xmib	function	80-83	TextField.node_ref()	rs::ui/field/impl#[TextField]node_ref().			3ugjqq eytt14
+ gupzci	field	155-155	TextArea.rows	rs::ui/field/TextArea#rows.
+ j3desg	function	161-170	TextArea.new()	rs::ui/field/impl#[TextArea]new().			2xx1vc 7ijn77 gupzci hw3jps oegxpm uyepdv w0sn7r x7t2cr
+ k21kpi	field	31-31	TextField.autofocus	rs::ui/field/TextField#autofocus.
+ l1wnl2	type	231-236	Switch	rs::ui/field/Switch#				An on/off switch bound to a signal.
+ l5ivug	field	34-34	TextField.on_keydown	rs::ui/field/TextField#on_keydown.			89cmdh swdhyv
+ lpkjdh	function	76-79	TextField.max_length()	rs::ui/field/impl#[TextField]max_length().			9zvwo4
+ me73x5	field	28-28	TextField.placeholder	rs::ui/field/TextField#placeholder.
+ nctdpq	field	27-27	TextField.kind	rs::ui/field/TextField#kind.
+ oegxpm	type	149-158	TextArea	rs::ui/field/TextArea#				A multi-line text field that grows with its content (CSS only).
+ p4jzh2	function	91-146	TextField.into_view()	rs::ui/field/impl#[TextField][IntoView]into_view().		232oea 246c18 6s2w6l 8h5ax9 ahw4oh hgwru6 l66e53 lq052y o2svdp q8lmmm qokror qz40tj s8yqjh smhbz8 znvb1v	27laa6 9zvwo4 cd0hji eytt14 f5t79s fx9m9p k21kpi l5ivug me73x5 nctdpq ykccp1
+ q2jmx7	function	239-244	Switch.new()	rs::ui/field/impl#[Switch]new().			78xk3p hw3jps l1wnl2 qdwycp
+ qdwycp	field	234-234	Switch.label	rs::ui/field/Switch#label.
+ qg3k7j	module	1-261	field	rs::ui/field/	-			Text fields, text areas and switches.
+ tb2mx4	function	72-75	TextField.autofocus()	rs::ui/field/impl#[TextField]autofocus().			k21kpi
+ uyepdv	field	153-153	TextArea.label	rs::ui/field/TextArea#label.
+ v2nqrn	function	196-228	TextArea.into_view()	rs::ui/field/impl#[TextArea][IntoView]into_view().		246c18 40ftj9 8h5ax9 ahw4oh hgwru6 l66e53 lq052y o2svdp q8lmmm qz40tj s8yqjh smhbz8	2xx1vc 7ijn77 f5t79s gupzci tl11b6 uyepdv w0sn7r x7t2cr
+ w0sn7r	field	156-156	TextArea.node_ref	rs::ui/field/TextArea#node_ref.			3ugjqq
+ wi7quq	type	11-35	TextField	rs::ui/field/TextField#				A labelled text input bound to a signal.
+ wlz101	function	53-57	TextField.kind()	rs::ui/field/impl#[TextField]kind().			nctdpq	The input type: `"text"`, `"email"`, `"password"`, `"search"`...
+ x7t2cr	field	154-154	TextArea.placeholder	rs::ui/field/TextArea#placeholder.
+ xhpx9q	function	181-184	TextArea.rows()	rs::ui/field/impl#[TextArea]rows().			gupzci
+ y0rob6	function	58-61	TextField.placeholder()	rs::ui/field/impl#[TextField]placeholder().			me73x5
+ ykccp1	field	29-29	TextField.hint	rs::ui/field/TextField#hint.
+ ymnlm5	function	185-188	TextArea.node_ref()	rs::ui/field/impl#[TextArea]node_ref().			3ugjqq w0sn7r
+
+@marteko/src/ui/icon.rs	rust	2kwzo0	hosuof	1fxa0u 1lwmpz f5t79s n7fe3l rvan6p tl11b6
+ 2kfarb	module	1-72	icon	rs::ui/icon/	-			A small set of line icons, drawn on a 24×24 grid.
+ 5q596m	type	24-24	Icon.Users	rs::ui/icon/Icon#Users#
+ 6gghpk	type	19-19	Icon.Search	rs::ui/icon/Icon#Search#
+ 7v9jqh	type	14-14	Icon.Info	rs::ui/icon/Icon#Info#
+ b81wwj	type	17-17	Icon.Moon	rs::ui/icon/Icon#Moon#
+ cefbey	function	58-65	icon()	rs::ui/icon/icon().		246c18 ahw4oh czy9l2 hosuof o2svdp	n7fe3l tl11b6	An icon as an element, so you can add classes or attributes.
+ cx2h2z	type	16-16	Icon.Monitor	rs::ui/icon/Icon#Monitor#
+ czy9l2	function	28-55	Icon.path()	rs::ui/icon/impl#[Icon]path().			5q596m 6gghpk 7v9jqh b81wwj cx2h2z dy35fl glf14l l018t4 llfaj7 n7fe3l r2ge40 rtfdoz v6wt6b veugrr vuf7yg yke7k7 z6z04b zb8t4v zc9y7z
+ dy35fl	type	22-22	Icon.Sun	rs::ui/icon/Icon#Sun#
+ glf14l	type	11-11	Icon.ChevronDown	rs::ui/icon/Icon#ChevronDown#
+ hti2v8	function	68-70	Icon.into_view()	rs::ui/icon/impl#[Icon][IntoView]into_view().		cefbey hgwru6	f5t79s
+ l018t4	type	15-15	Icon.Menu	rs::ui/icon/Icon#Menu#
+ llfaj7	type	21-21	Icon.Settings	rs::ui/icon/Icon#Settings#
+ n7fe3l	type	5-25	Icon	rs::ui/icon/Icon#
+ r2ge40	type	18-18	Icon.Plus	rs::ui/icon/Icon#Plus#
+ rtfdoz	type	10-10	Icon.Check	rs::ui/icon/Icon#Check#
+ v6wt6b	type	7-7	Icon.Alert	rs::ui/icon/Icon#Alert#
+ veugrr	type	8-8	Icon.ArrowDown	rs::ui/icon/Icon#ArrowDown#
+ vuf7yg	type	9-9	Icon.Bolt	rs::ui/icon/Icon#Bolt#
+ yke7k7	type	23-23	Icon.User	rs::ui/icon/Icon#User#
+ z6z04b	type	20-20	Icon.Send	rs::ui/icon/Icon#Send#
+ zb8t4v	type	13-13	Icon.Hash	rs::ui/icon/Icon#Hash#
+ zc9y7z	type	12-12	Icon.Close	rs::ui/icon/Icon#Close#
+
+@marteko/src/ui/mod.rs	rust	22l0di	0huvag 1burhd 6bd75x cefbey eeisfq gg0528 k5mxk4 s0bc5s towss1 yo7u4x zgw6gr	0omum5 1vvm32 2kfarb 64nqo0 8ne5kh 92hmme bbxl8l chwtg5 d0rlfb dw97h7 gadbg7 irmkeq l1wnl2 l3uz6i mz07nk n67shd n7fe3l o47fov oegxpm poron1 qg3k7j snkofk spg7rz w67o3m wdupg7 wi7quq ynkhmn
+ 89cmdh	module	1-71	ui	rs::ui/	-			The Marteko component library.
+ bzlekw	const	60-62	NEXT_ID	rs::ui/NEXT_ID.
+ q8lmmm	function	64-70	unique_id()	rs::ui/unique_id().			bzlekw rvan6p	A unique id for linking labels to inputs (`for` / `id`).
+ swdhyv	type	57-58	Handler	rs::ui/Handler#			acbpob rvan6p	A stored event handler.
+
+@marteko/src/ui/tabs.rs	rust	cajsd7	232oea 6s2w6l cdubjg cefbey ml9xqt q8lmmm qz40tj	1fxa0u 1lwmpz 2kfarb 89cmdh f5t79s hw3jps n67shd n7fe3l poron1 rvan6p xqxdpq
+ 1bsnwx	function	117-120	`Segmented<T>`.option()	rs::ui/tabs/impl#[`Segmented<T>`]option().			78nzca
+ 1vvm32	module	1-156	tabs	rs::ui/tabs/	-			Tabs and segmented controls.
+ 78nzca	field	104-104	Segmented.options	rs::ui/tabs/Segmented#options.			n7fe3l
+ bim4xj	function	29-34	Tabs.new()	rs::ui/tabs/impl#[Tabs]new().			cim38j hw3jps n67shd uo6w2z
+ cim38j	field	24-24	Tabs.selected	rs::ui/tabs/Tabs#selected.			hw3jps
+ cppd9r	function	108-115	`Segmented<T>`.new()	rs::ui/tabs/impl#[`Segmented<T>`]new().			78nzca gx5kwq hw3jps hw71ah poron1	`label` names the group for screen readers.
+ elyo8j	function	122-125	`Segmented<T>`.option_with_icon()	rs::ui/tabs/impl#[`Segmented<T>`]option_with_icon().			78nzca n7fe3l
+ fy5qub	function	129-154	`Segmented<T>`.into_view()	rs::ui/tabs/impl#[`Segmented<T>`][IntoView]into_view().		232oea 246c18 4trecg 6s2w6l ahw4oh cdubjg cefbey hgwru6 hmyzrx o2svdp qz40tj smhbz8 ybyrkr zr5vap	78nzca f5t79s gx5kwq hw71ah
+ gat6ml	function	36-44	Tabs.tab()	rs::ui/tabs/impl#[Tabs]tab().		z2uxo3	1fxa0u uo6w2z
+ gx5kwq	field	103-103	Segmented.label	rs::ui/tabs/Segmented#label.
+ hw71ah	field	102-102	Segmented.value	rs::ui/tabs/Segmented#value.			hw3jps
+ kf9lcz	function	48-97	Tabs.into_view()	rs::ui/tabs/impl#[Tabs][IntoView]into_view().		246c18 4jbbtd 4trecg 6s2w6l ahw4oh cdubjg hgwru6 hmyzrx jhkh11 lq052y ml9xqt o2svdp q8lmmm qz40tj smhbz8 zr5vap	bc8z2j cim38j f5t79s uo6w2z
+ n67shd	type	11-26	Tabs	rs::ui/tabs/Tabs#				Tabs. Only the selected panel exists; switching builds the new one and
+ poron1	type	100-105	Segmented	rs::ui/tabs/Segmented#				A row of options where exactly one is chosen, like a radio group.
+ uo6w2z	field	25-25	Tabs.tabs	rs::ui/tabs/Tabs#tabs.			f5t79s
+
+@marteko/src/ui/theme.rs	rust	5imqqa	31jeyy et627t rz7ryx ufb2h5 w92euf zy2pbb	1fxa0u 1lwmpz 1vvm32 2kfarb 89cmdh f5t79s hw3jps n7fe3l o34s7c poron1 rvan6p spg7rz xqxdpq
+ 5s1v0w	const	22-24	THEME	rs::ui/theme/THEME.			92hmme hw3jps
+ 6bd75x	function	26-54	theme()	rs::ui/theme/theme().		31jeyy et627t jhkh11 rz7ryx ufb2h5 w92euf zy2pbb	5s1v0w 92hmme bqlkdm hw3jps pwg4xa sqb389 zscz5t	The app-wide theme. Setting it changes the page right away and is
+ 92hmme	type	12-18	ThemeMode	rs::ui/theme/ThemeMode#
+ bqlkdm	type	15-15	ThemeMode.Dark	rs::ui/theme/ThemeMode#Dark#
+ dw97h7	module	1-68	theme	rs::ui/theme/	-			Light, dark, or follow the system.
+ ei84ao	function	60-66	ThemeSwitch.into_view()	rs::ui/theme/impl#[ThemeSwitch][IntoView]into_view().		6bd75x cppd9r elyo8j fy5qub	92hmme b81wwj bqlkdm cx2h2z dy35fl f5t79s n7fe3l poron1 pwg4xa sqb389
+ pwg4xa	type	14-14	ThemeMode.Light	rs::ui/theme/ThemeMode#Light#
+ spg7rz	type	56-57	ThemeSwitch	rs::ui/theme/ThemeSwitch#				A ready-made light / dark / system switch.
+ sqb389	type	16-17	ThemeMode.System	rs::ui/theme/ThemeMode#System#				Follow the operating system setting.
+ zscz5t	const	20-20	STORAGE_KEY	rs::ui/theme/STORAGE_KEY.
+
+@marteko/src/ui/toast.rs	rust	i6arm0	232oea 25bh5s cefbey e6nush lf09gw lhye13 qz40tj zy2pbb	1fxa0u 1lwmpz 2kfarb 89cmdh chwtg5 d0rlfb f5t79s gadbg7 hw3jps n7fe3l o34s7c rvan6p xgxwhp xqxdpq ynkhmn
+ 0dyvv0	field	23-23	Toaster.items	rs::ui/toast/Toaster#items.			hw3jps pt3t3f
+ 0huvag	function	97-100	toast_error()	rs::ui/toast/toast_error().		eerpyf	d0rlfb tkpd9c	Shows a short error message.
+ 64nqo0	module	1-101	toast	rs::ui/toast/	-			Toasts: short messages in the corner that disappear by themselves.
+ eeisfq	function	92-95	toast()	rs::ui/toast/toast().		eerpyf	3tpsi8 d0rlfb	Shows a short message.
+ eerpyf	function	68-90	push()	rs::ui/toast/push().		144sz8 4jbbtd e6nush flz093 hmyzrx lf09gw p2estl	0dyvv0 d0rlfb esb2fc o34s7c pg0bqu pt3t3f qr0180 rcjy3a rvan6p sduq81 yeoi9y ys3pga
+ esb2fc	field	16-16	Toast.id	rs::ui/toast/Toast#id.
+ gg0528	function	30-66	toaster()	rs::ui/toast/toaster().		19zt9e 232oea 246c18 25bh5s 4kyvb1 ahw4oh cefbey fjeqt1 flz093 hgwru6 jhkh11 lhye13 o2svdp qz40tj smhbz8 wd2ltb wzut67 zy2pbb	0dyvv0 d0rlfb esb2fc f5t79s gadbg7 n7fe3l qr0180 rcjy3a sduq81 tkpd9c v6wt6b vuf7yg xgxwhp yeoi9y ys3pga zc9y7z	The place where toasts appear. Add it once, near the top of your app.
+ pg0bqu	const	28-28	VISIBLE_MS	rs::ui/toast/VISIBLE_MS.
+ pt3t3f	type	14-19	Toast	rs::ui/toast/Toast#
+ qr0180	field	17-17	Toast.message	rs::ui/toast/Toast#message.
+ rcjy3a	type	21-26	Toaster	rs::ui/toast/Toaster#
+ sduq81	field	25-25	Toaster.owner	rs::ui/toast/Toaster#owner.			xgxwhp
+ yeoi9y	field	18-18	Toast.tone	rs::ui/toast/Toast#tone.			d0rlfb
+ ys3pga	field	24-24	Toaster.next_id	rs::ui/toast/Toaster#next_id.			hw3jps
+
+@marteko/src/ui/virtual_list.rs	rust	z3eiug	6s2w6l cy7le0 lhye13 qz40tj zy2pbb	1fxa0u 1lwmpz f5t79s irmkeq rvan6p xqxdpq
+ 54k9fw	function	60-111	VirtualList.into_view()	rs::ui/virtual_list/impl#[VirtualList][IntoView]into_view().		246c18 6s2w6l ahw4oh cy7le0 ek8vu9 g44j6x hgwru6 igihzx jhkh11 lhye13 o2svdp qz40tj yfvfdn zy2pbb	7knesv 8evgic a2uh3l a4blqg ayqd2c f5t79s yrenns zw3p9d
+ 6lemhz	function	51-56	VirtualList.overscan()	rs::ui/virtual_list/impl#[VirtualList]overscan().			a2uh3l	Extra rows built above and below the window, so fast scrolling does
+ 7q1krc	function	45-49	VirtualList.height()	rs::ui/virtual_list/impl#[VirtualList]height().			zw3p9d	The height of the visible window in pixels.
+ 8evgic	field	22-22	VirtualList.count	rs::ui/virtual_list/VirtualList#count.
+ a2uh3l	field	25-25	VirtualList.overscan	rs::ui/virtual_list/VirtualList#overscan.
+ ayqd2c	field	23-23	VirtualList.row_height	rs::ui/virtual_list/VirtualList#row_height.
+ irmkeq	type	12-27	VirtualList	rs::ui/virtual_list/VirtualList#				A scrollable list with rows of a fixed height.
+ pl9ymp	function	30-43	VirtualList.new()	rs::ui/virtual_list/impl#[VirtualList]new().		z2uxo3	1fxa0u 8evgic a2uh3l ayqd2c irmkeq yrenns zw3p9d	`count` is reactive. `row` builds the row at an index.
+ wdupg7	module	1-113	virtual_list	rs::ui/virtual_list/	-			A list that only builds the rows you can see.
+ yrenns	field	26-26	VirtualList.row	rs::ui/virtual_list/VirtualList#row.			f5t79s
+ zw3p9d	field	24-24	VirtualList.height	rs::ui/virtual_list/VirtualList#height.
+
+@marteko/src/view/chart.rs	rust	fnrvc7	hosuof lkhdrt	1lwmpz tl11b6
+ 5ifyq6	function	346-353	curve_path()	rs::view/chart/curve_path().		7pgy44
+ 5of1k4	function	94-119	grouped_number()	rs::view/chart/grouped_number().
+ 6hx40d	function	136-142	range()	rs::view/chart/range().
+ 7pgy44	function	364-371	curve_segments()	rs::view/chart/curve_segments().
+ 9hi01a	const	11-11	RIGHT	rs::view/chart/RIGHT.
+ an6bh8	function	282-344	lines()	rs::view/chart/lines().		246c18 4trecg 5ifyq6 ahw4oh g8yfmj hosuof n3s8x3 o2svdp og9zv5 twant4 v0lhvt	9hi01a m8crhg svg9cg tl11b6
+ cf5im8	module	1-372	chart	rs::view/chart/	-			Responsive charts and their exact values, rendered on the server and in the browser.
+ g8yfmj	function	127-134	position()	rs::view/chart/position().				Normalises before subtracting so even opposite large finite values fit.
+ i1m97l	function	239-280	bars()	rs::view/chart/bars().		246c18 ahw4oh hosuof n3s8x3 o2svdp v0lhvt	9hi01a m8crhg svg9cg tl11b6
+ i7q03x	function	58-92	summary()	rs::view/chart/summary().		246c18 5of1k4 ahw4oh lkhdrt o2svdp	m8crhg tl11b6
+ k5fxjf	function	144-182	plot()	rs::view/chart/plot().		246c18 6hx40d ahw4oh an6bh8 g8yfmj hosuof i1m97l o0hen1 o2svdp og9zv5 uthjch v0lhvt	9hi01a l5u7h7 m8crhg svg9cg tl11b6 uxlu6m
+ kjn838	function	15-56	chart()	rs::view/chart/chart().		246c18 4trecg ahw4oh i7q03x k5fxjf lkhdrt o2svdp	m8crhg roqvnu tl11b6	Draws a line or grouped bar chart and a keyboard-accessible data table.
+ l5u7h7	const	13-13	BOTTOM	rs::view/chart/BOTTOM.
+ m8crhg	type	7-8	Row	rs::view/chart/Row#				The axis label, numeric position, and each series' plotted and exact value.
+ n3s8x3	function	121-125	series()	rs::view/chart/series().		o2svdp	tl11b6
+ o0hen1	function	211-218	grid_line()	rs::view/chart/grid_line().		ahw4oh hosuof o2svdp	tl11b6
+ og9zv5	function	228-237	tick_label()	rs::view/chart/tick_label().
+ roqvnu	const	18-18	NEXT_CHART_ID	rs::view/chart/NEXT_CHART_ID.
+ svg9cg	const	10-10	LEFT	rs::view/chart/LEFT.
+ twant4	function	355-362	area_path()	rs::view/chart/area_path().		7pgy44
+ uthjch	function	184-209	fill_gradients()	rs::view/chart/fill_gradients().		246c18 ahw4oh hosuof o2svdp	tl11b6
+ uxlu6m	const	12-12	TOP	rs::view/chart/TOP.
+ v0lhvt	function	220-226	label()	rs::view/chart/label().		246c18 ahw4oh hosuof	tl11b6
+
+@marteko/src/view/element.rs	rust	gn4m3m	ufb2h5 zy2pbb	1fxa0u 1hnhnx 1lwmpz 3ugjqq 4k2jal acbpob f5t79s hw3jps ipg5m9 jloic5 ndgd7u rvan6p tgie01 tl11b6 w6dtfi xqxdpq
+ 0muqd8	function	177-179	NodeRef.default()	rs::view/element/impl#[NodeRef][Default]default().		pv4po2	3ugjqq	Returns the "default value" for a type.
+ 14f8lr	function	72-82	nav()	rs::view/element/nav().				Creates a `<nav>` element.
+ 1hnhnx	macro	110-116	number_attr	rs::view/element/number_attr!
+ 1kyn1j	function	162-167	NodeRef.set_prop()	rs::view/element/impl#[NodeRef]set_prop().		cv65xy zghtv7	tgie01	Sets a DOM property, like `scrollTop` or `value`.
+ 232oea	function	72-82	span()	rs::view/element/span().				Creates a `<span>` element.
+ 23ycz8	function	151-153	NodeRef.focus()	rs::view/element/impl#[NodeRef]focus().		y27fdf
+ 246c18	function	242-248	El.child()	rs::view/element/impl#[El]child().		a3lo1m wm56zq z2uxo3	1fxa0u tgie01 y2enb6	Adds a child: an element, text, a signal, a closure, or a tuple of those.
+ 29qdvb	function	299-304	El.bind_checked()	rs::view/element/impl#[El]bind_checked().		8i5fwb hmyzrx jhkh11 ufb2h5 yfvfdn	17fa0r hw3jps tgie01 y2enb6	Two-way binding for checkboxes.
+ 3ugjqq	type	129-139	NodeRef	rs::view/element/NodeRef#			hw3jps jloic5	A reference to an element, to call methods on it later (focus, scroll...).
+ 3zr7xi	function	72-82	tr()	rs::view/element/tr().				Creates a `<tr>` element.
+ 40ftj9	function	72-82	textarea()	rs::view/element/textarea().				Creates a `<textarea>` element.
+ 4k2jal	type	84-88	AttrPrimitive	rs::view/element/AttrPrimitive#				The plain values an attribute can take.
+ 4trecg	function	250-258	El.children()	rs::view/element/impl#[El]children().		a3lo1m wm56zq z2uxo3	1fxa0u tgie01 y2enb6	Adds several children from an iterator.
+ 4yofo8	function	72-82	i()	rs::view/element/i().				Creates a `<i>` element.
+ 5v8fmk	function	72-82	footer()	rs::view/element/footer().				Creates a `<footer>` element.
+ 666ini	function	72-82	img()	rs::view/element/img().				Creates a `<img>` element.
+ 67nokh	function	326-326	IntoAttr.into_attr()	rs::view/element/IntoAttr#into_attr().			ipg5m9
+ 6s2w6l	function	367-378	reactive()	rs::view/element/reactive().			4k2jal w6dtfi	Wraps a closure so it can be used as a reactive attribute, style or prop:
+ 793scr	function	72-82	select()	rs::view/element/select().				Creates a `<select>` element.
+ 7cl2w8	function	72-82	header()	rs::view/element/header().				Creates a `<header>` element.
+ 7xuq1v	function	72-82	li()	rs::view/element/li().				Creates a `<li>` element.
+ 7zwfqk	function	72-82	p()	rs::view/element/p().				Creates a `<p>` element.
+ 89klpr	function	169-173	NodeRef.scroll_to_bottom()	rs::view/element/impl#[NodeRef]scroll_to_bottom().		y27fdf		Scrolls a scrollable element to its very bottom, after the current
+ 8h5ax9	function	72-82	label()	rs::view/element/label().				Creates a `<label>` element.
+ 9qnedv	function	101-103	bool.to_attr()	rs::view/element/impl#[bool][AttrPrimitive]to_attr().				`None` removes the attribute.
+ 9ufnih	function	72-82	kbd()	rs::view/element/kbd().				Creates a `<kbd>` element.
+ 9zoqyw	macro	65-70	tags	rs::view/element/tags!
+ ad4iz2	function	336-341	AttrInput.apply()	rs::view/element/impl#[AttrInput]apply().		itggcx ufb2h5	es05xh f6nb4l ipg5m9 jloic5
+ ahw4oh	function	183-187	El.attr()	rs::view/element/impl#[El]attr().		67nokh ad4iz2	ndgd7u y2enb6	Sets an attribute. The value may be fixed or a closure.
+ atn8ax	function	72-82	h1()	rs::view/element/h1().				Creates a `<h1>` element.
+ b79qun	function	72-82	details()	rs::view/element/details().				Creates a `<details>` element.
+ bhvdo2	function	237-240	El.disabled()	rs::view/element/impl#[El]disabled().		ko2drg		`disabled` while the condition is true.
+ boehv4	function	345-347	T.into_attr()	rs::view/element/impl#[T][IntoAttr]into_attr().		ff54o2	es05xh ipg5m9
+ c2k22h	function	72-82	aside()	rs::view/element/aside().				Creates a `<aside>` element.
+ cdubjg	function	72-82	button()	rs::view/element/button().				Creates a `<button>` element.
+ ciakcd	function	318-321	El.node()	rs::view/element/impl#[El]node().			jloic5 y2enb6	The underlying node.
+ cy7hz5	function	72-82	hr()	rs::view/element/hr().				Creates a `<hr>` element.
+ ddowh0	function	72-82	b()	rs::view/element/b().				Creates a `<b>` element.
+ ek8vu9	function	205-216	El.style()	rs::view/element/impl#[El]style().		67nokh o7k8wa ufb2h5	es05xh f6nb4l ipg5m9 ndgd7u tgie01 y2enb6	Sets an inline style property, for example a CSS variable:
+ es05xh	type	331-331	AttrInput.Fixed	rs::view/element/AttrInput#Fixed#
+ f5trv9	function	72-82	main_el()	rs::view/element/main_el().				Creates a `<main>` element.
+ f6nb4l	type	332-332	AttrInput.Dynamic	rs::view/element/AttrInput#Dynamic#
+ ff54o2	function	86-87	AttrPrimitive.to_attr()	rs::view/element/AttrPrimitive#to_attr().				`None` removes the attribute.
+ g2ob8e	function	72-82	h3()	rs::view/element/h3().				Creates a `<h3>` element.
+ gayeoe	function	72-82	code()	rs::view/element/code().				Creates a `<code>` element.
+ gedb1w	function	106-108	`Option<T>`.to_attr()	rs::view/element/impl#[`Option<T>`][AttrPrimitive]to_attr().		ff54o2		`None` removes the attribute.
+ h9a9wa	function	72-82	h2()	rs::view/element/h2().				Creates a `<h2>` element.
+ hcrmrg	function	72-82	pre()	rs::view/element/pre().				Creates a `<pre>` element.
+ hgwru6	function	33-35	El.into_view()	rs::view/element/impl#[El][IntoView]into_view().		15dbxb	f5t79s y2enb6
+ hosuof	function	57-63	svg_el()	rs::view/element/svg_el().		fyyeay	tgie01 tl11b6 y2enb6	Creates an SVG element (`svg`, `path`, `circle`...). SVG needs its own
+ ipg5m9	type	329-333	AttrInput	rs::view/element/AttrInput#
+ itggcx	function	119-124	write_attr()	rs::view/element/write_attr().		g535es km1zmn	jloic5 tgie01
+ ivrw47	function	72-82	form()	rs::view/element/form().				Creates a `<form>` element.
+ j05egr	function	72-82	section()	rs::view/element/section().				Creates a `<section>` element.
+ jgtxn7	function	72-82	strong()	rs::view/element/strong().				Creates a `<strong>` element.
+ ko2drg	function	230-235	El.bool_prop()	rs::view/element/impl#[El]bool_prop().		8i5fwb ufb2h5	tgie01 y2enb6	Sets a true/false DOM property, like `disabled` or `checked`.
+ ktr92n	function	218-228	El.prop()	rs::view/element/impl#[El]prop().		67nokh cv65xy ufb2h5	es05xh f6nb4l ipg5m9 ndgd7u tgie01 y2enb6	Sets a DOM property (not an attribute), like `value`.
+ l66e53	function	292-297	El.bind_value()	rs::view/element/impl#[El]bind_value().		cv65xy hmyzrx ufb2h5 ybyrkr yfvfdn	9u0juu hw3jps tgie01 y2enb6	Two-way binding: the input shows the signal, and typing updates it.
+ lghqk8	function	284-290	El.on_submit()	rs::view/element/impl#[El]on_submit().		n5rkha yfvfdn		Runs when a form is submitted. The page does not reload.
+ lkhdrt	function	38-44	el()	rs::view/element/el().		wptkm4	tgie01 tl11b6 y2enb6	Creates any HTML element by tag name. Most tags also have a shortcut
+ lq052y	function	280-282	El.on_keydown()	rs::view/element/impl#[El]on_keydown().		yfvfdn	acbpob
+ lzvsn6	function	72-82	a()	rs::view/element/a().			9zoqyw	Creates a `<a>` element.
+ m4r0dm	function	355-358	`Reactive<F>`.into_attr()	rs::view/element/impl#[`Reactive<F>`][IntoAttr]into_attr().		ff54o2	f6nb4l ipg5m9
+ n4azaa	function	96-98	String.to_attr()	rs::view/element/impl#[String][AttrPrimitive]to_attr().				`None` removes the attribute.
+ ndgd7u	type	324-327	IntoAttr	rs::view/element/IntoAttr#				Values accepted by `attr`, `style` and `prop`: fixed values or closures.
+ ndqxqh	function	72-82	small()	rs::view/element/small().				Creates a `<small>` element.
+ nhzfke	function	72-82	summary()	rs::view/element/summary().				Creates a `<summary>` element.
+ ns902g	function	312-316	El.with()	rs::view/element/impl#[El]with().			tl11b6	Escape hatch: anything you like, with access to the node.
+ o2svdp	function	189-195	El.class()	rs::view/element/impl#[El]class().		q7140y	tgie01 y2enb6	Adds one or more classes, separated by spaces.
+ o3w3ii	function	72-82	h4()	rs::view/element/h4().				Creates a `<h4>` element.
+ obmwm4	function	27-29	View.from()	rs::view/element/impl#[View][`From<El>`]from().		15dbxb	f5t79s tl11b6 y2enb6	Converts to this type from the input type.
+ pos1ep	function	72-82	em()	rs::view/element/em().				Creates a `<em>` element.
+ pv4po2	function	142-144	NodeRef.new()	rs::view/element/impl#[NodeRef]new().		zy2pbb	3ugjqq
+ pylwkk	function	72-82	td()	rs::view/element/td().				Creates a `<td>` element.
+ q19clp	function	72-82	thead()	rs::view/element/thead().				Creates a `<thead>` element.
+ q1q74j	function	362-364	`Signal<T>`.into_attr()	rs::view/element/impl#[`Signal<T>`][IntoAttr]into_attr().		ff54o2 ybyrkr	f6nb4l ipg5m9
+ qokror	function	72-82	input()	rs::view/element/input().				Creates a `<input>` element.
+ qsqwru	function	72-82	ul()	rs::view/element/ul().				Creates a `<ul>` element.
+ qz40tj	function	72-82	div()	rs::view/element/div().				Creates a `<div>` element.
+ r86otj	function	72-82	ol()	rs::view/element/ol().				Creates a `<ol>` element.
+ s8sb48	function	72-82	table()	rs::view/element/table().				Creates a `<table>` element.
+ s8yqjh	function	306-310	El.node_ref()	rs::view/element/impl#[El]node_ref().		hmyzrx	3ugjqq y2enb6	Stores this element in a `NodeRef`.
+ smhbz8	function	260-263	El.text()	rs::view/element/impl#[El]text().		246c18	1fxa0u	Adds text. Same as `child`, reads better for plain text.
+ sq2sah	function	197-203	El.class_when()	rs::view/element/impl#[El]class_when().		q7140y ufb2h5	tgie01 y2enb6	Adds `class` while `when` is true. Only that one class is touched when
+ tl11b6	type	19-24	El	rs::view/element/El#				An element under construction. Every method changes the real element
+ u5nubo	module	1-379	element	rs::view/element/	-			Elements and their builder methods.
+ uj7ost	function	275-278	El.on_input()	rs::view/element/impl#[El]on_input().		yfvfdn	9u0juu	Runs on every keystroke in an input, with the new text.
+ usboz7	function	72-82	option()	rs::view/element/option().				Creates a `<option>` element.
+ v70mwl	function	72-82	tbody()	rs::view/element/tbody().				Creates a `<tbody>` element.
+ w6dtfi	type	126-127	Reactive	rs::view/element/Reactive#				A reactive value: see [`reactive`].
+ wgfk7f	function	72-82	article()	rs::view/element/article().				Creates a `<article>` element.
+ wo7vo1	function	72-82	th()	rs::view/element/th().				Creates a `<th>` element.
+ xkzdaj	function	72-82	time()	rs::view/element/time().				Creates a `<time>` element.
+ xphoan	function	46-55	code_block()	rs::view/element/code_block().		246c18 4trecg ahw4oh hgwru6 lkhdrt o2svdp	tl11b6	A piece of code, in colours. Every part has the kind of word that it is (`word`, `type`,
+ y27fdf	function	155-160	NodeRef.call()	rs::view/element/impl#[NodeRef]call().		otmo77 zghtv7	tgie01	Calls a method without arguments on the element.
+ y2enb6	field	23-23	El.node	rs::view/element/El#node.			jloic5 rvan6p
+ yfvfdn	function	265-269	El.on()	rs::view/element/impl#[El]on().		9f7we6	acbpob tgie01 y2enb6	Listens for any DOM event by name.
+ yv4dm7	function	91-93	`&str`.to_attr()	rs::view/element/impl#[`&str`][AttrPrimitive]to_attr().				`None` removes the attribute.
+ z20pne	function	72-82	dialog()	rs::view/element/dialog().				Creates a `<dialog>` element.
+ zghtv7	function	146-149	NodeRef.get()	rs::view/element/impl#[NodeRef]get().		4jbbtd	jloic5	The node, once the element was created.
+ zr5vap	function	271-273	El.on_click()	rs::view/element/impl#[El]on_click().		yfvfdn	acbpob
+
+@marteko/src/view/list.rs	rust	kfdbq0	i39uqv kewrrl ndk37c ufb2h5	1fxa0u 1lwmpz f5t79s idrjju jloic5 rvan6p tgie01 xgxwhp xqxdpq
+ 1kezhl	module	216-231	tests	rs::view/list/tests/	-
+ 5r8wft	function	93-180	reconcile()	rs::view/list/reconcile().		h1altq i39uqv kt0qxb rktnuu wm56zq	f5t79s jloic5 kxj3ps mmdb2b pw2ucm t7g40i tgie01 xgxwhp z9ouuj
+ gh22vg	function	226-230	lis_on_append_keeps_everything()	rs::view/list/tests/lis_on_append_keeps_everything().		i39uqv
+ i39uqv	function	189-214	longest_increasing()	rs::view/list/longest_increasing().				Marks the entries that form the longest strictly increasing subsequence
+ idrjju	module	1-232	list	rs::view/list/	-			Keyed lists: the heart of fast data rendering.
+ kt0qxb	function	182-187	dispose_row()	rs::view/list/dispose_row().		c98w9e obtjnd wm56zq	pw2ucm t7g40i tgie01 z9ouuj
+ kxj3ps	field	25-25	Row.value	rs::view/list/Row#value.
+ kzjnrf	function	220-224	lis_keeps_the_longest_run()	rs::view/list/tests/lis_keeps_the_longest_run().		i39uqv
+ lhye13	function	30-91	each()	rs::view/list/each().		15dbxb 5r8wft 7a7uge i1cbzt kewrrl ndk37c p2estl sicfkg ufb2h5 w92euf wd2ltb z2uxo3	1fxa0u amk6rl f5t79s pw2ucm rvan6p t7g40i tgie01 xgxwhp xqxdpq	Renders one row per item, keyed by `key`.
+ mmdb2b	field	24-24	Row.key	rs::view/list/Row#key.
+ pw2ucm	type	23-28	Row	rs::view/list/Row#
+ t7g40i	field	26-26	Row.view	rs::view/list/Row#view.			f5t79s
+ z9ouuj	field	27-27	Row.owner	rs::view/list/Row#owner.			xgxwhp
+
+@marteko/src/view/mod.rs	rust	9bmmaa	cy7le0 kewrrl kjn838 lhye13 ufb2h5	1fxa0u cf5im8 f5t79s hw3jps idrjju jloic5 lc7jek rvan6p tgie01 u5nubo vz6qdr w6wam7 xgxwhp xqxdpq
+ 15dbxb	function	83-85	View.one()	rs::view/impl#[View]one().			amk6rl f5t79s jloic5 rvan6p vh38eu xyggj5
+ 1fxa0u	type	108-123	IntoView	rs::view/IntoView#				Anything that can become a `View`: elements, text, numbers, signals,
+ 1lwmpz	module	1-356	view	rs::view/	-			Views: building what is on the screen.
+ 1zqc46	type	46-47	Nodes	rs::view/Nodes#			jloic5	Adds the nodes that a part has now.
+ 6dzffq	function	126-128	View.into_view()	rs::view/impl#[View][IntoView]into_view().			f5t79s
+ 6dzk3z	function	132-134	``.into_view()	rs::view/impl#[`()`][IntoView]into_view().		ykz7p1	f5t79s
+ 8icy7f	function	113-122	IntoView.into_text()	rs::view/IntoView#into_text().				Text-like values return their text here. A reactive closure that
+ 8lsgko	function	72-74	View.fmt()	rs::view/impl#[View][Debug]fmt().		wm56zq		Formats the value using the given formatter.
+ 8rqprm	function	213-215	`Signal<T>`.into_view()	rs::view/impl#[`Signal<T>`][IntoView]into_view().		g9y581 ybyrkr	f5t79s
+ 9crgpc	function	232-234	F.into_view()	rs::view/impl#[F][IntoView]into_view().		uh3bl4	f5t79s
+ amk6rl	field	43-43	View.pieces	rs::view/View#pieces.			xyggj5
+ bbu4l8	type	53-55	Piece.Region	rs::view/Piece#Region#			1zqc46 jloic5	A part that changes by itself. It says which nodes it has now; the marker comes after
+ bnoqef	function	327-341	show_else()	rs::view/show_else().		cy7le0 igihzx kewrrl uh3bl4 z2uxo3	1fxa0u f5t79s	Like `show`, with something to display when the condition is false.
+ eas8bi	function	219-221	`Memo<T>`.into_view()	rs::view/impl#[`Memo<T>`][IntoView]into_view().		g9y581 uq8ob3	f5t79s
+ ennhpx	function	163-168	`Option<V>`.into_view()	rs::view/impl#[`Option<V>`][IntoView]into_view().		ykz7p1 z2uxo3	f5t79s
+ f5t79s	type	37-44	View	rs::view/View#				Something that can be put on the screen: a list of top-level nodes.
+ g9y581	function	237-242	reactive_text()	rs::view/reactive_text().		15dbxb 22g5r9 lkr7t1 ufb2h5	f5t79s tgie01	One text node, updated in place whenever `f` returns something new.
+ l98r15	function	157-159	`&String`.into_text()	rs::view/impl#[`&String`][IntoView]into_text().				Text-like values return their text here. A reactive closure that
+ lc7jek	macro	181-193	tuples	rs::view/tuples!
+ ml9xqt	function	343-355	switch()	rs::view/switch().		cy7le0 igihzx kewrrl uh3bl4 z2uxo3	1fxa0u f5t79s	Shows a different view per value of `key`, rebuilding only when the key
+ ndk37c	function	58-69	nodes_of()	rs::view/nodes_of().			bbu4l8 jloic5 vh38eu xyggj5	The nodes that are there now.
+ nrppbb	function	172-178	`Vec<V>`.into_view()	rs::view/impl#[`Vec<V>`][IntoView]into_view().		z2uxo3	amk6rl f5t79s
+ qjeaxp	function	154-156	`&String`.into_view()	rs::view/impl#[`&String`][IntoView]into_view().			f5t79s
+ rktnuu	function	91-97	View.first()	rs::view/impl#[View]first().		wm56zq	amk6rl bbu4l8 jloic5 vh38eu xyggj5	The first node. A row of a list always has one.
+ sicfkg	function	87-89	View.region()	rs::view/impl#[View]region().			amk6rl bbu4l8 f5t79s jloic5 xyggj5
+ uh3bl4	function	244-300	dynamic()	rs::view/dynamic().		15dbxb 1f96a2 22g5r9 7a7uge 8icy7f c98w9e h1altq i1cbzt lkr7t1 ndk37c p2estl sicfkg ufb2h5 wm56zq z2uxo3	1fxa0u amk6rl f5t79s jloic5 tgie01 xgxwhp	Shows whatever `f` returns, and swaps it when the signals `f` reads change.
+ vh38eu	type	52-52	Piece.Node	rs::view/Piece#Node#			jloic5
+ vz6qdr	macro	137-148	text_like	rs::view/text_like!
+ wm56zq	function	99-105	View.nodes()	rs::view/impl#[View]nodes().		ndk37c	amk6rl jloic5 rvan6p	The nodes that are there now. Something can change after this, so whoever wants to
+ xyggj5	type	49-56	Piece	rs::view/Piece#				What is at the top of a view.
+ ykz7p1	function	78-81	View.empty()	rs::view/impl#[View]empty().			f5t79s	A view that shows nothing.
+ z2uxo3	function	111-111	IntoView.into_view()	rs::view/IntoView#into_view().			f5t79s
+ znvb1v	function	302-325	show()	rs::view/show().		cy7le0 igihzx kewrrl uh3bl4	1fxa0u f5t79s	Shows `view` while `when` is true.
+
+@marteko/tests/reactive.rs	rust	2tconi		ms6udt rvan6p
+ 075mi0	function	127-140	untrack_prevents_dependency()	rs::untrack_prevents_dependency().		dlp2w8 hmyzrx jhkh11 kewrrl ufb2h5 zy2pbb
+ 2jpsh3	function	169-182	effects_clean_up_before_rerunning()	rs::effects_clean_up_before_rerunning().		dlp2w8 hmyzrx jhkh11 tyuf6t ufb2h5 zy2pbb
+ 4qq981	function	184-191	reused_slots_do_not_confuse_old_handles()	rs::reused_slots_do_not_confuse_old_handles().		704ug2 jhkh11 jmw477 obtjnd zy2pbb
+ 4rliea	function	59-74	memo_only_notifies_on_real_change()	rs::memo_only_notifies_on_real_change().		cy7le0 dlp2w8 hmyzrx igihzx jhkh11 ufb2h5 zy2pbb
+ 7wii6y	function	209-218	memo_survives_its_own_reruns()	rs::memo_survives_its_own_reruns().		cy7le0 hmyzrx igihzx jhkh11 zy2pbb
+ 9v3c61	function	193-207	context_is_found_by_children()	rs::context_is_found_by_children().		25bh5s 704ug2 7a7uge lf09gw p2estl	nkc3pl xgxwhp
+ albmm0	function	76-86	diamond_has_no_stale_values()	rs::diamond_has_no_stale_values().		cy7le0 hmyzrx igihzx jhkh11 ufb2h5 zy2pbb
+ bacex5	function	24-32	signals_are_copy()	rs::signals_are_copy().		flz093 jhkh11 zy2pbb
+ benam9	function	105-125	dependencies_follow_branches()	rs::dependencies_follow_branches().		dlp2w8 hmyzrx jhkh11 ufb2h5 zy2pbb
+ dlp2w8	function	10-12	counter()	rs::counter().
+ nkc3pl	type	195-196	Theme	rs::Theme#
+ piqvro	function	34-43	effect_runs_now_and_on_every_change()	rs::effect_runs_now_and_on_every_change().		hmyzrx jhkh11 ufb2h5 zy2pbb
+ wvku90	function	88-103	batch_runs_effects_once()	rs::batch_runs_effects_once().		aft6bs hmyzrx jhkh11 ufb2h5 zy2pbb
+ xegqm9	function	14-22	signal_read_and_write()	rs::signal_read_and_write().		flz093 hmyzrx jhkh11 zy2pbb
+ xw3vm7	function	142-167	disposing_an_owner_frees_everything()	rs::disposing_an_owner_frees_everything().		704ug2 dlp2w8 hmyzrx jhkh11 jmw477 obtjnd oj7n42 tyuf6t ufb2h5 zy2pbb	rvan6p
+ zuf39p	function	45-57	effect_ignores_signals_it_does_not_read()	rs::effect_ignores_signals_it_does_not_read().		dlp2w8 hmyzrx jhkh11 ufb2h5 zy2pbb
+
+@marteko/tests/ui.rs	rust	fnwrdl	6das57	89cmdh lurf9n ms6udt rvan6p
+ 5cnzcz	function	77-85	dialog_closes_on_backdrop_click_only()	rs::dialog_closes_on_backdrop_click_only().		04xqzg 6das57 6wut7l 7zwfqk iahfm8 jhkh11 smhbz8 zy2pbb	8ne5kh
+ 6herrn	type	162-162	Size.S	rs::Size#S#
+ 7vl6ht	function	41-57	text_field_binds_and_validates()	rs::text_field_binds_and_validates().		5bfbub 6das57 dj7sh6 dpoab5 ekn3ix jhkh11 rsd9fx xpu4cu ybyrkr zy2pbb	wi7quq
+ 8wwv53	function	7-25	button_variants_and_loading()	rs::button_variants_and_loading().		04xqzg 26jdif 6das57 7baqmh dj7sh6 ekn3ix fjeqt1 hmyzrx jhkh11 pjqgxl y8hrt3 zy2pbb	gadbg7 n7fe3l rtfdoz
+ bz9b9b	function	112-124	avatar_is_stable()	rs::avatar_is_stable().		3fvlk1 5h5mye 6das57 ctalxz d72k2d dj7sh6 yljzg9	0omum5
+ c8y8ar	function	126-156	virtual_list_builds_only_visible_rows()	rs::virtual_list_builds_only_visible_rows().		0brnr9 232oea 6das57 7q1krc bv23fv d72k2d dj7sh6 kop5v7 pl9ymp smhbz8 xiegtd	7knesv a4blqg acbpob irmkeq
+ cknok4	function	27-39	icon_button_has_an_accessible_name()	rs::icon_button_has_an_accessible_name().		6das57 dj7sh6 wzut67	gadbg7 n7fe3l r2ge40
+ d98t5x	function	158-185	segmented_and_switch()	rs::segmented_and_switch().		04xqzg 0brnr9 1bsnwx 6das57 bv23fv cppd9r jhkh11 q2jmx7 xiegtd zy2pbb	17fa0r 6herrn acbpob h2x44w l1wnl2 mpx3c3 poron1
+ h2x44w	type	160-164	Size	rs::Size#
+ mpx3c3	type	163-163	Size.L	rs::Size#L#
+ nq9x05	function	87-101	tabs_switch_panels_and_respond_to_arrows()	rs::tabs_switch_panels_and_respond_to_arrows().		04xqzg 6das57 7zwfqk bim4xj cz0s2l gat6ml jhkh11 rsd9fx smhbz8 zy2pbb	n67shd
+ p9ypwu	function	103-110	toasts_appear_and_expire()	rs::toasts_appear_and_expire().		04xqzg 6das57 eeisfq ekn3ix fjeqt1 gg0528 pjqgxl rsd9fx zgh4zm	gadbg7 lurf9n
+ tuq491	function	59-75	dialog_builds_its_body_only_while_open()	rs::dialog_builds_its_body_only_while_open().		04xqzg 6das57 6wut7l 7zwfqk 8tj2ji ekn3ix hmyzrx iahfm8 jhkh11 o2svdp pjqgxl q5pp76 smhbz8 zy2pbb	8ne5kh gadbg7
+ yo01c8	function	187-199	theme_switch_sets_the_document_attribute()	rs::theme_switch_sets_the_document_attribute().		04xqzg 6das57 aqov60 azufi9	lurf9n spg7rz
+
+@marteko/tests/view.rs	rust	8r5376	6das57	lurf9n ms6udt rvan6p up664g x15dno
+ 46fznr	field	130-130	Item.id	rs::Item#id.
+ 4e2st2	type	128-132	Item	rs::Item#
+ 4ku2ys	function	66-99	show_switches_and_cleans_up()	rs::show_switches_and_cleans_up().		04xqzg 232oea 246c18 6das57 cdubjg ekn3ix flz093 isl2qg jhkh11 o2svdp qz40tj rsd9fx smhbz8 znvb1v zr5vap zy2pbb	rvan6p
+ 6rvqc6	module	298-370	pages	rs::pages/	-
+ 6y0kwk	function	324-337	a_link_shows_another_page()	rs::pages/a_link_shows_another_page().		6das57 ndmcib rsd9fx s57cfv tlo4cd	l8j0n1 lurf9n up664g
+ 7jn06l	function	372-416	what_changed_inside_goes_too()	rs::what_changed_inside_goes_too().		04xqzg 246c18 4yofo8 6das57 bnoqef cdubjg ddowh0 flz093 j05egr jhkh11 kop5v7 lhye13 o2svdp pos1ep qz40tj rsd9fx smhbz8 znvb1v zr5vap zy2pbb	lurf9n rvan6p yke4ml	What is inside an `if` or a list can change by itself, before the outside does.
+ 7ri37s	function	101-124	keyed_list_reuses_rows()	rs::keyed_list_reuses_rows().		246c18 6das57 7xuq1v flz093 hmyzrx jhkh11 lhye13 n0l1qs qsqwru smhbz8 zy2pbb
+ 7sjl60	function	255-259	text_is_escaped()	rs::text_is_escaped().		343xuv 7zwfqk ahw4oh smhbz8	b1odtw rvan6p
+ 8u0pus	field	131-131	Item.name	rs::Item#name.
+ 9je414	function	303-309	menu()	rs::pages/menu().		246c18 5dd39p 6s2w6l ahw4oh lkhdrt	f5t79s rvan6p up664g
+ ajy959	function	33-45	reactive_closure_text_updates_in_place()	rs::reactive_closure_text_updates_in_place().		246c18 6das57 7zwfqk d5qac2 jhkh11 l66e53 qokror qz40tj rsd9fx xpu4cu zy2pbb
+ bhgwcz	function	232-243	router_follows_the_hash()	rs::router_follows_the_hash().		6das57 atn8ax auwji1 hgwru6 ml9xqt rsd9fx smhbz8 t80zag	lurf9n rvan6p up664g
+ biaip7	function	349-369	every_page_has_its_own_html()	rs::pages/every_page_has_its_own_html().		xnu20a	b1odtw l8j0n1 rvan6p
+ ci3w6y	function	245-253	server_side_rendering()	rs::server_side_rendering().		246c18 343xuv 7xuq1v jhkh11 lhye13 o2svdp qsqwru smhbz8 zy2pbb	b1odtw rvan6p
+ ck6e1h	function	47-64	reactive_attributes_and_classes()	rs::reactive_attributes_and_classes().		04xqzg 6das57 6s2w6l ahw4oh bhvdo2 cdubjg dj7sh6 flz093 jhkh11 sq2sah w5e8q0 zr5vap zy2pbb
+ dbmas0	function	164-174	form_submit_by_button_and_enter()	rs::form_submit_by_button_and_enter().		04xqzg 232oea 246c18 6das57 cdubjg flz093 ivrw47 lghqk8 o2svdp rsd9fx smhbz8 zy2pbb
+ e8kyck	function	339-347	one_page_is_for_every_address()	rs::pages/one_page_is_for_every_address().		6das57 ndmcib rsd9fx tlo4cd	fq8ijs lurf9n up664g
+ fnje2l	function	209-230	live_stream_closes_with_its_component()	rs::live_stream_closes_with_its_component().		04xqzg 0ca41p 246c18 6das57 7zwfqk cdubjg f7toic hmyzrx jhkh11 qz40tj rpz84a rsd9fx smhbz8 znvb1v zr5vap zy2pbb	0qg44q lurf9n rvan6p
+ fq8ijs	const	341-341	ONE	rs::pages/ONE.		lbo5n7	aunsu5 nzozdo sp645q x15dno z663gd
+ fyr9ez	function	20-31	clicking_updates_only_the_text()	rs::clicking_updates_only_the_text().		04xqzg 246c18 6das57 cdubjg flz093 rsd9fx zr5vap zy2pbb
+ ikchal	function	261-281	unmount_frees_everything()	rs::unmount_frees_everything().		246c18 6das57 7xuq1v dp0hwf hmyzrx isl2qg jhkh11 lhye13 oj7n42 qsqwru smhbz8 sq2sah zr5vap zy2pbb	rvan6p
+ jkww3o	function	126-138	keyed_list_rebuilds_a_row_whose_value_changed()	rs::keyed_list_rebuilds_a_row_whose_value_changed().		246c18 6das57 7xuq1v flz093 jhkh11 lhye13 n0l1qs qsqwru smhbz8 zy2pbb	46fznr 4e2st2 8u0pus
+ kachvk	function	6-18	static_elements_render()	rs::static_elements_render().		246c18 6das57 ahw4oh atn8ax n0l1qs o2svdp qz40tj smhbz8
+ l8j0n1	const	319-322	PAGES	rs::pages/PAGES.		lbo5n7 ls3u0n	aunsu5 nzozdo sp645q x15dno z663gd
+ lbo5n7	function	311-313	home()	rs::pages/home().		9je414 atn8ax smhbz8	f5t79s
+ lkl7yl	function	188-207	replies_for_removed_components_are_ignored()	rs::replies_for_removed_components_are_ignored().		04xqzg 246c18 6das57 7zwfqk cdubjg ekn3ix hmyzrx jhkh11 jxqxhp qz40tj sl8osy smhbz8 znvb1v zr5vap zy2pbb	0qg44q 68yg3y lurf9n rvan6p
+ ls3u0n	function	315-317	lists()	rs::pages/lists().		9je414 atn8ax smhbz8	f5t79s
+ ltzhbr	function	283-292	load_fills_a_signal_from_json()	rs::load_fills_a_signal_from_json().		246c18 6das57 7xuq1v jhkh11 jxqxhp kop5v7 l1saa6 lhye13 qsqwru smhbz8	0qg44q hw3jps lurf9n rvan6p
+ nd2ytc	function	140-162	list_inside_dynamic_view()	rs::list_inside_dynamic_view().		04xqzg 246c18 6das57 7xuq1v 7zwfqk cdubjg ekn3ix flz093 hgwru6 jhkh11 kop5v7 lhye13 qsqwru qz40tj smhbz8 zr5vap zy2pbb
+ rvan6p	module	1-417	crate	rs::crate/	-			# Marteko
+ vqlttd	function	176-186	network_reply_updates_view()	rs::network_reply_updates_view().		246c18 6das57 7zwfqk hmyzrx jxqxhp rsd9fx sl8osy zy2pbb	0qg44q 68yg3y lurf9n rvan6p

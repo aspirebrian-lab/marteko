@@ -1,0 +1,5 @@
+codegraph graph 1
+group benchmarks/fib
+
+@benchmarks/fib/fib.mko	marteko	wgktke
+ zhtd0e	function	2-14	fib	mko:.:2

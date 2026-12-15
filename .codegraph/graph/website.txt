@@ -1,0 +1,137 @@
+codegraph graph 1
+group website
+
+@website/pages/architecture.mko	marteko	1pj9q0
+ eq9awp	page	1-85	ProjectArchitecture	mko:.:1			lv869f r8y2zv z1wk0e
+
+@website/pages/asking.mko	marteko	vpbovm
+ c6bcub	page	1-176	Asking	mko:.:1			hctjdv lv869f max30o r8y2zv z1wk0e
+
+@website/pages/begin.mko	marteko	lv5zne
+ h61ze8	page	1-51	Begin	mko:.:1			eq9awp j5470d lv869f r8y2zv z1wk0e
+
+@website/pages/charts.mko	marteko	0ub017
+ 71flz1	type	6-9	OrderCount	mko:.:6
+ b6jsc5	type	1-4	Sample	mko:.:1
+ ltlich	page	11-65	Charts	mko:.:11			4fyn7b 71flz1 b6jsc5 lv869f r8y2zv z1wk0e
+
+@website/pages/classes.mko	marteko	pw1kww
+ wokd7a	page	1-64	Classes	mko:.:1			bsrp37 lv869f r8y2zv z1wk0e
+
+@website/pages/cloud.mko	marteko	guyflu
+ 2niwta	page	1-44	Cloud	mko:.:1			lihjmt lv869f r8y2zv z1wk0e
+
+@website/pages/databases.mko	marteko	1yf16m
+ 5rae4z	page	1-98	Databases	mko:.:1			c6bcub lv869f max30o r8y2zv z1wk0e
+
+@website/pages/examples.mko	marteko	fjx0b1
+ lihjmt	page	1-102	Examples	mko:.:1			lv869f r8y2zv z1wk0e
+
+@website/pages/functions.mko	marteko	pi2xv5
+ gq4zva	page	1-67	Functions	mko:.:1			lv869f r8y2zv wokd7a z1wk0e
+
+@website/pages/home.mko	marteko	oca0nv
+ b592kz	page	1-93	Home	mko:.:1			4fyn7b eq9awp h61ze8 j5470d lv869f max30o ndddv1 r8y2zv re6kov vybpgp
+
+@website/pages/lists.mko	marteko	ks2vt5
+ 0hbdzs	page	1-144	Lists	mko:.:1			eumdo6 lv869f r8y2zv z1wk0e
+
+@website/pages/martekodb.mko	marteko	3uv5rb
+ max30o	page	1-135	OwnDatabase	mko:.:1			4fyn7b am88y5 c6bcub lv869f r8y2zv re6kov vourxa z1wk0e
+
+@website/pages/missing.mko	marteko	rzh3r7
+ cyyzb8	page	1-9	Missing	mko:.:1			j5470d lv869f r8y2zv
+
+@website/pages/pages.mko	marteko	m8fjcq
+ bsrp37	page	1-171	PagesAndParts	mko:.:1			0oc48n ivi8te lv869f r8y2zv z1wk0e
+
+@website/pages/releases.mko	marteko	9or1go
+ nco5jy	page	1-45	Releases	mko:.:1			4fyn7b 5rae4z eq9awp h61ze8 ivi8te lv869f r8y2zv z1wk0e
+
+@website/pages/servers.mko	marteko	174e0t
+ ivi8te	page	1-162	Servers	mko:.:1			5rae4z lv869f r8y2zv z1wk0e
+
+@website/pages/settings.mko	marteko	yepavm
+ re6kov	page	1-38	Settings	mko:.:1			e7uluq lv869f r8y2zv z1wk0e
+
+@website/pages/speed.mko	marteko	luawm5
+ 4fyn7b	page	1-17	Speed	mko:.:1			2up8sd 9nifq7 bcjwvs brsp2d d0ptbj emeigj jbcmq8 lv869f m3hcqy r8y2zv
+
+@website/pages/tests.mko	marteko	01yvco
+ e7uluq	page	1-101	Tests	mko:.:1			2niwta lv869f r8y2zv z1wk0e
+
+@website/pages/types.mko	marteko	lcm91s
+ eumdo6	page	1-62	Types	mko:.:1			gq4zva lv869f r8y2zv z1wk0e
+
+@website/pages/values.mko	marteko	z1fda7
+ j5470d	page	1-47	Values	mko:.:1			0hbdzs lv869f r8y2zv z1wk0e
+
+@website/parts/counter.mko	marteko	csdb2k
+ vybpgp	part	2-13	Counter	mko:.:2
+
+@website/parts/demotrafficchart.mko	marteko	58jn5m
+ 03t7jn	type	1-3	DemoTrafficDay	mko:.:1
+ bfle8b	part	5-12	DemoTrafficChart	mko:.:5			03t7jn
+
+@website/parts/demotrafficsummary.mko	marteko	stvmtk
+ f4vhzo	part	1-8	DemoTrafficSummary	mko:.:1
+
+@website/parts/foot.mko	marteko	awzx9x
+ lv869f	part	1-8	Foot	mko:.:1
+
+@website/parts/graph.mko	marteko	ov4qos
+ am88y5	part	3-8	Graph	mko:.:3
+
+@website/parts/kinds.mko	marteko	lcxdv6
+ ndddv1	part	2-86	Kinds	mko:.:2
+
+@website/parts/menu.mko	marteko	7jd5yk
+ 9rpzow	type	2-6	Topic	mko:.:2
+ j3zdso	function	13-74	found	mko:.:13			0hbdzs 2niwta 5rae4z 9rpzow bsrp37 c6bcub e7uluq eq9awp eumdo6 gq4zva h61ze8 ivi8te j5470d lihjmt ltlich max30o nco5jy re6kov wokd7a
+ z1wk0e	part	8-11	Menu	mko:.:8			9rpzow
+
+@website/parts/openuidemo.mko	marteko	g9o68e
+ 0oc48n	part	1-27	OpenUiDemo	mko:.:1			bfle8b f4vhzo
+
+@website/parts/same.mko	marteko	x9ho52
+ hctjdv	part	2-11	Same	mko:.:2
+
+@website/parts/speedbarchart.mko	marteko	icgmi1
+ dryz3x	part	1-9	SpeedBarChart	mko:.:1			39g1gt
+
+@website/parts/speedchart.mko	marteko	x1jb9c
+ 39g1gt	type	1-4	SpeedPoint	mko:.:1
+ uk8100	part	6-14	SpeedChart	mko:.:6			39g1gt
+
+@website/parts/speedcharts.mko	marteko	qnxcx9
+ vourxa	part	2-194	SpeedCharts	mko:.:2			39g1gt uk8100
+
+@website/parts/speeddatabase.mko	marteko	a88r16
+ 616uss	part	1-6	SpeedDatabase	mko:.:1			vourxa
+
+@website/parts/speeddatabases.mko	marteko	3yrx1z
+ m3hcqy	part	1-17	SpeedDatabases	mko:.:1			616uss
+
+@website/parts/speedlinux.mko	marteko	ppnnwv
+ bcjwvs	part	1-42	SpeedLinuxPanel	mko:.:1			vourxa
+
+@website/parts/speedmacos.mko	marteko	06gemt
+ 9nifq7	part	1-43	SpeedMacosPanel	mko:.:1			vourxa
+
+@website/parts/speedmatch.mko	marteko	qn5qxp		39g1gt
+ emeigj	part	8-24	SpeedMatch	mko:.:8			uk8100
+
+@website/parts/speednotes.mko	marteko	to5cfz
+ jbcmq8	part	1-16	SpeedNotesPanel	mko:.:1
+
+@website/parts/speedoverview.mko	marteko	oyysse
+ d0ptbj	part	1-6	SpeedOverviewPanel	mko:.:1			vourxa
+
+@website/parts/speedprograms.mko	marteko	1lg7rh
+ 2up8sd	part	1-34	SpeedProgramsPanel	mko:.:1
+
+@website/parts/speedwindows.mko	marteko	w20hko
+ brsp2d	part	1-43	SpeedWindowsPanel	mko:.:1			vourxa
+
+@website/parts/top.mko	marteko	0wusf9
+ r8y2zv	part	1-14	Top	mko:.:1			4fyn7b b592kz h61ze8 j5470d lihjmt nco5jy

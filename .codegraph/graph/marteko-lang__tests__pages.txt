@@ -1,0 +1,14 @@
+codegraph graph 1
+group marteko-lang/tests/pages
+
+@marteko-lang/tests/pages/charts.mko	marteko	dtqua1
+ 4diqym	page	7-20	Home	mko:.:7			a8nz4u
+ a8nz4u	type	1-5	Point	mko:.:1
+
+@marteko-lang/tests/pages/chat.mko	marteko	nlq1e8
+ 5qeu6u	function	56-91	send	mko:.:56			5xngyk cm7ctf tnhotr
+ 5xngyk	type	3-6	Channel	mko:.:3
+ 6ownq7	type	14-17	ServerEvent	mko:.:14			5xngyk tnhotr
+ cm7ctf	type	19-54	NewMessage	mko:.:19			5xngyk 6ownq7 tnhotr
+ gzeqxp	page	1-1	Chat	mko:.:1
+ tnhotr	type	8-12	Message	mko:.:8

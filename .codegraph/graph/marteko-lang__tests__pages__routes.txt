@@ -1,0 +1,11 @@
+codegraph graph 1
+group marteko-lang/tests/pages/routes
+
+@marteko-lang/tests/pages/routes/fixed.mko	marteko	rv31fl
+ u4kjo0	page	1-4	FirstPen	mko:.:1
+
+@marteko-lang/tests/pages/routes/home.mko	marteko	owj1q7
+ 64wddv	page	1-9	Home	mko:.:1			cxdv4f
+
+@marteko-lang/tests/pages/routes/pen.mko	marteko	5u08qm
+ cxdv4f	page	1-8	Pen	mko:.:1

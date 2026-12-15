@@ -1,0 +1,311 @@
+codegraph graph 1
+group marteko-cli
+
+@marteko-cli/src/bin/marteko.rs	rust	jgneqc
+
+@marteko-cli/src/bin/mko.rs	rust	mlybu8
+ 7swpfw	module	1-6	crate	rs::crate/	-			The `marteko` command, and `mko`, which is the same.
+ cquef5	function	3-5	main()	rs::main().	jgneqc mlybu8 vu94uf	0e3f65 1nbvdc 74a8u1 77iu5m 78nysl 85w1r2 9d001k dty27h eexjoz ksglgv rjmjac xkuj3l	5inpmm 7swpfw a7153g hmfder mc0zz7 o6e4b8 r3mbkx zo24xw
+
+@marteko-cli/src/build.rs	rust	eylkyz	i0i1md	19s67o 7swpfw b9e87s r3mbkx
+ 2n8na7	function	55-94	compile()	rs::build/compile().		n9omoq oaoiou	19s67o 7swpfw a7153g wgvwx2 y5z977	Builds the app. On failure, returns the compiler's messages (without
+ 6ksd5y	function	202-208	strips_colours()	rs::build/tests/strips_colours().		oaoiou	r3mbkx
+ 7gdlhl	function	20-38	azure_config()	rs::build/azure_config().			die05a	Public files are already in dist; an app's own Azure settings take precedence.
+ die05a	const	9-18	AZURE_CONFIG	rs::build/AZURE_CONFIG.
+ dty27h	function	114-160	run()	rs::build/run().		2n8na7 7gdlhl i0i1md j8szff koodks px9vce uuiv5d	19s67o 76pwhl 7fzpcw ge8fwu lhc7qm rvan6p wgvwx2 y5z977 yphqow	`marteko build`: an optimised app in `dist/`, ready to put on a web server.
+ g03e11	module	162-209	tests	rs::build/tests/	-
+ gkpvv7	function	166-200	azure_config_adds_a_404_rewrite_only_when_the_page_exists_and_keeps_custom_settings()	rs::build/tests/azure_config_adds_a_404_rewrite_only_when_the_page_exists_and_keeps_custom_settings().		7gdlhl
+ j8szff	function	40-53	ensure_wasm_target()	rs::build/ensure_wasm_target().				Makes sure Rust can compile for the browser. Quick when it already can.
+ oaoiou	function	96-112	strip_ansi()	rs::build/strip_ansi().
+ r3mbkx	module	1-210	build	rs::build/	-			Compiling the app to WebAssembly, and `marteko build`.
+
+@marteko-cli/src/config.rs	rust	d52bqr	xm7fqs	19s67o b9e87s
+ 19s67o	type	11-24	Config	rs::config/Config#
+ 7fzpcw	field	12-13	Config.root	rs::config/Config#root.				The app folder.
+ 99oj5b	function	149-155	reads_values()	rs::config/tests/reads_values().		xm7fqs
+ 9slel6	field	22-23	Config.api_proxy	rs::config/Config#api_proxy.				Where `/api/...` requests go, like `127.0.0.1:8080`. `None`: no backend.
+ b9e87s	module	1-157	config	rs::config/	-			Reading the app folder: `Marteko.toml` and the package name in `Cargo.toml`.
+ c4q4da	field	21-21	Config.port	rs::config/Config#port.
+ ge8fwu	field	19-20	Config.lib_name	rs::config/Config#lib_name.				The library name, as it appears in the `.wasm` file name.
+ i0i1md	function	124-143	files_in()	rs::config/files_in().				Every file under `dir`, recursively.
+ koodks	function	90-92	Config.public_dir()	rs::config/impl#[Config]public_dir().			7fzpcw
+ mz5va8	function	95-112	crate_name()	rs::config/crate_name().				A name cargo accepts: lowercase letters, digits and dashes.
+ px9vce	function	82-88	Config.wasm_path()	rs::config/impl#[Config]wasm_path().			ge8fwu wgvwx2
+ sy5j0p	module	145-156	tests	rs::config/tests/	-
+ uuiv5d	function	27-80	Config.load()	rs::config/impl#[Config]load().		mz5va8 xm7fqs xpbff9	19s67o 7fzpcw 7swpfw 9slel6 a7153g c4q4da ge8fwu wgvwx2 y5z977	Finds the app folder (the current one or a parent with `Marteko.toml`).
+ wgvwx2	field	14-16	Config.crate_dir	rs::config/Config#crate_dir.				Where cargo builds: the app folder for a Rust app, `.marteko/app` for a
+ x1rdjq	function	5-9	cargo_path()	rs::config/cargo_path().		dk2zvj	56wrsj jcm4cv rvan6p	A Cargo manifest path as a TOML basic string, including the quotes.
+ xm7fqs	function	114-122	value()	rs::config/value().				The value of the first `key = value` line. Good enough for our two small
+ y5z977	field	17-18	Config.start	rs::config/Config#start.				The page file of a Marteko app, like `app.mko`. `None` for a Rust app.
+
+@marteko-cli/src/dev.rs	rust	5hsbnp	2n8na7 i0i1md j8szff	19s67o 7swpfw b9e87s cblm7b h7xykz r3mbkx
+ 86b6k0	type	94-94	Snapshot	rs::dev/Snapshot#				*This is the documentation for* `pub struct HashMap<K, V, S = RandomState, A = Global>
+ abyxtf	function	96-113	snapshot()	rs::dev/snapshot().		h4c03m i0i1md koodks	19s67o 7fzpcw 7swpfw 86b6k0 a7153g y5z977
+ askmsy	function	115-118	changed()	rs::dev/changed().			86b6k0
+ eexjoz	function	13-61	run()	rs::dev/run().		abyxtf askmsy j8szff jq8rd3 koodks n6mdc4 qxlr5j ta9rm0 uuiv5d	19s67o 8qi82m 9slel6 c4q4da cblm7b h7xykz y5z977
+ hmfder	module	1-119	dev	rs::dev/	-			`marteko dev`: build, serve, and rebuild + reload on every change.
+ jq8rd3	function	63-92	build_and_notify()	rs::dev/build_and_notify().		2n8na7 px9vce qxlr5j	8qi82m cblm7b vnviwr
+
+@marteko-cli/src/image.rs	rust	i5qmfl		56wrsj enxspi i3d32d jcm4cv nkql8c rvan6p
+ 0x723t	field	50-50	Image.layer	rs::image/Image#layer.			enxspi
+ 2fuzee	function	59-61	list()	rs::image/list().		laf3ik	56wrsj ml1jtl
+ 2igupb	const	231-240	K	rs::image/K.
+ 38kea0	field	26-26	Blob.kind	rs::image/Blob#kind.
+ 471yk6	field	19-19	Wanted.environment	rs::image/Wanted#environment.
+ 5cw5ja	field	52-52	Image.manifest	rs::image/Image#manifest.			enxspi
+ 68xuf0	function	287-292	full_names()	rs::image/tests/full_names().		v4qkm3
+ 6guqkf	function	68-109	Image.new()	rs::image/impl#[Image]new().		2fuzee bqat4b jev4d6 laf3ik m61isq qk8g2c rcat72 rmztdi	0x723t 471yk6 56wrsj 5cw5ja 6njdj2 agrrk8 enxspi i3d32d jeqn4g jtdny7 ml1jtl qm32tc sl2dc7 w6zljv yu8wfv	The same program always gives the same image: there are no dates in it.
+ 6njdj2	field	17-18	Wanted.processor	rs::image/Wanted#processor.				`amd64` or `arm64`
+ agrrk8	const	100-100	MANIFEST	rs::image/MANIFEST.
+ bqat4b	function	189-204	sha256()	rs::image/sha256().		noarbt		SHA-256 (FIPS 180-4), as hexadecimal text.
+ d0dkce	function	44-46	Blob.path()	rs::image/impl#[Blob]path().			nfxr61
+ enxspi	type	24-29	Blob	rs::image/Blob#				A piece of an image. Its name is the hash of what is in it.
+ gy5xus	function	111-147	Image.file()	rs::image/impl#[Image]file().		2fuzee d0dkce laf3ik m61isq qk8g2c rcat72 rmztdi v4qkm3	0x723t 56wrsj 5cw5ja 6njdj2 ml1jtl pr44rs qm32tc r32hpm sl2dc7 w6zljv	The image as one file, for `docker load` and other tools.
+ i3d32d	type	49-53	Image	rs::image/Image#
+ jeqn4g	const	10-11	DATA	rs::image/DATA.				The folder that a database is kept in.
+ jev4d6	function	32-34	Blob.new()	rs::image/impl#[Blob]new().		bqat4b	38kea0 enxspi nfxr61 pr44rs
+ jtdny7	field	20-21	Wanted.server	rs::image/Wanted#server.				It listens on port 8080.
+ laf3ik	function	55-57	text()	rs::image/text().			56wrsj snd6s5
+ m61isq	function	159-183	entry()	rs::image/entry().				Adds a file or a folder to a tar file (POSIX `ustar`).
+ msl4gg	function	253-255	small()	rs::image/tests/small().		6guqkf	i3d32d rxp0fc
+ nfxr61	field	27-27	Blob.digest	rs::image/Blob#digest.
+ nkql8c	module	1-294	image	rs::image/	-			A container image: one program on an empty Linux. Docker is not needed to make it.
+ noarbt	function	206-229	mix()	rs::image/mix().			2igupb
+ oltg92	module	242-293	tests	rs::image/tests/	-
+ pr44rs	field	28-28	Blob.bytes	rs::image/Blob#bytes.
+ qk8g2c	function	36-42	Blob.describe()	rs::image/impl#[Blob]describe().		laf3ik	38kea0 56wrsj nfxr61 pr44rs w6zljv
+ qm32tc	field	51-51	Image.config	rs::image/Image#config.			enxspi
+ r32hpm	field	15-16	Wanted.name	rs::image/Wanted#name.				`shop:1`
+ rcat72	function	63-65	object()	rs::image/object().		j9scbu	56wrsj
+ rjfgvi	function	266-271	the_same_program_gives_the_same_image()	rs::image/tests/the_same_program_gives_the_same_image().		6guqkf msl4gg	5cw5ja i3d32d nfxr61 rxp0fc
+ rmztdi	function	185-187	end()	rs::image/end().
+ rxp0fc	const	246-251	WANTED	rs::image/tests/WANTED.			471yk6 6njdj2 jtdny7 r32hpm sl2dc7
+ sl2dc7	type	13-22	Wanted	rs::image/Wanted#				What the image is like, next to the program itself.
+ v4qkm3	function	150-157	full_name()	rs::image/full_name().				Docker finds `shop:1` under its full name.
+ yu8wfv	const	8-9	USER	rs::image/USER.				Nobody special: the program cannot change its own container.
+ zdhsn8	function	257-264	known_hashes()	rs::image/tests/known_hashes().		bqat4b
+ zp2vxw	function	273-285	the_file_names_every_piece()	rs::image/tests/the_file_names_every_piece().		d0dkce gy5xus msl4gg	0x723t 38kea0 5cw5ja pr44rs qm32tc rxp0fc
+
+@marteko-cli/src/lang.rs	rust	3jdbxv
+ 1nbvdc	function	276-289	run()	rs::lang/run().		ew0mp8 slg2fi	lgpg3z	`marteko run hello.mko`: check, turn into Rust, build and run.
+ 5eqakv	function	173-217	start_file()	rs::lang/start_file().		fi42ko xpbff9 zy0z4s	vrvtz2	The start file of the program or app that `file` belongs to: the page where an app
+ 74a8u1	function	134-139	check()	rs::lang/check().		slg2fi		`marteko check hello.mko`: only the checks.
+ 77iu5m	function	237-241	rust()	rs::lang/rust().		slg2fi	3zgeah	`marteko rust hello.mko`: shows the Rust code Marteko makes.
+ 78nysl	function	333-350	test()	rs::lang/test().		a6yppq ew0mp8 lgh2uh o76aex rzoi0c	zi1xyl	`marteko test`: runs every test in a folder. `path` is the folder, or a file
+ 8zc8mx	const	307-308	DATA	rs::lang/DATA.				What comes after the name of the program that looks at its own data.
+ 9d001k	function	141-171	check_json()	rs::lang/check_json().		5eqakv a6yppq ddwmgp u5yjm2	5tpq0h 6yod2m ev51lf gm2510 n5cqo1 u9mjpy zi1xyl	`marteko check --json file.mko`: the checks for an editor. Prints one line
+ a6yppq	function	68-73	read_files()	rs::lang/read_files().		moktpi		Reads the start file and every other `.mko` file in its folder
+ a7153g	module	1-536	lang	rs::lang/	-			`marteko run`, `marteko test`, `marteko check` and `marteko rust`: the Marteko language.
+ ab3egl	function	99-108	render()	rs::lang/render().		am3qlp	6yod2m suyovm zi1xyl	A compiler error as the user sees it: the line, a marker and a suggestion.
+ ew0mp8	function	443-467	build_and_run()	rs::lang/build_and_run().		h3sucl nwt8pr sab2ut y975nz	636p2t fw308v g9ba2i rywrsa zi1xyl	Makes the Rust project of a program, and runs it.
+ fi42ko	function	6-9	app_folder()	rs::lang/app_folder().				The folder of the app that `file` belongs to: the one with `Marteko.toml`.
+ ftjdy7	field	355-356	Project.name	rs::lang/Project#name.				The name of its program.
+ fwwoem	function	44-48	name_in()	rs::lang/name_in().				What a file of a program is called: `home.mko`, or `pages/home.mko`.
+ g9ba2i	field	357-358	Project.target	rs::lang/Project#target.				Where Cargo builds it.
+ h3sucl	function	263-274	warn_about_git()	rs::lang/warn_about_git().			bbw4p4 thl8y9 zi1xyl	The secrets in `app.local.settings` must not end up in git.
+ h4c03m	function	20-42	program_files()	rs::lang/program_files().		zy0z4s		The `.mko` and `.settings` files of a program. An app can have them in folders too.
+ in76mh	function	11-18	program_folder()	rs::lang/program_folder().		fi42ko nwt8pr		The folder of the program or app that starts with this file.
+ jpd4fo	function	469-475	write_if_changed()	rs::lang/write_if_changed().				Only rewrite files that changed, so Rust does not rebuild for nothing.
+ lgh2uh	function	127-132	show()	rs::lang/show().		ab3egl	suyovm zi1xyl	Prints an error nicely, and gives the last line.
+ moktpi	function	78-93	read_files_with()	rs::lang/read_files_with().		fwwoem h4c03m in76mh	vrvtz2	[`read_files`], with another way to read a file.
+ n9omoq	function	477-535	generate_app()	rs::lang/generate_app().		a6yppq ab3egl bgl47h ddwmgp jpd4fo x1rdjq xpbff9	19s67o 3zgeah 7fzpcw 7swpfw b9e87s ge8fwu lgpg3z wgvwx2 y5z977 zi1xyl zo24xw	For `marteko dev` and `marteko build` in a Marteko app: compiles the `.mko`
+ nwt8pr	function	361-363	folder_of()	rs::lang/folder_of().
+ r884pn	function	310-314	with_screen()	rs::lang/with_screen().			3zgeah 636p2t fw308v zi1xyl	The page of `marteko data` reads the Marteko language, so it needs more than a server.
+ rywrsa	field	354-354	Project.dir	rs::lang/Project#dir.
+ rzoi0c	function	291-305	find_start()	rs::lang/find_start().		5eqakv		The start file of the program at `path`: a folder, or a file in it.
+ sab2ut	function	243-261	home_settings()	rs::lang/home_settings().			1jt9cx 636p2t 6hhynv fw308v zi1xyl	What a program on your own computer gets from `app.settings` and
+ slg2fi	function	110-125	compile()	rs::lang/compile().		a6yppq ddwmgp in76mh lgh2uh xpbff9	636p2t fw308v zi1xyl	Reads and compiles a program. On an error, prints it nicely.
+ u5yjm2	function	219-235	json_text()	rs::lang/json_text().				A text as a JSON string.
+ vrvtz2	type	75-76	Reader	rs::lang/Reader#				Reads the text of a file: from disk, or what an editor has not saved yet.
+ x4jnrv	type	352-359	Project	rs::lang/Project#				The Rust project that a program became.
+ xkuj3l	function	316-331	tool()	rs::lang/tool().		a6yppq ddwmgp ew0mp8 lgh2uh r884pn rzoi0c	8zc8mx ynsic0 zi1xyl	`marteko backup to shop.backup`: the program in this folder does it itself. It has another
+ xpbff9	function	50-66	app_start()	rs::lang/app_start().		h4c03m xm7fqs	7swpfw b9e87s vrvtz2	Where the app in `folder` starts: what `Marteko.toml` says, `app.mko`, or the page at `/`.
+ y975nz	function	365-441	make_project()	rs::lang/make_project().		bgl47h jpd4fo nwt8pr x1rdjq	2194up 31zzd4 3zgeah 4jcezl 636p2t 7swpfw 85jga4 8zc8mx b9e87s e1mv50 edv2km ftjdy7 fw308v g9ba2i lgpg3z lhchhy m38dql oe8htm q09aqj rywrsa x4jnrv ynsic0 zi1xyl zo24xw	Makes the Rust project of a program.
+ zy0z4s	function	95-97	is_settings()	rs::lang/is_settings().
+
+@marteko-cli/src/lib.rs	rust	vu94uf		5inpmm a7153g b9e87s h7xykz hmfder mc0zz7 mqtv6l nkql8c o6e4b8 r3mbkx zo24xw
+ 0dfpcg	const	33-60	HELP	rs::HELP.
+
+@marteko-cli/src/linux.rs	rust	ywz7la	bqat4b	7swpfw mc0zz7 nkql8c
+ 1y3m2q	const	33-34	ARM	rs::linux/ARM.			36ss1d 500etl 7mqsfx v9hcz5
+ 36ss1d	field	27-27	Processor.rust	rs::linux/Processor#rust.
+ 3roh0r	function	189-194	for_zig()	rs::linux/for_zig().			1y3m2q 36ss1d 7mqsfx t1zw6y	Zig has other names for the systems than Rust.
+ 500etl	type	22-29	Processor	rs::linux/Processor#				A kind of computer to build for.
+ 7ej5oa	function	143-160	copy_of_me()	rs::linux/copy_of_me().				Cargo wants the C compiler to be one program, so `marteko` plays it under another
+ 7mqsfx	field	28-28	Processor.zig	rs::linux/Processor#zig.
+ c056ib	function	119-141	unpack()	rs::linux/unpack().		bqat4b
+ cpmg4o	function	36-64	build()	rs::linux/build().		7ej5oa cytu2l f2jpw0 hr9v24	36ss1d 500etl kj7g8d	Builds the Rust project in `project`, and gives the place of the program.
+ cytu2l	function	83-94	home()	rs::linux/home().				The folder for what is fetched once.
+ eqrwt6	const	10-18	ZIGS	rs::linux/ZIGS.				For every computer to build on: the hash of its Zig, from ziglang.org.
+ f2jpw0	function	96-117	fetch_zig()	rs::linux/fetch_zig().		c056ib	eqrwt6
+ h6mjkr	const	9-9	ZIG	rs::linux/ZIG.
+ hr9v24	function	66-81	add_rust()	rs::linux/add_rust().			36ss1d 500etl	Rust needs its own library for the other system, once.
+ kj7g8d	const	19-20	ZIG_PATH	rs::linux/ZIG_PATH.				Where the tools below find Zig.
+ mc0zz7	module	1-207	linux	rs::linux/	-			Builds a program for Linux, on any computer. Rust does its own part. Some parts are
+ rjmjac	function	162-187	play()	rs::linux/play().		3roh0r	kj7g8d	When this is `marteko-cc` or `marteko-ar`: lets Zig do the work.
+ rpso79	function	200-205	names_for_zig()	rs::linux/tests/names_for_zig().		3roh0r
+ squsgj	module	196-206	tests	rs::linux/tests/	-
+ t1zw6y	const	31-32	X64	rs::linux/X64.			36ss1d 500etl 7mqsfx v9hcz5
+ v9hcz5	field	25-26	Processor.name	rs::linux/Processor#name.				As in an image.
+
+@marteko-cli/src/lsp.rs	rust	f1ogl0	tkm0k6 zcvsh3	2j2c42 56wrsj 6br7ex 7swpfw a7153g fm1i30 jcm4cv o6e4b8 qegwu5 rvan6p tgxfol zi1xyl
+ 1qmxn2	function	378-385	normal()	rs::lsp/normal().				To look up a file: the same file always has the same path here. Windows does not care about
+ 27i740	field	72-74	Server.before	rs::lsp/Server#before.			qegwu5	Per start file: the last time every name was known. While a line is
+ 2ij2v1	field	412-412	Editor.folder	rs::lsp/tests/Editor#folder.
+ 2iza0v	function	43-64	read_message()	rs::lsp/read_message().				One message: headers, an empty line, and `Content-Length` bytes.
+ 2j2c42	type	410-413	Editor	rs::lsp/tests/Editor#
+ 3bvfe0	function	335-344	chars_before()	rs::lsp/chars_before().				How many characters are before this many UTF-16 units.
+ 3yvdl7	function	237-263	Server.hover()	rs::lsp/impl#[Server]hover().		296s6v 5p9mwf dk2zvj idf0m6 j9scbu kuh30k li34j0 xi2d0q	1gew53 2m789q 4kk20d 56wrsj g3va6r i0fzdc obm1wv qegwu5 rvzezt rwisyc yl1nn1
+ 49pcqz	function	464-470	Editor.ask()	rs::lsp/tests/impl#[Editor]ask().		li34j0 n9xi1d	2ij2v1 56wrsj
+ 55r6s0	function	346-376	path_of()	rs::lsp/path_of().				`file:///c%3A/projects/app.mko` as a path. `None` for a file that is not
+ 5p9mwf	function	315-333	range()	rs::lsp/range().		j9scbu	56wrsj	A part of one line. Marteko counts characters from 1; the protocol counts
+ 6ahwv8	function	439-462	Editor.change()	rs::lsp/tests/impl#[Editor]change().		0fqtv3 dk2zvj i0f1lb li34j0 n9xi1d ybzz71	2ij2v1 56wrsj	The errors per file: `name: line:from-to message`.
+ 6br7ex	type	66-75	Server	rs::lsp/Server#
+ 6e1bhv	function	592-604	a_line_that_is_half_typed()	rs::lsp/tests/a_line_that_is_half_typed().		6ahwv8 f9l646 sw22oo yn9abz	2j2c42 iq45h7 yno1es
+ 7t0bn1	function	279-283	file_index()	rs::lsp/file_index().			obm1wv qegwu5
+ 92iuql	module	402-632	tests	rs::lsp/tests/	-
+ 9delpo	function	265-276	Server.definition()	rs::lsp/impl#[Server]definition().		296s6v 2ui2g7 5p9mwf 7t0bn1 fwwoem in76mh j9scbu kuh30k no5dbq ttm1u2 x1h6z6	1gew53 2m789q 56wrsj a7153g obm1wv qegwu5 rvzezt tgxfol yl1nn1
+ 9nam2r	function	539-553	an_app_with_folders()	rs::lsp/tests/an_app_with_folders().		6ahwv8 f9l646 sw22oo	2j2c42
+ aqaue4	field	70-71	Server.now	rs::lsp/Server#now.			qegwu5	Per start file: the program as it is now.
+ bt0g6j	function	197-203	Server.text()	rs::lsp/impl#[Server]text().		1qmxn2	lnt6hs	What is in the editor, or else on disk.
+ de96kw	function	555-572	project_boundaries_with_unsaved_rules()	rs::lsp/tests/project_boundaries_with_unsaved_rules().		6ahwv8 f9l646	2j2c42
+ f3a1xi	function	502-521	hover_and_definition()	rs::lsp/tests/hover_and_definition().		6ahwv8 f9l646 sw22oo yn9abz	2j2c42 iq45h7 yno1es
+ f9l646	function	416-432	Editor.new()	rs::lsp/tests/impl#[Editor]new().			2ij2v1 2j2c42 6br7ex l28u0j	A folder with a program, like an editor opens it.
+ fsagb9	function	574-590	settings()	rs::lsp/tests/settings().		6ahwv8 f9l646 sw22oo yn9abz	2j2c42
+ i0f1lb	function	492-500	show()	rs::lsp/tests/show().		idf0m6 li34j0	56wrsj
+ iq45h7	const	406-406	APP	rs::lsp/tests/APP.
+ jplnqi	function	78-139	Server.handle()	rs::lsp/impl#[Server]handle().		0fqtv3 296s6v 3yvdl7 55r6s0 9delpo 9i32v6 dk2zvj gx0hgh j9scbu li34j0 r4mhem ybzz71	56wrsj yj6fms	The messages to send back.
+ ksglgv	function	17-41	run()	rs::lsp/run().		2iza0v jplnqi li34j0 tkm0k6 ybzz71	6br7ex	The language server answers until the editor says `exit` or goes away.
+ kuh30k	function	205-235	Server.ask()	rs::lsp/impl#[Server]ask().		1qmxn2 3bvfe0 7t0bn1 fwwoem idf0m6 in76mh li34j0 no5dbq ttm1u2	27i740 56wrsj 7aux06 a7153g aqaue4 obm1wv qegwu5	Asks `question` about the name at `position`. Gives the answer, and
+ l28u0j	field	411-411	Editor.server	rs::lsp/tests/Editor#server.			6br7ex
+ lnt6hs	field	68-69	Server.open	rs::lsp/Server#open.				The files that are open in the editor, with text that may not be saved.
+ n9xi1d	function	434-437	Editor.send()	rs::lsp/tests/impl#[Editor]send().		jplnqi tkm0k6	56wrsj l28u0j
+ no5dbq	function	193-195	Server.start()	rs::lsp/impl#[Server]start().		5eqakv bt0g6j	a7153g
+ o6e4b8	module	1-633	lsp	rs::lsp/	-			`marteko lsp`: a language server. An editor starts it and talks to it over
+ p73ort	function	523-537	errors_with_unsaved_text()	rs::lsp/tests/errors_with_unsaved_text().		6ahwv8 f9l646 n9xi1d	2ij2v1 2j2c42 iq45h7 yno1es
+ q0hy4r	function	300-313	diagnostic()	rs::lsp/diagnostic().		296s6v 5p9mwf dk2zvj j9scbu	56wrsj 5tpq0h ev51lf gm2510 n5cqo1 suyovm u9mjpy zi1xyl
+ r4mhem	function	141-191	Server.changed()	rs::lsp/impl#[Server]changed().		1qmxn2 296s6v bt0g6j dk2zvj fwwoem in76mh j9scbu moktpi no5dbq q0hy4r x1h6z6 zcvsh3	27i740 56wrsj 6yod2m 7aux06 a7153g aqaue4 lnt6hs ml1jtl obm1wv srzz4t	A file has a new text (`None`: closed, so the text on disk counts).
+ sw22oo	function	480-489	Editor.jump()	rs::lsp/tests/impl#[Editor]jump().		49pcqz i0f1lb li34j0 ybzz71	2ij2v1
+ thwauq	function	606-613	same_lines()	rs::lsp/tests/same_lines().		ttm1u2
+ ttm1u2	function	285-298	same_line()	rs::lsp/same_line().				Where line `line` (from 0) of `from` is in `to`: the lines above and below
+ x1h6z6	function	387-400	sibling()	rs::lsp/sibling().				The URI of the file `name` of a program. `uri` is that of `own`, another file of it.
+ yn9abz	function	472-478	Editor.hover()	rs::lsp/tests/impl#[Editor]hover().		49pcqz i0f1lb li34j0 ybzz71
+ yno1es	const	407-408	BOOK	rs::lsp/tests/BOOK.
+ z46z5b	function	615-631	messages()	rs::lsp/tests/messages().		2iza0v 9i32v6 idf0m6 jplnqi li34j0 tkm0k6 yqn6cx	6br7ex
+
+@marteko-cli/src/new.rs	rust	2s3h33
+ 0e3f65	function	24-88	run()	rs::new/run().		4nfey1 bgl47h kycqno x1rdjq	0yrjtz 7swpfw acrvgv b9e87s bduknw eti519 hk68jt m8tkos s5iue0 y4a7p8	`marteko new <name>`: a Marteko app. With `rust`: an app written in Rust.
+ 0yrjtz	const	148-171	APP_MARTEKO	rs::new/APP_MARTEKO.
+ 4nfey1	function	110-136	cargo_toml()	rs::new/cargo_toml().
+ acrvgv	const	204-215	TEST_RS	rs::new/TEST_RS.
+ bduknw	const	265-278	README_MD	rs::new/README_MD.
+ bgl47h	function	5-22	framework_path()	rs::new/framework_path().				Where the Marteko framework lives. Apps depend on it by path, because it is
+ eti519	const	173-202	LIB_RS	rs::new/LIB_RS.
+ hk68jt	const	138-146	MARTEKO_TOML	rs::new/MARTEKO_TOML.
+ kycqno	function	90-108	board_files()	rs::new/board_files().			hk68jt m8tkos
+ m8tkos	const	217-231	INDEX_HTML	rs::new/INDEX_HTML.
+ s5iue0	const	250-263	MARTEKO_README_MD	rs::new/MARTEKO_README_MD.
+ y4a7p8	const	233-248	STYLES_CSS	rs::new/STYLES_CSS.
+ zo24xw	module	1-279	new	rs::new/	-			`marteko new <name>`: creates a new app from the starter template.
+
+@marteko-cli/src/publish.rs	rust	uasjld		1y3m2q 2r2ms0 500etl 5inpmm 7swpfw i3d32d jeqn4g mc0zz7 mqtv6l nkql8c ohrtyb sl2dc7 t1zw6y
+ 2hvcst	function	91-114	`Made<'_>`.send()	rs::publish/impl#[`Made<'_>`]send().		6guqkf 9ii2g0 gy5xus n09l7s zlo13l	2r2ms0 471yk6 500etl 5cw5ja 6njdj2 ahgwio h4umyf i3d32d jtdny7 mqbos3 mqtv6l nfxr61 ohrtyb r32hpm ral3l2 sl2dc7 srleo3 v9hcz5	Makes the image, and sends it. `true`: it stays here, and the next line says how to run it.
+ 36bti1	module	135-155	tests	rs::publish/tests/	-
+ 5inpmm	module	1-156	publish	rs::publish/	-			`marteko publish`: a program as a container image for Linux, ready for the cloud.
+ 7d9zoa	function	139-144	names()	rs::publish/tests/names().		e8zefv
+ 85w1r2	function	14-77	run()	rs::publish/run().		2hvcst a6yppq ab3egl bgl47h cpmg4o ddwmgp e8zefv mtomgz nwt8pr rzoi0c y975nz	1y3m2q 2r2ms0 31zzd4 4jcezl 6hhynv 7swpfw 85jga4 95c0hl a7153g ahgwio e1mv50 edv2km ftjdy7 g4p6fv g9ba2i h4umyf lgpg3z lhchhy m38dql mc0zz7 mqbos3 ohrtyb ral3l2 rywrsa srleo3 t1zw6y vai3vz zi1xyl zo24xw
+ 9ii2g0	function	117-125	environment()	rs::publish/environment().			jeqn4g	What the program gets when nobody says otherwise.
+ ahgwio	field	86-87	Made.work	rs::publish/Made#work.				A folder for what is needed on the way.
+ ddumq4	function	146-154	says_how()	rs::publish/tests/says_how().		85w1r2
+ e8zefv	function	127-133	image_name()	rs::publish/image_name().				`My Shop.mko` becomes `my-shop`.
+ g4p6fv	const	9-9	HOW	rs::publish/HOW.
+ h4umyf	field	81-81	Made.program	rs::publish/Made#program.
+ mqbos3	field	82-82	Made.short	rs::publish/Made#short.
+ ohrtyb	type	79-88	Made	rs::publish/Made#				A program that is ready to go into an image.
+ ral3l2	field	84-85	Made.dist	rs::publish/Made#dist.				Where the image goes.
+ srleo3	field	83-83	Made.server	rs::publish/Made#server.
+ vai3vz	const	11-12	OWN	rs::publish/OWN.				`marteko publish martekodb`: not a program of yours, but the database as a server.
+
+@marteko-cli/src/registry.rs	rust	u1d6tj	tkm0k6	2r2ms0 56wrsj 62weq5 7swpfw enxspi hka4z3 i3d32d jcm4cv nkql8c pe042b rvan6p
+ 0u3izy	type	58-63	Login	rs::registry/Login#				Who sends it.
+ 1cjzor	function	348-354	from_cloud()	rs::registry/from_cloud().		3mu2wd	0u3izy 1s54ym llqrhf	Someone who is logged in to the cloud is also known to its registry.
+ 1s54ym	field	61-61	Login.user	rs::registry/Login#user.
+ 1t8sjn	function	200-202	Answer.header()	rs::registry/impl#[Answer]header().			pmxj0j
+ 2i7npv	function	168-175	escape()	rs::registry/escape().
+ 2r2ms0	type	15-21	Address	rs::registry/Address#				Where an image goes: `shop.azurecr.io/shop:1`.
+ 31ibq7	function	204-217	Answer.problem()	rs::registry/impl#[Answer]problem().		0fqtv3 li34j0 tkm0k6 ybzz71 zlo13l	2r2ms0 56wrsj fodbhz r1kh19 uh8gpu vktccm yj6fms	What went wrong, in the words of the registry when it has some.
+ 3mu2wd	function	356-375	cloud_tool()	rs::registry/cloud_tool().			xkvldl	The command that gives a password for this registry, and the user it is for.
+ 4gzm6i	type	184-184	Proof.Token	rs::registry/Proof#Token#
+ 5qwon4	function	221-231	`Line<'_>`.call()	rs::registry/impl#[`Line<'_>`]call().		xy9hkt	hka4z3 ngots4
+ 62weq5	type	187-191	Line	rs::registry/Line#
+ as30xn	function	289-296	with_input()	rs::registry/with_input().
+ b16pbj	function	70-94	push_as()	rs::registry/push_as().		1t8sjn 31ibq7 5qwon4 mc1pc2 wtgvd5 x3lcz1	0u3izy 0x723t 2r2ms0 38kea0 5cw5ja 62weq5 d358y4 eqznjz i3d32d ngots4 ozkf39 pr44rs qm32tc r1kh19 uh8gpu utij4c vktccm w6s5h2
+ d358y4	field	188-188	Line.host	rs::registry/Line#host.
+ ef2fsf	function	343-346	with_token()	rs::registry/with_token().			0u3izy 1s54ym llqrhf xkvldl
+ eqznjz	field	20-20	Address.tag	rs::registry/Address#tag.
+ fkfkqd	function	277-287	read_answer()	rs::registry/read_answer().			fodbhz hka4z3 pmxj0j r1kh19	A proxy can put an answer of its own before the real one: the last one counts.
+ fodbhz	field	196-196	Answer.body	rs::registry/Answer#body.
+ hka4z3	type	193-197	Answer	rs::registry/Answer#
+ jpc79x	function	155-166	field()	rs::registry/field().				A value from `realm="https://...",service="..."`.
+ llqrhf	field	62-62	Login.password	rs::registry/Login#password.
+ lz32z7	function	302-309	find_login()	rs::registry/find_login().		1cjzor o64irj	0u3izy 1s54ym llqrhf	Looks where a login can be: the environment, Docker, and the tool of the cloud.
+ mbrjxx	function	332-341	in_config()	rs::registry/in_config().		ef2fsf li34j0 vkztb4 ybzz71	0u3izy 1s54ym 56wrsj llqrhf	A login that Docker wrote in its file.
+ mc1pc2	function	47-55	Address.root()	rs::registry/impl#[Address]root().			vktccm	Only a registry on this computer can do without HTTPS.
+ mqtv6l	module	1-402	registry	rs::registry/	-			Sends an image to a registry: Azure, AWS, Google, GitHub, Docker Hub or your own.
+ mtomgz	function	24-41	Address.read()	rs::registry/impl#[Address]read().			2r2ms0 eqznjz uh8gpu vktccm
+ n09l7s	function	65-68	push()	rs::registry/push().		b16pbj lz32z7	2r2ms0 i3d32d vktccm	Sends the image. `dir` is for files that are only needed now.
+ ngots4	field	189-189	Line.dir	rs::registry/Line#dir.
+ o64irj	function	311-330	from_docker()	rs::registry/from_docker().		as30xn ef2fsf li34j0 mbrjxx tkm0k6 ybzz71	0u3izy
+ ozkf39	field	190-190	Line.proof	rs::registry/Line#proof.			w6s5h2
+ pmxj0j	field	195-195	Answer.headers	rs::registry/Answer#headers.
+ q33qcd	function	148-153	no_login()	rs::registry/no_login().			2r2ms0 vktccm
+ r1kh19	field	194-194	Answer.status	rs::registry/Answer#status.
+ tuo3d2	type	183-183	Proof.Password	rs::registry/Proof#Password#			0u3izy
+ uh8gpu	field	19-19	Address.name	rs::registry/Address#name.
+ utij4c	type	182-182	Proof.None	rs::registry/Proof#None#
+ uuk5h9	function	115-120	origin()	rs::registry/origin().				`https://shop.azurecr.io` of a longer address.
+ vktccm	field	18-18	Address.host	rs::registry/Address#host.
+ vkztb4	function	377-397	from_base64()	rs::registry/from_base64().
+ w6s5h2	type	181-185	Proof	rs::registry/Proof#
+ wtgvd5	function	96-113	send_blob()	rs::registry/send_blob().		1t8sjn 31ibq7 5qwon4 uuk5h9	2r2ms0 62weq5 enxspi nfxr61 ozkf39 pr44rs r1kh19 utij4c w6s5h2
+ x3lcz1	function	122-146	prove()	rs::registry/prove().		2i7npv 31ibq7 5qwon4 jpc79x li34j0 mc1pc2 q33qcd tkm0k6 ybzz71	0u3izy 2r2ms0 4gzm6i 56wrsj 62weq5 fodbhz ozkf39 r1kh19 tuo3d2 uh8gpu vktccm w6s5h2 yj6fms	Does what the registry asks, so it knows who this is.
+ xkvldl	const	12-13	TOKEN_USER	rs::registry/TOKEN_USER.				Azure and others: the password is a token, not one of a person.
+ xy9hkt	function	233-274	`Line<'_>`.curl()	rs::registry/impl#[`Line<'_>`]curl().		as30xn fkfkqd	1s54ym 4gzm6i d358y4 hka4z3 llqrhf ozkf39 tuo3d2 utij4c w6s5h2
+ zlo13l	function	43-45	Address.full()	rs::registry/impl#[Address]full().			eqznjz uh8gpu vktccm
+
+@marteko-cli/src/registry_tests.rs	rust	8u6k8z	bqat4b msl4gg	7swpfw mqtv6l nkql8c oltg92
+ 0oz1fs	function	82-84	login()	rs::registry/tests/login().			0u3izy 1s54ym llqrhf
+ f1clp6	function	107-119	says_who_may_not()	rs::registry/tests/says_who_may_not().		0oz1fs b16pbj msl4gg mtomgz yjxhxd zkt4te	2r2ms0
+ nubjvh	function	86-105	sends_every_piece_once()	rs::registry/tests/sends_every_piece_once().		0oz1fs b16pbj bqat4b msl4gg mtomgz yjxhxd zkt4te	0x723t 2r2ms0 5cw5ja nfxr61 pr44rs qm32tc
+ pe042b	module	1-166	tests	rs::registry/tests/	-
+ q0ba4n	type	9-9	Seen	rs::registry/tests/Seen#				*This is the documentation for* `pub struct Arc<T, A = Global>
+ q3wm43	function	157-165	tools_of_the_clouds()	rs::registry/tests/tools_of_the_clouds().		3mu2wd
+ ssp916	function	135-143	a_password_stays_home()	rs::registry/tests/a_password_stays_home().		0oz1fs mc1pc2 mtomgz uuk5h9 x3lcz1	2r2ms0 62weq5 d358y4 ngots4 ozkf39 utij4c vktccm w6s5h2
+ u0j0w1	function	121-133	addresses()	rs::registry/tests/addresses().		mc1pc2 mtomgz zlo13l	2r2ms0
+ vklvj4	function	145-155	logins_of_docker()	rs::registry/tests/logins_of_docker().		0oz1fs mbrjxx tkm0k6	1s54ym llqrhf xkvldl
+ yjxhxd	function	76-80	folder()	rs::registry/tests/folder().
+ zkt4te	function	11-74	registry()	rs::registry/tests/registry().			q0ba4n	A small registry on this computer, which wants a token like the big ones.
+
+@marteko-cli/src/server.rs	rust	lu162p		19s67o 7swpfw b9e87s cblm7b
+ 280ja6	field	62-62	Request.method	rs::server/Request#method.
+ 3te7r1	function	68-98	read_request()	rs::server/read_request().			280ja6 9y6j8c gc4cw0 o3wsx9 r44t6b
+ 4k8imo	const	41-43	RELOAD_SCRIPT	rs::server/RELOAD_SCRIPT.				Added to index.html in development: reload on "reload", show anything else
+ 50r5om	function	232-249	reload_channel()	rs::server/reload_channel().		wy883o	cblm7b vnviwr x3gs5j	A Server-Sent Events stream per open tab, used for live reload.
+ 8qi82m	field	16-16	Dev.config	rs::server/Dev#config.			19s67o
+ 9y6j8c	field	63-63	Request.target	rs::server/Request#target.
+ cblm7b	type	14-21	Dev	rs::server/Dev#				Shared between the server threads and the file watcher.
+ gc4cw0	type	61-66	Request	rs::server/Request#
+ h7xykz	module	1-262	server	rs::server/	-			The development server: static files, the app's WebAssembly, an `/api`
+ ily6ii	function	115-151	handle()	rs::server/handle().		3te7r1 50r5om lj4v6c px9vce skc0zk w2f0ez	76pwhl 8qi82m 9slel6 9y6j8c cblm7b lhc7qm rvan6p yphqow
+ lj4v6c	function	202-230	proxy()	rs::server/proxy().		skc0zk	280ja6 9y6j8c gc4cw0 o3wsx9 r44t6b	Passes the request on to the backend and streams the answer back.
+ n6mdc4	function	45-59	start()	rs::server/start().		ily6ii	8qi82m c4q4da cblm7b
+ o3wsx9	field	64-64	Request.headers	rs::server/Request#headers.
+ qxlr5j	function	32-38	Dev.broadcast()	rs::server/impl#[Dev]broadcast().			x3gs5j	Tells every open tab to reload, or to show an error.
+ r44t6b	field	65-65	Request.body	rs::server/Request#body.
+ skc0zk	function	100-113	respond()	rs::server/respond().
+ ta9rm0	function	24-30	Dev.new()	rs::server/impl#[Dev]new().			19s67o 8qi82m cblm7b vnviwr x3gs5j
+ vnviwr	field	19-20	Dev.error	rs::server/Dev#error.				The last build error, shown to tabs that open while it is broken.
+ w2f0ez	function	153-181	static_file()	rs::server/static_file().		koodks skc0zk wjdp2t	8qi82m cblm7b
+ wjdp2t	function	183-200	content_type()	rs::server/content_type().
+ wy883o	function	251-261	event()	rs::server/event().				One SSE message; every line of the text gets its own `data:` field.
+ x3gs5j	field	17-18	Dev.clients	rs::server/Dev#clients.				Open browser tabs waiting for "reload" or an error.

@@ -1,0 +1,51 @@
+codegraph graph 1
+group chat-shared
+
+@chat-shared/src/lib.rs	rust	vxu7ki	tkm0k6	4z06pa 56wrsj fc93ug hugx0r jcm4cv krfnr0 pxwek6 qbi4t2 rvan6p rxug0y
+ 1irgha	function	114-120	InitialData.to_json()	rs::impl#[InitialData][JsonValue]to_json().		i6lgtt j9scbu rtsjg3	56wrsj aqurmx ipagxw v8yvln
+ 3kafba	function	211-218	validate_text()	rs::validate_text().			8yl1kl
+ 3r37i2	function	61-63	str_field()	rs::str_field().		li34j0 ybzz71	56wrsj
+ 3sz739	function	220-236	validate_channel_name()	rs::validate_channel_name().				Channel names: 2 to 24 characters, lowercase letters, digits and dashes.
+ 4z06pa	module	1-287	crate	rs::crate/	-			Types shared by the chat server and the chat app.
+ 518acw	field	25-25	Message.channel_id	rs::Message#channel_id.
+ 5lf7de	function	66-72	Channel.to_json()	rs::impl#[Channel][JsonValue]to_json().		j9scbu qye61b	56wrsj 7eykiy 7g08ls tf2k1p
+ 7eykiy	field	18-18	Channel.name	rs::Channel#name.
+ 7g08ls	field	19-19	Channel.topic	rs::Channel#topic.
+ 7v4j1l	function	94-102	Message.from_json()	rs::impl#[Message][JsonValue]from_json().		3r37i2 idf0m6 li34j0	518acw 56wrsj an55w5 fio3mb o0jh0s qbi4t2 sx688q
+ 8yl1kl	const	200-200	MAX_TEXT	rs::MAX_TEXT.
+ a16djr	function	187-193	error_message()	rs::error_message().		li34j0 tkm0k6 ybzz71		Reads `{"error": "..."}` from an error response.
+ a9zu6p	function	122-133	InitialData.from_json()	rs::impl#[InitialData][JsonValue]from_json().		0fqtv3 idf0m6 k5lzdk li34j0	56wrsj aqurmx ipagxw krfnr0 v8yvln
+ an55w5	field	28-29	Message.sent_at	rs::Message#sent_at.				Milliseconds since 1 January 1970, UTC.
+ aqurmx	field	39-40	InitialData.has_more	rs::InitialData#has_more.				Channels that have older messages than the ones included.
+ avqpip	function	177-180	new_message_body()	rs::new_message_body().		dk2zvj j9scbu	56wrsj	The body of `POST /api/channels/{id}/messages`.
+ cu4bf7	function	202-209	validate_author()	rs::validate_author().			ury482
+ f56di6	function	242-263	json_round_trip()	rs::tests/json_round_trip().		3sk1uu zc9ncl	518acw 7eykiy 7g08ls an55w5 aqurmx fc93ug fio3mb ipagxw krfnr0 o0jh0s qbi4t2 sx688q tf2k1p v8yvln
+ fc93ug	type	15-20	Channel	rs::Channel#
+ fio3mb	field	26-26	Message.author	rs::Message#author.
+ ipagxw	field	37-38	InitialData.messages	rs::InitialData#messages.			qbi4t2	The latest messages of every channel, oldest first.
+ ipai34	function	278-285	validation()	rs::tests/validation().		3kafba 3sz739 cu4bf7
+ jabntq	function	182-185	new_channel_body()	rs::new_channel_body().		dk2zvj j9scbu	56wrsj	The body of `POST /api/channels`.
+ jargfe	function	153-162	ServerEvent.to_json()	rs::impl#[ServerEvent][JsonValue]to_json().		5lf7de dk2zvj j9scbu m89rll	56wrsj pklq7a rxug0y y1hiz0
+ jv88f9	function	164-174	ServerEvent.from_json()	rs::impl#[ServerEvent][JsonValue]from_json().		7v4j1l li34j0 ybzz71 zh9gmp	56wrsj fc93ug pklq7a qbi4t2 rxug0y y1hiz0
+ k5lzdk	function	105-107	list()	rs::list().		0fqtv3 40znqk	56wrsj hugx0r
+ krfnr0	type	32-41	InitialData	rs::InitialData#				Everything the app needs to show its first screen, embedded in the page
+ m89rll	function	84-92	Message.to_json()	rs::impl#[Message][JsonValue]to_json().		j9scbu qye61b	518acw 56wrsj an55w5 fio3mb o0jh0s sx688q
+ nc0ewn	field	47-47	MessagePage.has_more	rs::MessagePage#has_more.
+ o0jh0s	field	27-27	Message.text	rs::Message#text.
+ pklq7a	type	54-54	ServerEvent.ChannelCreated	rs::ServerEvent#ChannelCreated#			fc93ug
+ pn8kwu	function	144-149	MessagePage.from_json()	rs::impl#[MessagePage][JsonValue]from_json().		k5lzdk li34j0 yqn6cx	56wrsj nc0ewn pxwek6 qmhm8u
+ pxwek6	type	43-48	MessagePage	rs::MessagePage#				A page of older messages.
+ qbi4t2	type	22-30	Message	rs::Message#
+ qmhm8u	field	46-46	MessagePage.messages	rs::MessagePage#messages.			qbi4t2
+ rtsjg3	function	109-111	to_list()	rs::to_list().		du4l9i	56wrsj hugx0r ml1jtl
+ rxug0y	type	50-55	ServerEvent	rs::ServerEvent#				What the server pushes to every connected app.
+ sal7yt	module	238-286	tests	rs::tests/	-
+ sx688q	field	24-24	Message.id	rs::Message#id.
+ tegl73	function	137-142	MessagePage.to_json()	rs::impl#[MessagePage][JsonValue]to_json().		gx0hgh j9scbu rtsjg3	56wrsj nc0ewn qmhm8u
+ tf2k1p	field	17-17	Channel.id	rs::Channel#id.
+ ury482	const	199-199	MAX_NAME	rs::MAX_NAME.
+ v7bkof	const	12-13	PAGE_SIZE	rs::PAGE_SIZE.				How many messages one page holds.
+ v8yvln	field	36-36	InitialData.channels	rs::InitialData#channels.			fc93ug
+ vieawg	function	265-276	events_round_trip()	rs::tests/events_round_trip().		3sk1uu zc9ncl	7eykiy 7g08ls fc93ug pklq7a rxug0y tf2k1p
+ y1hiz0	type	53-53	ServerEvent.MessageCreated	rs::ServerEvent#MessageCreated#			qbi4t2
+ zh9gmp	function	74-80	Channel.from_json()	rs::impl#[Channel][JsonValue]from_json().		3r37i2 idf0m6 li34j0	56wrsj 7eykiy 7g08ls fc93ug tf2k1p
