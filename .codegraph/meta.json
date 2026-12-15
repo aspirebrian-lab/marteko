@@ -1,10 +1,10 @@
 {
   "format": 1,
-  "commit": "c32161ad45e1baa75eff3aff9bbc5bdb9574ac63",
+  "commit": "cf7e46dee28e644cfa666c18085ee01070c4d92d",
   "languages": [
     "marteko",
     "python",
     "rust"
   ],
-  "codegraph": "0.1.0"
+  "codegraph": "0.2.0"
 }
